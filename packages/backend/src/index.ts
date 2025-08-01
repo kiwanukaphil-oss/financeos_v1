@@ -3,7 +3,8 @@ import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
 import dotenv from "dotenv";
-import { testConnection } from "./config/database"; // Add this import
+import { testConnection } from "./config/database";
+import authRoutes from "./routes/authRoutes";
 
 // Load environment variables
 dotenv.config();
@@ -43,23 +44,18 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// API routes placeholder
-app.use("/api", (req, res, next) => {
-  // This will be where we add our API routes later
-  if (req.path === "/health") {
-    return next();
-  }
-  res.status(404).json({
-    error: "API endpoint not found",
-    path: req.originalUrl,
-  });
-});
+// Authentication routes
+app.use("/api/auth", authRoutes);
+
+console.log("✅ Auth routes registered");
 
 // 404 handler for all other routes
 app.use((req, res) => {
+  console.log(`❌ 404 for: ${req.method} ${req.path}`);
   res.status(404).json({
     error: "Route not found",
     path: req.originalUrl,
+    method: req.method,
   });
 });
 
@@ -82,7 +78,7 @@ app.use(
   }
 );
 
-// Start server with database connection test (Updated this part)
+// Start server with database connection test
 const startServer = async () => {
   try {
     // Test database connection
@@ -90,7 +86,9 @@ const startServer = async () => {
 
     app.listen(PORT, () => {
       console.log(`🚀 FinanceOS API Server running on port ${PORT}`);
-      console.log(`📍 Health check: http://localhost:${PORT}/api/health`);
+      console.log(`📍 Health check: http://localhost:5000/api/health`);
+      console.log(`🔍 Test endpoint: http://localhost:5000/api/test`);
+      console.log(`🔐 Auth endpoints: http://localhost:5000/api/auth/*`);
       console.log(`🌍 Environment: ${process.env.NODE_ENV || "development"}`);
     });
   } catch (error) {
