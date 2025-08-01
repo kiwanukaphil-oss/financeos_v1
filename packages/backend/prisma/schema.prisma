@@ -1,0 +1,89 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  firstName String
+  lastName  String
+  password  String
+  role      UserRole @default(ACCOUNTANT)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relationships
+  companies UserCompany[]
+
+  @@map("users")
+}
+
+model Company {
+  id                    String   @id @default(cuid())
+  name                  String
+  currency              String   @default("USD")
+  fiscalYearEnd         DateTime
+  incorporationDate     DateTime?
+  reportingStandard     String   @default("IFRS")
+  status                CompanyStatus @default(ACTIVE)
+  
+  // QuickBooks Integration
+  qboCompanyId          String?  @unique
+  qboAccessToken        String?
+  qboRefreshToken       String?
+  qboTokenExpiry        DateTime?
+  lastQboSync           DateTime?
+  
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  // Relationships
+  users                 UserCompany[]
+
+  @@map("companies")
+}
+
+model UserCompany {
+  id        String @id @default(cuid())
+  userId    String
+  companyId String
+  role      CompanyRole @default(VIEWER)
+  createdAt DateTime @default(now())
+
+  // Relationships
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, companyId])
+  @@map("user_companies")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  MANAGER
+  ACCOUNTANT
+  VIEWER
+}
+
+enum CompanyRole {
+  OWNER
+  ADMIN
+  ACCOUNTANT
+  VIEWER
+}
+
+enum CompanyStatus {
+  ACTIVE
+  INACTIVE
+  PENDING_SETUP
+}
