@@ -1,0 +1,1056 @@
+// routes/glUploadRoutes.ts
+import express, { Request, Response, NextFunction } from "express";
+import multer from "multer";
+import path from "path";
+import fs from "fs";
+import { UploadBatchManager } from "../services/gl-processor/database/UploadBatchManager";
+import { FinancialReportingService } from "../services/reporting/FinancialReportingService";
+import { PrismaClient, Journal } from "@prisma/client";
+import { glProcessingQueue } from "../services/queue"; // Import the job queue
+import { TemplateService } from "../services/TemplateService"; // NEW: Import the template service
+
+// NEW: Define types for our refactored data structures
+interface JournalEntryLine {
+  id: string;
+  accountId: string;
+  debitAmountFunctional: number;
+  creditAmountFunctional: number;
+  lineDescription: string;
+  account: {
+    accountCode: string;
+    accountName: string;
+    accountType: string;
+  };
+}
+
+interface ReconstructedTransaction {
+  id: string; // Using reference number or a generated ID
+  transactionDate: Date;
+  period: string;
+  referenceNumber: string;
+  description: string;
+  totalAmountFunctional: number;
+  lines: JournalEntryLine[];
+}
+
+// Extend the Express Request type to include the 'user' property
+declare module "express" {
+  interface Request {
+    user?: {
+      id: string;
+      companyId: string;
+    };
+  }
+}
+
+const router = express.Router();
+const prisma = new PrismaClient();
+const uploadBatchManager = new UploadBatchManager(prisma);
+const financialReportingService = new FinancialReportingService();
+
+// Configure Multer for file uploads
+const upload = multer({
+  dest: "uploads/temp/",
+  limits: { fileSize: 50 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = [".csv", ".xls", ".xlsx"];
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (allowedTypes.includes(ext)) {
+      cb(null, true);
+    } else {
+      cb(
+        new Error(
+          `Unsupported file type: ${ext}. Only Excel (.xlsx, .xls) and CSV files are supported.`
+        )
+      );
+    }
+  },
+});
+
+// Placeholder for authentication middleware
+const authenticateUser = (req: Request, res: Response, next: NextFunction) => {
+  (req as any).user = { id: "temp_user" };
+  next();
+};
+
+// For endpoints that specifically need a company ID from the URL
+const requireCompanyFromUrl = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  const { companyId } = req.params;
+
+  if (!companyId) {
+    return res.status(400).json({
+      success: false,
+      message: "Company ID is required in the URL path",
+    });
+  }
+
+  // Update the user context with the company ID
+  if (req.user) {
+    (req as any).user.companyId = companyId;
+  }
+
+  next();
+};
+
+/**
+ * Helper function to update batch with detailed error information
+ */
+const updateBatchWithError = async (
+  uploadBatchId: string,
+  fileName: string,
+  errorCode: string,
+  message: string,
+  suggestedAction: string = "Check file and try again."
+) => {
+  try {
+    await uploadBatchManager.updateUploadBatchResults(uploadBatchId, {
+      success: false,
+      uploadBatchId: uploadBatchId,
+      fileName: fileName,
+      totalRows: 0,
+      validRows: 0,
+      invalidRows: 0,
+      totalDebits: 0,
+      totalCredits: 0,
+      trialBalanceVariance: 0,
+      isBalanced: false,
+      newAccountsDetected: 0,
+      newAccountsReport: [],
+      errors: [
+        {
+          rowNumber: 0,
+          field: "system",
+          errorCode: errorCode,
+          message: message,
+          severity: "critical",
+          suggestedAction: suggestedAction,
+        },
+      ],
+      warnings: [],
+      period: "N/A",
+      processingTimeMs: 0,
+    });
+  } catch (dbError) {
+    console.error(
+      `Failed to update batch status after error for batch ${uploadBatchId}:`,
+      dbError
+    );
+  }
+};
+
+/**
+ * POST /api/gl-upload/upload
+ * Initiates a GL file upload by adding a job to the queue.
+ * Returns 202 Accepted immediately with extensive error handling.
+ */
+router.post(
+  "/upload",
+  authenticateUser,
+  upload.single("glFile"),
+  async (req: Request, res: Response) => {
+    if (!req.file) {
+      return res
+        .status(400)
+        .json({ success: false, message: "No file uploaded." });
+    }
+
+    const companyId = req.body.companyId;
+
+    if (!companyId) {
+      return res.status(400).json({
+        success: false,
+        message: "Company ID is required. Please select a company.",
+      });
+    }
+
+    if (!req.user || !req.user.id) {
+      return res.status(401).json({
+        success: false,
+        message: "User not authenticated.",
+      });
+    }
+
+    let uploadBatchId: string | undefined;
+    const { path: filePath, originalname: fileName } = req.file;
+    const uploadedBy = req.user.id;
+
+    try {
+      const company = await prisma.company.findUnique({
+        where: { id: companyId },
+        select: { id: true, name: true },
+      });
+
+      if (!company) {
+        return res.status(400).json({
+          success: false,
+          message: `Company with ID '${companyId}' not found.`,
+        });
+      }
+
+      console.log(
+        `Received upload request for ${fileName} from company ${company.name} (${companyId}). Enqueuing for processing.`
+      );
+
+      const uploadBatch = await uploadBatchManager.createUploadBatch(
+        companyId,
+        fileName,
+        filePath,
+        uploadedBy,
+        "queued"
+      );
+      uploadBatchId = uploadBatch.id;
+
+      try {
+        await glProcessingQueue.add("process-new-upload", {
+          uploadBatchId: uploadBatch.id,
+          filePath,
+          fileName,
+          companyId,
+          uploadedBy,
+        });
+
+        console.log(
+          `Successfully enqueued processing job for batch ${uploadBatchId}`
+        );
+      } catch (queueError: any) {
+        console.error(
+          `Failed to enqueue job for batch ${uploadBatchId}:`,
+          queueError
+        );
+
+        await updateBatchWithError(
+          uploadBatchId,
+          fileName,
+          "QUEUE_ENQUEUE_FAILED",
+          `Failed to enqueue processing job: ${
+            queueError.message || "Unknown queue error"
+          }`,
+          "Contact support or try uploading again."
+        );
+
+        fs.unlink(filePath, (err) => {
+          if (err) {
+            console.error(
+              `Error deleting temporary file ${filePath} after queue error:`,
+              err
+            );
+          }
+        });
+
+        return res.status(500).json({
+          success: false,
+          message: "Failed to queue file for processing. Please try again.",
+        });
+      }
+
+      res.status(202).json({
+        success: true,
+        message:
+          "File upload accepted. Processing has been queued in the background.",
+        uploadBatchId: uploadBatch.id,
+        status: "queued",
+      });
+    } catch (error: any) {
+      console.error("Error initiating GL file upload:", error);
+
+      fs.unlink(filePath, (err) => {
+        if (err) {
+          console.error(
+            `Error deleting temporary file ${filePath} after initial error:`,
+            err
+          );
+        }
+      });
+
+      if (uploadBatchId) {
+        await updateBatchWithError(
+          uploadBatchId,
+          fileName,
+          "UPLOAD_INITIATION_FAILED",
+          `File upload initiation failed: ${error.message || "Unknown error"}`,
+          "Check file and try again."
+        );
+      }
+
+      return res.status(500).json({
+        success: false,
+        message:
+          error.message ||
+          "Internal server error during file upload initiation.",
+      });
+    }
+  }
+);
+
+// --- Template Download Endpoint ---
+
+/**
+ * NEW: GET /api/gl-upload/templates/download
+ * Generates and provides the standard GL Upload Excel template for download.
+ */
+router.get("/templates/download", (req: Request, res: Response) => {
+  try {
+    const templateBuffer = TemplateService.generateGLTemplateBuffer();
+    const fileName = "FinanceOS_GL_Template.xlsx";
+
+    // Set the response headers to trigger a file download in the browser
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+
+    // Send the generated file buffer as the response
+    res.send(templateBuffer);
+  } catch (error) {
+    console.error("Error generating GL template:", error);
+    res
+      .status(500)
+      .json({ success: false, message: "Could not generate template." });
+  }
+});
+
+// Add this as a new endpoint to create the template
+router.post("/setup/create-template", async (req: Request, res: Response) => {
+  try {
+    // Check if template already exists
+    const existingTemplate = await prisma.gLUploadTemplate.findFirst({
+      where: { isActive: true, isCurrentVersion: true },
+    });
+
+    if (existingTemplate) {
+      return res.json({
+        success: true,
+        message: "Template already exists",
+        template: existingTemplate,
+      });
+    }
+
+    // Create the default GL upload template
+    const template = await prisma.gLUploadTemplate.create({
+      data: {
+        templateName: "Standard GL Upload Template",
+        templateVersion: "1.0",
+        isActive: true,
+        isCurrentVersion: true,
+        requiredColumns: [
+          { name: "Date", dataType: "string", isRequired: true },
+          { name: "Account Code", dataType: "string", isRequired: true },
+          { name: "Account Name", dataType: "string", isRequired: true },
+          { name: "Description", dataType: "string", isRequired: true },
+          { name: "Debit Amount", dataType: "number", isRequired: false },
+          { name: "Credit Amount", dataType: "number", isRequired: false },
+          { name: "Reference", dataType: "string", isRequired: true },
+        ],
+        optionalColumns: [
+          { name: "Department", dataType: "string", isRequired: false },
+          { name: "Project Code", dataType: "string", isRequired: false },
+          { name: "Notes", dataType: "string", isRequired: false },
+          { name: "Expense Function", dataType: "string", isRequired: false },
+          { name: "Revenue Type", dataType: "string", isRequired: false },
+          { name: "Business Segment", dataType: "string", isRequired: false },
+          { name: "Cost Center", dataType: "string", isRequired: false },
+        ],
+        validationRules: {
+          date_validation: {
+            max_future_years: 1,
+            min_past_years: 3,
+          },
+          amount_validation: {
+            no_negative_debits: false,
+            no_negative_credits: false,
+            max_amount: 999999999999.99,
+            min_amount: -999999999999.99,
+          },
+          business_rules: {
+            reference_uniqueness: {
+              auto_generate_if_empty: true,
+            },
+          },
+        },
+        createdBy: "system",
+      },
+    });
+
+    res.json({
+      success: true,
+      message: "GL upload template created successfully",
+      template,
+    });
+  } catch (error: any) {
+    console.error("Error creating GL template:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to create template",
+    });
+  }
+});
+
+/**
+ * GET /api/upload/history
+ * Get upload history (used by the viewer to show upload batches)
+ */
+router.get("/upload/history", async (req: Request, res: Response) => {
+  try {
+    const uploads = await prisma.uploadBatch.findMany({
+      include: {
+        company: {
+          select: { id: true, name: true, functionalCurrency: true },
+        },
+      },
+      orderBy: { uploadedAt: "desc" },
+    });
+
+    // Convert BigInt fields to numbers
+    const serializedUploads = uploads.map((upload) => ({
+      ...upload,
+      fileSize: Number(upload.fileSize),
+      totalDebits: upload.totalDebits ? Number(upload.totalDebits) : null,
+      totalCredits: upload.totalCredits ? Number(upload.totalCredits) : null,
+      trialBalanceVariance: upload.trialBalanceVariance
+        ? Number(upload.trialBalanceVariance)
+        : null,
+    }));
+
+    res.json({ uploads: serializedUploads });
+  } catch (error: any) {
+    console.error("Error fetching upload history:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to fetch upload history",
+    });
+  }
+});
+
+// Add these endpoints to your glUploadRoutes.ts
+
+/**
+ * GET /api/companies/:companyId/transactions
+ * REFACTORED: Get financial transactions for a company by querying and reconstructing from the Journal model.
+ */
+router.get(
+  "/companies/:companyId/transactions",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    try {
+      const { companyId } = req.params;
+      const { period, search, accountId } = req.query;
+
+      const company = await prisma.company.findUnique({
+        where: { id: companyId },
+      });
+      if (!company) {
+        return res.status(404).json({
+          success: false,
+          message: `Company with ID '${companyId}' not found.`,
+        });
+      }
+
+      // Build the where clause for filtering the Journal table
+      const where: any = { companyId };
+      if (period && typeof period === "string") {
+        where.period = period;
+      }
+      if (search && typeof search === "string") {
+        where.OR = [
+          { reference: { contains: search, mode: "insensitive" } },
+          { description: { contains: search, mode: "insensitive" } },
+        ];
+      }
+      if (accountId && typeof accountId === "string") {
+        where.accountId = accountId;
+      }
+
+      // Fetch flat journal entries
+      const journalEntries = await prisma.journal.findMany({
+        where,
+        include: {
+          account: {
+            select: {
+              accountCode: true,
+              accountName: true,
+              accountType: true,
+            },
+          },
+        },
+        orderBy: { journalDate: "desc" },
+        take: 500, // Limit to prevent oversized payloads
+      });
+
+      // Group journal entries by reference to reconstruct the "transaction" view
+      const groupedByReference = new Map<string, Journal[]>();
+      journalEntries.forEach((entry) => {
+        const key = entry.reference || entry.id; // Fallback to ID if reference is null
+        if (!groupedByReference.has(key)) {
+          groupedByReference.set(key, []);
+        }
+        groupedByReference.get(key)!.push(entry);
+      });
+
+      const reconstructedTransactions: ReconstructedTransaction[] = [];
+      groupedByReference.forEach((entries, reference) => {
+        const firstEntry = entries[0];
+        let totalAmount = 0;
+
+        const lines: JournalEntryLine[] = entries.map((entry: any) => {
+          const amount = entry.amount.toNumber();
+          const debit = amount > 0 ? amount : 0;
+          if (debit > 0) totalAmount += debit;
+          const credit = amount < 0 ? -amount : 0;
+
+          return {
+            id: entry.id,
+            accountId: entry.accountId,
+            debitAmountFunctional: debit,
+            creditAmountFunctional: credit,
+            lineDescription: entry.description,
+            account: entry.account,
+          };
+        });
+
+        reconstructedTransactions.push({
+          id: reference,
+          referenceNumber: reference,
+          transactionDate: firstEntry.journalDate,
+          period: firstEntry.period,
+          description: firstEntry.description,
+          totalAmountFunctional: totalAmount,
+          lines: lines,
+        });
+      });
+
+      res.json({
+        success: true,
+        transactions: reconstructedTransactions,
+        count: reconstructedTransactions.length,
+        companyName: company.name,
+      });
+    } catch (error: any) {
+      console.error(
+        `Error fetching transactions for company ${req.params.companyId}:`,
+        error
+      );
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to fetch transactions",
+      });
+    }
+  }
+);
+
+/**
+ * GET /api/companies/:companyId/accounts
+ * Get all accounts for a company
+ */
+router.get(
+  "/companies/:companyId/accounts",
+  authenticateUser,
+  requireCompanyFromUrl,
+  async (req: Request, res: Response) => {
+    try {
+      const { companyId } = req.params;
+
+      // Verify company exists
+      const company = await prisma.company.findUnique({
+        where: { id: companyId },
+        select: { id: true, name: true },
+      });
+
+      if (!company) {
+        return res.status(404).json({
+          success: false,
+          message: `Company with ID '${companyId}' not found.`,
+        });
+      }
+
+      const accounts = await prisma.account.findMany({
+        where: { companyId },
+        select: {
+          id: true,
+          accountCode: true,
+          accountName: true,
+          accountType: true,
+          normalBalance: true,
+          isActive: true,
+          financialStatementCategory: true,
+          defaultExpenseFunction: true,
+          defaultRevenueType: true,
+        },
+        orderBy: { accountCode: "asc" },
+      });
+
+      res.json({
+        success: true,
+        accounts,
+        count: accounts.length,
+        companyName: company.name,
+      });
+    } catch (error: any) {
+      console.error(
+        `Error fetching accounts for company ${req.params.companyId}:`,
+        error
+      );
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to fetch accounts",
+        ...(process.env.NODE_ENV === "development" && {
+          error: error.stack,
+        }),
+      });
+    }
+  }
+);
+
+/**
+ * GET /api/gl-upload/batches/:batchId/status
+ * New endpoint for clients to poll the status of an upload batch.
+ */
+router.get(
+  "/batches/:batchId/status",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    const { batchId } = req.params;
+
+    try {
+      const summary = await uploadBatchManager.getUploadBatchSummary(batchId);
+      if (!summary) {
+        return res
+          .status(404)
+          .json({ success: false, message: "Upload batch not found." });
+      }
+      return res
+        .status(200)
+        .json({ success: true, status: summary.processingStatus, summary });
+    } catch (error: any) {
+      console.error(`Error fetching batch status for ${batchId}:`, error);
+      return res.status(500).json({
+        success: false,
+        message: error.message || "Internal server error.",
+      });
+    }
+  }
+);
+
+/**
+ * GET /api/gl-upload/batches/:batchId/new-accounts
+ * Retrieves the new accounts report for a specific upload batch.
+ */
+router.get(
+  "/batches/:batchId/new-accounts",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    const { batchId } = req.params;
+
+    try {
+      const batch = await uploadBatchManager.getUploadBatchDetails(batchId);
+
+      if (!batch) {
+        return res
+          .status(404)
+          .json({ success: false, message: "Upload batch not found." });
+      }
+
+      if (batch.processingStatus !== "waiting_for_approval") {
+        return res.status(400).json({
+          success: false,
+          message: "This batch is not awaiting new account approval.",
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        uploadBatchId: batch.id,
+        newAccountsReport: batch.newAccountsReport,
+        status: batch.newAccountsStatus,
+      });
+    } catch (error: any) {
+      console.error(
+        `Error retrieving new accounts for batch ${batchId}:`,
+        error
+      );
+      return res.status(500).json({
+        success: false,
+        message: error.message || "Internal server error.",
+      });
+    }
+  }
+);
+
+/**
+ * POST /api/gl-upload/batches/:batchId/approve-accounts
+ * Approves the detected new accounts and resumes GL file processing.
+ * Now triggers background processing for resumption with detailed error handling.
+ */
+router.post(
+  "/batches/:batchId/approve-accounts",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    const { batchId } = req.params;
+    const { approvalStatus } = req.body; // 'approved' or 'rejected'
+
+    if (!approvalStatus || !["approved", "rejected"].includes(approvalStatus)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid approvalStatus. Must be "approved" or "rejected".',
+      });
+    }
+
+    if (!req.user || !req.user.id) {
+      return res.status(401).json({
+        success: false,
+        message: "User not authenticated or missing user ID.",
+      });
+    }
+
+    try {
+      // Get batch details for error handling
+      const batch = await uploadBatchManager.getUploadBatchDetails(batchId);
+      if (!batch) {
+        return res
+          .status(404)
+          .json({ success: false, message: "Upload batch not found." });
+      }
+
+      // First, update the batch status based on approval decision
+      await prisma.uploadBatch.update({
+        where: { id: batchId },
+        data: {
+          newAccountsStatus: approvalStatus,
+          processingStatus:
+            approvalStatus === "rejected" ? "failed" : "processing", // Set to 'processing' if approved
+          newAccountsApprovedBy: req.user.id,
+          newAccountsApprovedAt: new Date(),
+        },
+      });
+
+      if (approvalStatus === "rejected") {
+        // Update batch with rejection details
+        await updateBatchWithError(
+          batchId,
+          batch.fileName || "N/A",
+          "NEW_ACCOUNTS_REJECTED",
+          "New accounts were rejected by user. Processing aborted.",
+          "Re-upload file with approved accounts or modify chart of accounts."
+        );
+
+        const updatedBatch = await uploadBatchManager.getUploadBatchSummary(
+          batchId
+        );
+        return res.status(200).json({
+          success: true,
+          message: "New accounts rejected. GL file processing aborted.",
+          uploadBatchId: batchId,
+          summary: updatedBatch,
+        });
+      }
+
+      // If approved, trigger the resume processing in the background
+      try {
+        await glProcessingQueue.add("resume-after-approval", {
+          uploadBatchId: batchId,
+        });
+
+        console.log(
+          `Successfully enqueued resume job for batch ${batchId} after account approval`
+        );
+
+        res.status(202).json({
+          success: true,
+          message:
+            "New accounts approved. Resuming GL file processing in the background.",
+          uploadBatchId: batchId,
+          status: "processing",
+        });
+      } catch (queueError: any) {
+        console.error(
+          `Failed to enqueue resume job for batch ${batchId}:`,
+          queueError
+        );
+
+        // Update batch with queue error and revert status
+        await prisma.uploadBatch.update({
+          where: { id: batchId },
+          data: {
+            processingStatus: "failed",
+          },
+        });
+
+        await updateBatchWithError(
+          batchId,
+          batch.fileName || "N/A",
+          "QUEUE_RESUME_FAILED",
+          `Failed to enqueue resume processing job: ${
+            queueError.message || "Unknown queue error"
+          }`,
+          "Contact support or try approving accounts again."
+        );
+
+        return res.status(500).json({
+          success: false,
+          message:
+            "Failed to resume processing after approval. Please try again.",
+        });
+      }
+    } catch (error: any) {
+      console.error(
+        `Error during new account approval for batch ${batchId}:`,
+        error
+      );
+
+      // Try to get batch details for error reporting
+      let fileName = "N/A";
+      try {
+        const batch = await uploadBatchManager.getUploadBatchDetails(batchId);
+        fileName = batch?.fileName || "N/A";
+      } catch {
+        // Ignore error getting batch details
+      }
+
+      // Update batch with approval error
+      await updateBatchWithError(
+        batchId,
+        fileName,
+        "APPROVAL_PROCESS_FAILED",
+        `Account approval process failed: ${error.message || "Unknown error"}`,
+        "Contact support or try the approval process again."
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: error.message || "Internal server error.",
+      });
+    }
+  }
+);
+
+/**
+ * GET /api/reports/trial-balance
+ * Updated to use the new IFRS-compliant Financial Reporting Service
+ */
+router.get(
+  "/reports/trial-balance",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    try {
+      const { companyId, period } = req.query;
+
+      // Validate required parameters
+      if (!companyId || typeof companyId !== "string") {
+        return res.status(400).json({
+          success: false,
+          message:
+            'Missing required parameter "companyId" in query string. Example: ?companyId=abc123&period=2024-01',
+        });
+      }
+
+      if (!period || typeof period !== "string") {
+        return res.status(400).json({
+          success: false,
+          message:
+            'Missing required parameter "period". Formats: "YYYY-MM" (month) or "YYYY-MM-DD:YYYY-MM-DD" (date range)',
+        });
+      }
+
+      // Validate period format
+      const isMonthlyFormat = /^\d{4}-\d{2}$/.test(period);
+      const isDateRangeFormat = /^\d{4}-\d{2}-\d{2}:\d{4}-\d{2}-\d{2}$/.test(
+        period
+      );
+
+      if (!isMonthlyFormat && !isDateRangeFormat) {
+        return res.status(400).json({
+          success: false,
+          message:
+            'Invalid period format. Use "YYYY-MM" for monthly or "YYYY-MM-DD:YYYY-MM-DD" for date range',
+        });
+      }
+
+      // Check if company exists
+      const company = await prisma.company.findUnique({
+        where: { id: companyId },
+        select: { id: true, name: true, functionalCurrency: true },
+      });
+
+      if (!company) {
+        return res.status(404).json({
+          success: false,
+          message: `Company with ID '${companyId}' not found.`,
+        });
+      }
+
+      console.log(
+        `🏦 Generating Trial Balance for ${company.name}, period: ${period}`
+      );
+
+      // Generate the IFRS-compliant trial balance
+      const trialBalanceReport =
+        await financialReportingService.getTrialBalance(companyId, period);
+
+      console.log(
+        `✅ Trial Balance generated: ${trialBalanceReport.rows.length} accounts, balanced: ${trialBalanceReport.summary.isBalanced}`
+      );
+
+      return res.status(200).json({
+        success: true,
+        period: period,
+        companyId: companyId,
+        companyName: company.name,
+        functionalCurrency: company.functionalCurrency,
+        report: trialBalanceReport,
+        // Legacy compatibility
+        trialBalance: trialBalanceReport.rows,
+        summary: trialBalanceReport.summary,
+      });
+    } catch (error: any) {
+      console.error(`❌ Error generating Trial Balance report:`, error);
+      return res.status(500).json({
+        success: false,
+        message: error.message || "Failed to generate trial balance report.",
+        ...(process.env.NODE_ENV === "development" && {
+          error: error.stack,
+          hint: "Check if your database is running and the company has transaction data",
+        }),
+      });
+    }
+  }
+);
+
+/**
+ * GET /api/reports/expense-by-function
+ * Fixed: Gets companyId from query params instead of user context
+ */
+router.get(
+  "/reports/expense-by-function",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    try {
+      const { companyId, period } = req.query;
+
+      // Validate required parameters
+      if (!companyId || typeof companyId !== "string") {
+        return res.status(400).json({
+          success: false,
+          message: 'Missing required parameter "companyId" in query string.',
+        });
+      }
+
+      if (
+        !period ||
+        typeof period !== "string" ||
+        !/^\d{4}-\d{2}$/.test(period)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message:
+            'Missing or invalid "period" parameter. Expected format: YYYY-MM',
+        });
+      }
+
+      // Check if company exists
+      const company = await prisma.company.findUnique({
+        where: { id: companyId },
+        select: { id: true, name: true },
+      });
+
+      if (!company) {
+        return res.status(404).json({
+          success: false,
+          message: `Company with ID '${companyId}' not found.`,
+        });
+      }
+
+      const summary =
+        await financialReportingService.getExpenseSummaryByFunction(
+          companyId,
+          period
+        );
+
+      return res.status(200).json({
+        success: true,
+        period,
+        companyId,
+        companyName: company.name,
+        report: summary,
+      });
+    } catch (error: any) {
+      console.error(`Error generating expense by function report:`, error);
+      return res.status(500).json({
+        success: false,
+        message: error.message || "Failed to generate expense report.",
+        ...(process.env.NODE_ENV === "development" && {
+          error: error.stack,
+        }),
+      });
+    }
+  }
+);
+
+/**
+ * GET /api/gl-upload/batches/:batchId/download
+ * Retrieves the original uploaded file for download.
+ * Note: This requires the file to be present in the filesystem.
+ */
+router.get(
+  "/batches/:batchId/download",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    const { batchId } = req.params;
+
+    try {
+      const batch = await uploadBatchManager.getUploadBatchDetails(batchId);
+
+      if (!batch || !batch.filePath || !batch.fileName) {
+        return res.status(404).json({
+          success: false,
+          message: "File not found for this upload batch.",
+        });
+      }
+
+      // Ensure the user has permission to download this file (by checking companyId)
+      // This is a crucial security check
+      const isAuthorized = batch.companyId === req.user?.companyId;
+
+      if (!isAuthorized) {
+        return res.status(403).json({
+          success: false,
+          message: "You do not have permission to access this file.",
+        });
+      }
+
+      const filePath = batch.filePath;
+      const fileName = batch.fileName;
+
+      // Check if the file still exists in the temp directory
+      if (!fs.existsSync(filePath)) {
+        return res.status(404).json({
+          success: false,
+          message:
+            "The uploaded file could not be found on the server. It may have been deleted after processing.",
+        });
+      }
+
+      // Set headers for download
+      res.setHeader(
+        "Content-disposition",
+        `attachment; filename="${fileName}"`
+      );
+      res.setHeader("Content-type", "application/octet-stream");
+
+      // Stream the file to the client
+      const fileStream = fs.createReadStream(filePath);
+      fileStream.pipe(res);
+    } catch (error: any) {
+      console.error(`Error during file download for batch ${batchId}:`, error);
+      return res.status(500).json({
+        success: false,
+        message: error.message || "Internal server error.",
+      });
+    }
+  }
+);
+
+export default router;

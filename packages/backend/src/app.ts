@@ -1,0 +1,62 @@
+import express from "express";
+import cors from "cors";
+import helmet from "helmet";
+import dotenv from "dotenv";
+import uploadRoutes from "./routes/upload";
+import companyRoutes from "./routes/company";
+import glUploadRoutes from "./routes/glUploadRoutes"; // Adjust path as needed
+
+// Load environment variables
+dotenv.config({ path: "../../.env" });
+
+const app = express();
+
+// Security middleware
+app.use(helmet());
+
+// CORS configuration
+app.use(
+  cors({
+    origin:
+      process.env.NODE_ENV === "development"
+        ? true // Allow all origins in development
+        : [`http://localhost:${process.env.FRONTEND_PORT || 3000}`],
+    credentials: true,
+  })
+);
+
+// Body parsing middleware
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ extended: true, limit: "50mb" }));
+
+// Health check route
+app.get("/health", (req, res) => {
+  res.json({
+    status: "ok",
+    timestamp: new Date().toISOString(),
+    environment: process.env.NODE_ENV,
+  });
+});
+
+// API routes
+app.get("/api/test", (req, res) => {
+  res.json({
+    message: "FinanceOS Backend API is running!",
+    version: "1.0.0",
+  });
+});
+
+// Upload routes - keep your existing upload routes
+app.use("/api/upload", uploadRoutes);
+
+// Company routes - but GL-related company endpoints will come from glUploadRoutes
+app.use("/api/companies", companyRoutes);
+
+// GL Upload routes - mount at /api instead of /api/gl-upload
+app.use("/api", glUploadRoutes);
+
+// Alternative: Keep both for backward compatibility
+// app.use("/api/gl-upload", glUploadRoutes); // Keep existing
+// app.use("/api", glUploadRoutes); // Add new mounting point
+
+export default app;

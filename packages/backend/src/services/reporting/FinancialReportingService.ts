@@ -1,0 +1,777 @@
+// src/services/reporting/FinancialReportingService.ts
+import { PrismaClient, Prisma } from "@prisma/client";
+import { Decimal } from "@prisma/client/runtime/library";
+
+const prisma = new PrismaClient();
+
+export interface TrialBalanceRow {
+  accountCode: string;
+  accountName: string;
+  accountType: string;
+  financialStatementCategory: string;
+  debitBalance: Decimal;
+  creditBalance: Decimal;
+  isDebitBalance: boolean;
+  normalBalance: "debit" | "credit";
+  isRetainedEarnings?: boolean;
+  calculationMethod?: "cumulative" | "period-only" | "retained-earnings";
+}
+
+export interface TrialBalanceSummary {
+  totalDebits: Decimal;
+  totalCredits: Decimal;
+  isBalanced: boolean;
+  variance: Decimal;
+  periodInfo: {
+    period: string;
+    periodStart: string;
+    periodEnd: string;
+    isYearEnd: boolean;
+  };
+  accountCounts: {
+    assets: number;
+    liabilities: number;
+    equity: number;
+    revenue: number;
+    expenses: number;
+  };
+  retainedEarningsCalculation?: {
+    priorPeriodRevenue: Decimal;
+    priorPeriodExpenses: Decimal;
+    priorPeriodNetIncome: Decimal;
+    calculatedRetainedEarnings: Decimal;
+  };
+}
+
+export interface TrialBalanceReport {
+  rows: TrialBalanceRow[];
+  summary: TrialBalanceSummary;
+  companyInfo: {
+    companyId: string;
+    companyName: string;
+    functionalCurrency: string;
+  };
+}
+
+export class FinancialReportingService {
+  /**
+   * Generates an IFRS-compliant Trial Balance report with correct Retained Earnings calculation.
+   *
+   * IFRS Requirements:
+   * - Balance Sheet items (Assets, Liabilities, Share Capital): Cumulative balances to period end
+   * - Income Statement items (Revenue, Expenses): Period-only totals
+   * - Retained Earnings: Sum(All Prior Period Revenue - Expenses) ONLY
+   *
+   * @param companyId The ID of the company
+   * @param periodRange Date range in format "YYYY-MM-DD:YYYY-MM-DD" or "YYYY-MM" for month
+   * @returns Complete Trial Balance report with IFRS compliance
+   */
+  async getTrialBalance(
+    companyId: string,
+    periodRange: string
+  ): Promise<TrialBalanceReport> {
+    console.log(
+      `🏦 Generating IFRS Trial Balance for company ${companyId}, period ${periodRange}`
+    );
+
+    // Parse the period range
+    const { periodStart, periodEnd, isYearEnd } =
+      this.parsePeriodRange(periodRange);
+
+    // Get company information
+    const company = await prisma.company.findUnique({
+      where: { id: companyId },
+      select: {
+        id: true,
+        name: true,
+        functionalCurrency: true,
+        fiscalYearEndMonth: true,
+      },
+    });
+
+    if (!company) {
+      throw new Error(`Company with ID ${companyId} not found`);
+    }
+
+    console.log(`📅 Period: ${periodStart} to ${periodEnd}`);
+
+    // Get all accounts for the company with their classifications
+    const accounts = await prisma.account.findMany({
+      where: {
+        companyId: companyId,
+        isActive: true,
+      },
+      select: {
+        id: true,
+        accountCode: true,
+        accountName: true,
+        accountType: true,
+        financialStatementCategory: true,
+        normalBalance: true,
+      },
+      orderBy: { accountCode: "asc" },
+    });
+
+    console.log(`📊 Found ${accounts.length} accounts`);
+
+    // First, calculate retained earnings properly
+    const retainedEarningsData = await this.calculateRetainedEarnings(
+      companyId,
+      periodStart
+    );
+
+    // Calculate balances for each account according to IFRS rules
+    const trialBalanceRows: TrialBalanceRow[] = [];
+
+    for (const account of accounts) {
+      const isRetainedEarnings = this.isRetainedEarningsAccount(account);
+
+      let balanceData: TrialBalanceRow;
+
+      if (isRetainedEarnings) {
+        // Special handling for Retained Earnings
+        balanceData = await this.createRetainedEarningsRow(
+          account,
+          retainedEarningsData.calculatedRetainedEarnings
+        );
+      } else {
+        // Standard account processing
+        balanceData = await this.calculateAccountBalance(
+          account,
+          companyId,
+          periodStart,
+          periodEnd,
+          isYearEnd
+        );
+      }
+
+      if (balanceData.debitBalance.gt(0) || balanceData.creditBalance.gt(0)) {
+        trialBalanceRows.push(balanceData);
+      }
+    }
+
+    // Calculate summary statistics
+    const summary = this.calculateTrialBalanceSummary(
+      trialBalanceRows,
+      periodRange,
+      periodStart,
+      periodEnd,
+      isYearEnd,
+      retainedEarningsData
+    );
+
+    console.log(
+      `✅ Trial Balance generated: ${trialBalanceRows.length} accounts, balanced: ${summary.isBalanced}`
+    );
+
+    return {
+      rows: trialBalanceRows,
+      summary,
+      companyInfo: {
+        companyId: company.id,
+        companyName: company.name,
+        functionalCurrency: company.functionalCurrency,
+      },
+    };
+  }
+
+  /**
+   * FINAL CORRECTED: Retained Earnings calculation with proper sign handling
+   * Replace your calculateRetainedEarnings method with this version
+   */
+  private async calculateRetainedEarnings(
+    companyId: string,
+    periodStart: string
+  ): Promise<{
+    priorPeriodRevenue: Decimal;
+    priorPeriodExpenses: Decimal;
+    priorPeriodNetIncome: Decimal;
+    calculatedRetainedEarnings: Decimal;
+  }> {
+    console.log(
+      `💰 Calculating Retained Earnings for prior periods (before ${periodStart})`
+    );
+
+    // STEP 1: Get opening balance from Retained Earnings account itself
+    const openingRetainedEarnings = await prisma.$queryRaw<
+      Array<{
+        totalDebits: string;
+        totalCredits: string;
+      }>
+    >`
+    SELECT
+      COALESCE(SUM(tl."debitAmountFunctional"), 0) AS "totalDebits",
+      COALESCE(SUM(tl."creditAmountFunctional"), 0) AS "totalCredits"
+    FROM "transaction_lines" tl
+    JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
+    JOIN "accounts" a ON tl."accountId" = a.id
+    WHERE ft."companyId" = ${companyId}
+      AND ft."transactionDate" < ${new Date(periodStart)}
+      AND a."accountCode" = '30400'
+  `;
+
+    const openingREDebits = new Decimal(
+      openingRetainedEarnings[0]?.totalDebits || 0
+    );
+    const openingRECredits = new Decimal(
+      openingRetainedEarnings[0]?.totalCredits || 0
+    );
+    const openingREBalance = openingREDebits.minus(openingRECredits); // Net debit balance
+
+    console.log(`🏛️ Opening Retained Earnings (Debit): ${openingREBalance}`);
+
+    // STEP 2: Get Revenue (CREDITS increase revenue)
+    const revenueResult = await prisma.$queryRaw<
+      Array<{ totalCredits: string }>
+    >`
+    SELECT COALESCE(SUM(tl."creditAmountFunctional"), 0) AS "totalCredits"
+    FROM "transaction_lines" tl
+    JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
+    JOIN "accounts" a ON tl."accountId" = a.id
+    WHERE ft."companyId" = ${companyId}
+      AND ft."transactionDate" < ${new Date(periodStart)}
+      AND (
+        LOWER(a."accountType") LIKE '%revenue%' 
+        OR LOWER(a."accountType") LIKE '%income%'
+        OR LOWER(a."accountType") LIKE '%sales%'
+        OR LOWER(a."financialStatementCategory") = 'revenue'
+        OR a."accountCode" LIKE '4%'
+      )
+      AND a."accountCode" != '30400'  -- Exclude Retained Earnings account
+  `;
+
+    // STEP 3: Get Gross Expenses (DEBITS to expense accounts)
+    const expenseDebitsResult = await prisma.$queryRaw<
+      Array<{ totalDebits: string }>
+    >`
+    SELECT COALESCE(SUM(tl."debitAmountFunctional"), 0) AS "totalDebits"
+    FROM "transaction_lines" tl
+    JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
+    JOIN "accounts" a ON tl."accountId" = a.id
+    WHERE ft."companyId" = ${companyId}
+      AND ft."transactionDate" < ${new Date(periodStart)}
+      AND (
+        LOWER(a."accountType") LIKE '%expense%' 
+        OR LOWER(a."accountType") LIKE '%cost%'
+        OR LOWER(a."financialStatementCategory") = 'expenses'
+        OR a."accountCode" LIKE '5%'
+        OR a."accountCode" LIKE '6%'
+        OR a."accountCode" LIKE '7%'
+      )
+      AND a."accountCode" != '30400'  -- Exclude Retained Earnings account
+  `;
+
+    // STEP 4: Get Tax Benefits (CREDITS to expense accounts - like your 395M tax benefit)
+    const expenseCreditsResult = await prisma.$queryRaw<
+      Array<{ totalCredits: string }>
+    >`
+    SELECT COALESCE(SUM(tl."creditAmountFunctional"), 0) AS "totalCredits"
+    FROM "transaction_lines" tl
+    JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
+    JOIN "accounts" a ON tl."accountId" = a.id
+    WHERE ft."companyId" = ${companyId}
+      AND ft."transactionDate" < ${new Date(periodStart)}
+      AND (
+        LOWER(a."accountType") LIKE '%expense%' 
+        OR LOWER(a."accountType") LIKE '%cost%'
+        OR LOWER(a."financialStatementCategory") = 'expenses'
+        OR a."accountCode" LIKE '5%'
+        OR a."accountCode" LIKE '6%'
+        OR a."accountCode" LIKE '7%'
+      )
+      AND a."accountCode" != '30400'  -- Exclude Retained Earnings account
+  `;
+
+    const priorPeriodRevenue = new Decimal(revenueResult[0]?.totalCredits || 0);
+    const grossExpenses = new Decimal(expenseDebitsResult[0]?.totalDebits || 0);
+    const taxBenefits = new Decimal(expenseCreditsResult[0]?.totalCredits || 0);
+
+    // Your formula: Revenue + Expenses - Tax Benefits
+    // (0 + 47,301,316 - 395,348,111) = -348,046,795
+    const netPeriodChange = priorPeriodRevenue
+      .plus(grossExpenses)
+      .minus(taxBenefits);
+
+    // Retained Earnings = Opening Balance + Period Change
+    // 1,320,892,351 + (-348,046,795) = 972,845,556
+    const calculatedRetainedEarnings = openingREBalance.plus(netPeriodChange);
+
+    console.log(`📈 Prior Period Revenue: ${priorPeriodRevenue}`);
+    console.log(`📉 Prior Period Gross Expenses (Debits): ${grossExpenses}`);
+    console.log(`💰 Prior Period Tax Benefits (Credits): ${taxBenefits}`);
+    console.log(`📊 Net Period Change: ${netPeriodChange}`);
+    console.log(`🏛️ Opening RE Balance: ${openingREBalance}`);
+    console.log(
+      `🎯 Final Calculated Retained Earnings: ${calculatedRetainedEarnings}`
+    );
+
+    return {
+      priorPeriodRevenue,
+      priorPeriodExpenses: grossExpenses, // Return gross expenses for display
+      priorPeriodNetIncome: netPeriodChange, // The net change
+      calculatedRetainedEarnings,
+    };
+  }
+
+  /**
+   * Creates a Retained Earnings row with calculated balance
+   */
+  private async createRetainedEarningsRow(
+    account: any,
+    calculatedRetainedEarnings: Decimal
+  ): Promise<TrialBalanceRow> {
+    console.log(`🏛️ Creating Retained Earnings row for ${account.accountCode}`);
+
+    const category = this.normalizeAccountCategory(
+      account.accountType,
+      account.financialStatementCategory
+    );
+    const normalBalance = "credit"; // Retained Earnings normal balance is credit
+
+    // Present in trial balance format
+    let debitBalance = new Decimal(0);
+    let creditBalance = new Decimal(0);
+    let isDebitBalance = false;
+
+    if (calculatedRetainedEarnings.gte(0)) {
+      // Profit: Credit balance (normal)
+      creditBalance = calculatedRetainedEarnings;
+      isDebitBalance = false;
+    } else {
+      // Loss: Debit balance (accumulated losses)
+      debitBalance = calculatedRetainedEarnings.abs();
+      isDebitBalance = true;
+    }
+
+    return {
+      accountCode: account.accountCode,
+      accountName: account.accountName,
+      accountType: account.accountType,
+      financialStatementCategory: category,
+      debitBalance,
+      creditBalance,
+      isDebitBalance,
+      normalBalance,
+      isRetainedEarnings: true,
+      calculationMethod: "retained-earnings",
+    };
+  }
+
+  /**
+   * Fixed: Determines if an account is a Retained Earnings account
+   * Replace this method in your FinancialReportingService.ts
+   */
+  private isRetainedEarningsAccount(account: any): boolean {
+    const name = account.accountName.toLowerCase();
+    const code = account.accountCode.toLowerCase();
+
+    // Specific match for your retained earnings account
+    if (code === "30400") {
+      return true;
+    }
+
+    // More specific pattern matching - avoid false positives
+    if (
+      name.includes("retained earnings") ||
+      name.includes("retained earning")
+    ) {
+      return true;
+    }
+
+    // Be more specific about "accumulated" - must be in equity context
+    if (
+      name.includes("accumulated") &&
+      (account.accountType.toLowerCase().includes("equity") ||
+        code.startsWith("3"))
+    ) {
+      return true;
+    }
+
+    // Additional equity account patterns
+    if (
+      code.startsWith("3") &&
+      (name.includes("retained") ||
+        name.includes("earning") ||
+        name.includes("deficit"))
+    ) {
+      return true;
+    }
+
+    return false;
+  }
+
+  /**
+   * Calculates the balance for a single account according to IFRS rules
+   * FULL METHOD WITH COMPREHENSIVE DEBUGGING
+   */
+  private async calculateAccountBalance(
+    account: any,
+    companyId: string,
+    periodStart: string,
+    periodEnd: string,
+    isYearEnd: boolean
+  ): Promise<TrialBalanceRow> {
+    const category = this.normalizeAccountCategory(
+      account.accountType,
+      account.financialStatementCategory
+    );
+    const isBalanceSheetAccount = ["assets", "liabilities", "equity"].includes(
+      category
+    );
+    const isIncomeStatementAccount = ["revenue", "expenses"].includes(category);
+
+    let totalDebits = new Decimal(0);
+    let totalCredits = new Decimal(0);
+
+    // Debug flag for problematic accounts
+    const isDebugAccount = ["10290", "10310", "10330", "30400"].includes(
+      account.accountCode
+    );
+
+    if (isDebugAccount) {
+      console.log(
+        `\n🔍 ===== DEBUG START for ${account.accountCode}: ${account.accountName} =====`
+      );
+      console.log(`  Category: ${category}`);
+      console.log(`  isBalanceSheetAccount: ${isBalanceSheetAccount}`);
+      console.log(`  isIncomeStatementAccount: ${isIncomeStatementAccount}`);
+    }
+
+    if (isBalanceSheetAccount) {
+      // IFRS: Balance Sheet accounts show CUMULATIVE balance to period end
+      console.log(
+        `💰 Calculating cumulative balance for ${account.accountCode} (${category})`
+      );
+
+      if (isDebugAccount) {
+        console.log(`🔍 DEBUG Query Parameters:`);
+        console.log(`  Company ID: ${companyId}`);
+        console.log(`  Account ID: ${account.id}`);
+        console.log(`  Period End: ${periodEnd}`);
+        console.log(`  Period End Date Object: ${new Date(periodEnd)}`);
+      }
+
+      const result = await prisma.$queryRaw<
+        Array<{ totalDebits: string; totalCredits: string }>
+      >`
+      SELECT
+        COALESCE(SUM(tl."debitAmountFunctional"), 0) AS "totalDebits",
+        COALESCE(SUM(tl."creditAmountFunctional"), 0) AS "totalCredits"
+      FROM "transaction_lines" tl
+      JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
+      WHERE ft."companyId" = ${companyId}
+        AND tl."accountId" = ${account.id}
+        AND ft."transactionDate" <= ${new Date(periodEnd)}
+    `;
+
+      if (isDebugAccount) {
+        console.log(`🔍 DEBUG Raw SQL Results:`, result);
+      }
+
+      if (result.length > 0) {
+        totalDebits = new Decimal(result[0].totalDebits || 0);
+        totalCredits = new Decimal(result[0].totalCredits || 0);
+
+        if (isDebugAccount) {
+          console.log(`🔍 DEBUG After Conversion:`);
+          console.log(`  totalDebits: ${totalDebits.toString()}`);
+          console.log(`  totalCredits: ${totalCredits.toString()}`);
+        }
+      } else {
+        if (isDebugAccount) {
+          console.log(`🔍 DEBUG: No SQL results returned`);
+        }
+      }
+    } else if (isIncomeStatementAccount) {
+      // IFRS: Income Statement accounts show PERIOD-ONLY activity
+      console.log(
+        `📈 Calculating period activity for ${account.accountCode} (${category})`
+      );
+
+      if (isDebugAccount) {
+        console.log(`🔍 DEBUG P&L Query Parameters:`);
+        console.log(`  Period Start: ${periodStart}`);
+        console.log(`  Period End: ${periodEnd}`);
+      }
+
+      const result = await prisma.$queryRaw<
+        Array<{ totalDebits: string; totalCredits: string }>
+      >`
+      SELECT
+        COALESCE(SUM(tl."debitAmountFunctional"), 0) AS "totalDebits",
+        COALESCE(SUM(tl."creditAmountFunctional"), 0) AS "totalCredits"
+      FROM "transaction_lines" tl
+      JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
+      WHERE ft."companyId" = ${companyId}
+        AND tl."accountId" = ${account.id}
+        AND ft."transactionDate" >= ${new Date(periodStart)}
+        AND ft."transactionDate" <= ${new Date(periodEnd)}
+    `;
+
+      if (isDebugAccount) {
+        console.log(`🔍 DEBUG P&L Raw Results:`, result);
+      }
+
+      if (result.length > 0) {
+        totalDebits = new Decimal(result[0].totalDebits || 0);
+        totalCredits = new Decimal(result[0].totalCredits || 0);
+      }
+    }
+
+    // Calculate net balance and determine presentation
+    const netBalance = totalDebits.minus(totalCredits);
+    const normalBalance = this.getAccountNormalBalance(category);
+
+    if (isDebugAccount) {
+      console.log(`🔍 DEBUG Balance Calculation:`);
+      console.log(`  totalDebits: ${totalDebits.toString()}`);
+      console.log(`  totalCredits: ${totalCredits.toString()}`);
+      console.log(`  netBalance: ${netBalance.toString()}`);
+      console.log(`  normalBalance: ${normalBalance}`);
+    }
+
+    // Present in trial balance format (separate Debit/Credit columns)
+    let debitBalance = new Decimal(0);
+    let creditBalance = new Decimal(0);
+    let isDebitBalance = false;
+
+    if (normalBalance === "debit") {
+      // Assets, Expenses: show positive balances in Debit column
+      if (netBalance.gte(0)) {
+        debitBalance = netBalance;
+        isDebitBalance = true;
+        if (isDebugAccount) {
+          console.log(
+            `🔍 DEBUG: Positive netBalance -> debitBalance = ${debitBalance.toString()}`
+          );
+        }
+      } else {
+        creditBalance = netBalance.abs();
+        isDebitBalance = false;
+        if (isDebugAccount) {
+          console.log(
+            `🔍 DEBUG: Negative netBalance -> creditBalance = ${creditBalance.toString()}`
+          );
+        }
+      }
+    } else {
+      // Liabilities, Equity, Revenue: show positive balances in Credit column
+      if (netBalance.lte(0)) {
+        creditBalance = netBalance.abs();
+        isDebitBalance = false;
+        if (isDebugAccount) {
+          console.log(
+            `🔍 DEBUG: Negative/Zero netBalance -> creditBalance = ${creditBalance.toString()}`
+          );
+        }
+      } else {
+        debitBalance = netBalance;
+        isDebitBalance = true;
+        if (isDebugAccount) {
+          console.log(
+            `🔍 DEBUG: Positive netBalance -> debitBalance = ${debitBalance.toString()}`
+          );
+        }
+      }
+    }
+
+    if (isDebugAccount) {
+      console.log(`🔍 DEBUG Final Result:`);
+      console.log(`  debitBalance: ${debitBalance.toString()}`);
+      console.log(`  creditBalance: ${creditBalance.toString()}`);
+      console.log(`  isDebitBalance: ${isDebitBalance}`);
+      console.log(`🔍 ===== DEBUG END for ${account.accountCode} =====\n`);
+    }
+
+    return {
+      accountCode: account.accountCode,
+      accountName: account.accountName,
+      accountType: account.accountType,
+      financialStatementCategory: category,
+      debitBalance,
+      creditBalance,
+      isDebitBalance,
+      normalBalance,
+    };
+  }
+
+  /**
+   * Normalizes account categories to standard IFRS classifications
+   */
+  private normalizeAccountCategory(
+    accountType: string,
+    financialStatementCategory: string | null
+  ): string {
+    // Use financialStatementCategory if available, otherwise derive from accountType
+    const category = (
+      financialStatementCategory ||
+      accountType ||
+      ""
+    ).toLowerCase();
+
+    if (category.includes("asset")) return "assets";
+    if (category.includes("liabilit")) return "liabilities";
+    if (category.includes("equity") || category.includes("capital"))
+      return "equity";
+    if (
+      category.includes("revenue") ||
+      category.includes("income") ||
+      category.includes("sales")
+    )
+      return "revenue";
+    if (category.includes("expense") || category.includes("cost"))
+      return "expenses";
+
+    // Default classification based on common account code patterns
+    if (accountType) {
+      const type = accountType.toLowerCase();
+      if (type === "assets") return "assets";
+      if (type === "liabilities") return "liabilities";
+      if (type === "equity") return "equity";
+      if (type === "revenue") return "revenue";
+      if (type === "expense") return "expenses";
+    }
+
+    console.warn(
+      `⚠️  Unknown account category: ${accountType}/${financialStatementCategory}`
+    );
+    return "assets"; // Default fallback
+  }
+
+  /**
+   * Determines the normal balance (debit or credit) for an account category
+   */
+  private getAccountNormalBalance(category: string): "debit" | "credit" {
+    switch (category) {
+      case "assets":
+      case "expenses":
+        return "debit";
+      case "liabilities":
+      case "equity":
+      case "revenue":
+        return "credit";
+      default:
+        return "debit";
+    }
+  }
+
+  /**
+   * Parses period range string into start and end dates
+   */
+  private parsePeriodRange(periodRange: string): {
+    periodStart: string;
+    periodEnd: string;
+    isYearEnd: boolean;
+  } {
+    if (periodRange.includes(":")) {
+      // Date range format: "2024-01-01:2024-12-31"
+      const [start, end] = periodRange.split(":");
+      return {
+        periodStart: start,
+        periodEnd: end,
+        isYearEnd: end.endsWith("12-31"),
+      };
+    } else if (periodRange.match(/^\d{4}-\d{2}$/)) {
+      // Monthly format: "2024-01"
+      const [year, month] = periodRange.split("-");
+      const startDate = `${year}-${month}-01`;
+      const endDate = new Date(parseInt(year), parseInt(month), 0)
+        .toISOString()
+        .split("T")[0];
+
+      return {
+        periodStart: startDate,
+        periodEnd: endDate,
+        isYearEnd: month === "12",
+      };
+    } else {
+      throw new Error(
+        `Invalid period range format: ${periodRange}. Use "YYYY-MM-DD:YYYY-MM-DD" or "YYYY-MM"`
+      );
+    }
+  }
+
+  /**
+   * Calculates trial balance summary statistics
+   */
+  private calculateTrialBalanceSummary(
+    rows: TrialBalanceRow[],
+    periodRange: string,
+    periodStart: string,
+    periodEnd: string,
+    isYearEnd: boolean,
+    retainedEarningsData: any
+  ): TrialBalanceSummary {
+    const totalDebits = rows.reduce(
+      (sum, row) => sum.plus(row.debitBalance),
+      new Decimal(0)
+    );
+    const totalCredits = rows.reduce(
+      (sum, row) => sum.plus(row.creditBalance),
+      new Decimal(0)
+    );
+    const variance = totalDebits.minus(totalCredits);
+    const isBalanced = variance.abs().lt(0.01); // Allow for minor rounding differences
+
+    const accountCounts = {
+      assets: rows.filter((r) => r.financialStatementCategory === "assets")
+        .length,
+      liabilities: rows.filter(
+        (r) => r.financialStatementCategory === "liabilities"
+      ).length,
+      equity: rows.filter((r) => r.financialStatementCategory === "equity")
+        .length,
+      revenue: rows.filter((r) => r.financialStatementCategory === "revenue")
+        .length,
+      expenses: rows.filter((r) => r.financialStatementCategory === "expenses")
+        .length,
+    };
+
+    return {
+      totalDebits,
+      totalCredits,
+      isBalanced,
+      variance,
+      periodInfo: {
+        period: periodRange,
+        periodStart,
+        periodEnd,
+        isYearEnd,
+      },
+      accountCounts,
+      retainedEarningsCalculation: retainedEarningsData,
+    };
+  }
+
+  /**
+   * Generates a summary of expenses grouped by their functional classification.
+   * Maintains the existing interface for backward compatibility.
+   */
+  async getExpenseSummaryByFunction(companyId: string, period: string) {
+    const { periodStart, periodEnd } = this.parsePeriodRange(period);
+
+    return prisma.transactionLine.groupBy({
+      by: ["expenseFunction"],
+      where: {
+        expenseFunction: {
+          not: null,
+        },
+        transaction: {
+          companyId: companyId,
+          transactionDate: {
+            gte: new Date(periodStart),
+            lte: new Date(periodEnd),
+          },
+        },
+      },
+      _sum: {
+        debitAmountFunctional: true,
+      },
+      orderBy: {
+        _sum: {
+          debitAmountFunctional: "desc",
+        },
+      },
+    });
+  }
+}
