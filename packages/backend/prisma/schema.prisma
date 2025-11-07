@@ -109,6 +109,10 @@ model Account {
   transactionLines TransactionLine[]
 
   @@unique([companyId, accountCode])
+  @@index([companyId])
+  @@index([accountType])
+  @@index([isActive])
+  @@index([approvalStatus])
   @@map("accounts")
 }
 
@@ -165,6 +169,10 @@ model UploadBatch {
   transactions      FinancialTransaction[]
   invalidRecords    InvalidTransactionRecord[] // NEW: Link to invalid records
 
+  @@index([companyId])
+  @@index([companyId, uploadedAt])
+  @@index([processingStatus])
+  @@index([validationStatus])
   @@map("upload_batches")
 }
 
@@ -184,6 +192,9 @@ model InvalidTransactionRecord {
   uploadBatch     UploadBatch    @relation(fields: [uploadBatchId], references: [id], onDelete: Cascade)
   company         Company        @relation(fields: [companyId], references: [id]) // Link to company for easier querying
 
+  @@index([uploadBatchId])
+  @@index([companyId])
+  @@index([companyId, createdAt])
   @@map("invalid_transaction_records")
 }
 
@@ -230,6 +241,13 @@ model FinancialTransaction {
 
   // NEW - Reference uniqueness constraint within company + period
   @@unique([companyId, period, referenceNumber])
+  @@index([companyId])
+  @@index([companyId, period])
+  @@index([companyId, transactionDate])
+  @@index([uploadBatchId])
+  @@index([referenceNumber])
+  @@index([period])
+  @@index([transactionDate])
   @@map("financial_transactions")
 }
 
@@ -273,6 +291,12 @@ model TransactionLine {
   account     Account @relation(fields: [accountId], references: [id])
 
   // NEW - Constraint to ensure either debit OR credit (not both)
+  @@index([transactionId])
+  @@index([accountId])
+  @@index([expenseFunction])
+  @@index([revenueType])
+  @@index([businessSegment])
+  @@index([department])
   @@map("transaction_lines")
 }
 
@@ -318,7 +342,11 @@ model Employee {
   // Relations
   company      Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   payrollRecords PayrollRecord[]
-  
+
+  @@index([companyId])
+  @@index([status])
+  @@index([expenseClassification])
+  @@index([companyId, status])
   @@map("employees")
 }
 
@@ -355,8 +383,13 @@ model PayrollRecord {
   
   // Relations
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  
+
   @@unique([employeeId, period])
+  @@index([employeeId])
+  @@index([companyId])
+  @@index([period])
+  @@index([expenseFunction])
+  @@index([companyId, period])
   @@map("payroll_records")
 }
 
@@ -520,8 +553,12 @@ model GlobalExchangeRate {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   createdBy     String?
-  
+
   @@unique([fromCurrency, toCurrency, period, rateType])
+  @@index([fromCurrency, toCurrency])
+  @@index([period])
+  @@index([isActive])
+  @@index([rateDate])
   @@map("global_exchange_rates")
 }
 
@@ -557,7 +594,9 @@ model ConsolidationGroup {
   consolidationPeriods    ConsolidationPeriod[]
   intercompanyTransactions IntercompanyTransaction[]
   consolidationAdjustments ConsolidationAdjustment[]
-  
+
+  @@index([parentCompanyId])
+  @@index([isActive])
   @@map("consolidation_groups")
 }
 
@@ -585,8 +624,11 @@ model ConsolidationGroupMember {
   // Relations
   consolidationGroup   ConsolidationGroup @relation(fields: [consolidationGroupId], references: [id])
   company              Company           @relation(fields: [companyId], references: [id])
-  
+
   @@unique([consolidationGroupId, companyId, inclusionDate])
+  @@index([consolidationGroupId])
+  @@index([companyId])
+  @@index([memberStatus])
   @@map("consolidation_group_members")
 }
 
