@@ -283,6 +283,7 @@ export class GLFileProcessor {
 
   /**
    * Saves invalid transactions and their errors to the InvalidTransactionRecord table.
+   * Uses batching for large numbers of invalid records.
    */
   private async saveInvalidTransactions(
     uploadBatchId: string,
@@ -290,8 +291,9 @@ export class GLFileProcessor {
     invalidTransactions: GLTransactionRow[],
     errors: ValidationError[] // These are the errors that caused the transactions to be invalid
   ): Promise<void> {
+    const BATCH_SIZE = 1000; // Process 1000 invalid records per batch
     console.log(
-      `⚠️ Saving ${invalidTransactions.length} invalid transactions for auditing...`
+      `⚠️ Saving ${invalidTransactions.length} invalid transactions for auditing using batching...`
     );
 
     // Group errors by row number for easier association
@@ -312,10 +314,19 @@ export class GLFileProcessor {
         []) as unknown as InputJsonValue, // Store specific errors for this row
     }));
 
-    await prisma.invalidTransactionRecord.createMany({
-      data: recordsToCreate,
-      skipDuplicates: true, // In case of retries, avoid duplicate records
-    });
+    // Process in batches
+    for (let i = 0; i < recordsToCreate.length; i += BATCH_SIZE) {
+      const batch = recordsToCreate.slice(i, i + BATCH_SIZE);
+      const batchNumber = Math.floor(i / BATCH_SIZE) + 1;
+      const totalBatches = Math.ceil(recordsToCreate.length / BATCH_SIZE);
+
+      console.log(`🔄 Saving invalid records batch ${batchNumber}/${totalBatches} (${batch.length} records)...`);
+
+      await prisma.invalidTransactionRecord.createMany({
+        data: batch,
+        skipDuplicates: true, // In case of retries, avoid duplicate records
+      });
+    }
 
     console.log(`✅ Invalid transactions saved for auditing.`);
   }
@@ -323,14 +334,16 @@ export class GLFileProcessor {
   /**
    * Saves the validated transactions to the FinancialTransaction and TransactionLine tables.
    * Includes logic for classification overrides.
+   * Uses batching to handle large files efficiently.
    */
   private async saveTransactionsToDatabase(
     transactions: GLTransactionRow[],
     uploadBatchId: string,
     companyId: string
   ): Promise<void> {
+    const BATCH_SIZE = 500; // Process 500 journal entries per batch
     console.log(
-      `💾 Saving ${transactions.length} validated transactions to database...`
+      `💾 Saving ${transactions.length} validated transactions to database using batching (batch size: ${BATCH_SIZE})...`
     );
 
     // Step 1: Fetch company's functional currency from the database
@@ -365,70 +378,86 @@ export class GLFileProcessor {
       return acc;
     }, {} as Record<string, GLTransactionRow[]>);
 
-    // Use a transaction to ensure atomicity
-    await prisma.$transaction(async (tx) => {
-      for (const reference in groupedByReference) {
-        const transactionLines = groupedByReference[reference];
-        const firstLine = transactionLines[0];
+    // Convert grouped references to an array for batching
+    const journalEntries = Object.entries(groupedByReference);
+    const totalJournalEntries = journalEntries.length;
 
-        // Create the parent FinancialTransaction record
-        const totalDebitAmount = transactionLines.reduce(
-          (sum, line) => sum + (line.debitAmount || 0),
-          0
-        );
+    console.log(`📊 Processing ${totalJournalEntries} journal entries in batches...`);
 
-        const financialTransaction = await tx.financialTransaction.create({
-          data: {
-            companyId,
-            uploadBatchId,
-            transactionDate: new Date(firstLine.date!),
-            period: firstLine.period!,
-            referenceNumber: reference,
-            description: firstLine.description,
-            totalAmountFunctional: totalDebitAmount,
-            functionalCurrency: companyFunctionalCurrency,
-            sourceSystem: "gl_upload",
-            department: firstLine.department,
-            projectCode: firstLine.projectCode,
-            businessSegment: firstLine.businessSegment,
-          },
-        });
+    // Process in batches
+    for (let i = 0; i < journalEntries.length; i += BATCH_SIZE) {
+      const batch = journalEntries.slice(i, i + BATCH_SIZE);
+      const batchNumber = Math.floor(i / BATCH_SIZE) + 1;
+      const totalBatches = Math.ceil(journalEntries.length / BATCH_SIZE);
 
-        // Create the TransactionLine records for each line in the group
-        const transactionLineCreations = transactionLines.map((line, index) => {
-          const account = accountMap.get(line.accountCode);
-          if (!account) {
-            throw new Error(
-              `Account code ${line.accountCode} not found for company ${companyId}`
-            );
-          }
-          return tx.transactionLine.create({
+      console.log(`🔄 Processing batch ${batchNumber}/${totalBatches} (${batch.length} journal entries)...`);
+
+      // Use a transaction per batch to ensure atomicity within the batch
+      await prisma.$transaction(async (tx) => {
+        for (const [reference, transactionLines] of batch) {
+          const firstLine = transactionLines[0];
+
+          // Create the parent FinancialTransaction record
+          const totalDebitAmount = transactionLines.reduce(
+            (sum, line) => sum + (line.debitAmount || 0),
+            0
+          );
+
+          const financialTransaction = await tx.financialTransaction.create({
             data: {
-              transactionId: financialTransaction.id,
-              accountId: account.id,
-              debitAmountFunctional: line.debitAmount || 0,
-              creditAmountFunctional: line.creditAmount || 0,
-              lineDescription: line.description,
-              lineNumber: index + 1,
-              // Apply override logic: use transaction line value if present, otherwise use account default
-              expenseFunction:
-                line.expenseFunction || account.defaultExpenseFunction,
-              revenueType: line.revenueType || account.defaultRevenueType,
-              businessSegment:
-                line.businessSegment || account.defaultBusinessSegment,
-              department: line.department || account.defaultDepartment,
-              projectCode: line.projectCode || undefined,
-              costCenter: line.costCenter || undefined,
-              notes: line.notes || undefined,
+              companyId,
+              uploadBatchId,
+              transactionDate: new Date(firstLine.date!),
+              period: firstLine.period!,
+              referenceNumber: reference,
+              description: firstLine.description,
+              totalAmountFunctional: totalDebitAmount,
+              functionalCurrency: companyFunctionalCurrency,
+              sourceSystem: "gl_upload",
+              department: firstLine.department,
+              projectCode: firstLine.projectCode,
+              businessSegment: firstLine.businessSegment,
             },
           });
-        });
 
-        await Promise.all(transactionLineCreations);
-      }
-    });
+          // Create the TransactionLine records for each line in the group
+          const transactionLineCreations = transactionLines.map((line, index) => {
+            const account = accountMap.get(line.accountCode);
+            if (!account) {
+              throw new Error(
+                `Account code ${line.accountCode} not found for company ${companyId}`
+              );
+            }
+            return tx.transactionLine.create({
+              data: {
+                transactionId: financialTransaction.id,
+                accountId: account.id,
+                debitAmountFunctional: line.debitAmount || 0,
+                creditAmountFunctional: line.creditAmount || 0,
+                lineDescription: line.description,
+                lineNumber: index + 1,
+                // Apply override logic: use transaction line value if present, otherwise use account default
+                expenseFunction:
+                  line.expenseFunction || account.defaultExpenseFunction,
+                revenueType: line.revenueType || account.defaultRevenueType,
+                businessSegment:
+                  line.businessSegment || account.defaultBusinessSegment,
+                department: line.department || account.defaultDepartment,
+                projectCode: line.projectCode || undefined,
+                costCenter: line.costCenter || undefined,
+                notes: line.notes || undefined,
+              },
+            });
+          });
 
-    console.log(`✅ Database persistence complete.`);
+          await Promise.all(transactionLineCreations);
+        }
+      });
+
+      console.log(`✅ Batch ${batchNumber}/${totalBatches} completed`);
+    }
+
+    console.log(`✅ Database persistence complete. Processed ${totalJournalEntries} journal entries.`);
   }
 
   /**
