@@ -313,7 +313,7 @@ router.post(
  * NEW: GET /api/gl-upload/templates/download
  * Generates and provides the standard GL Upload Excel template for download.
  */
-router.get("/gl-upload/templates/download", (req: Request, res: Response) => {
+router.get("/templates/download", (req: Request, res: Response) => {
   try {
     const templateBuffer = TemplateService.generateGLTemplateBuffer();
     const fileName = "FinanceOS_GL_Template.xlsx";

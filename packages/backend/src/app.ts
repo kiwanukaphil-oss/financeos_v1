@@ -52,11 +52,7 @@ app.use("/api/upload", uploadRoutes);
 // Company routes - but GL-related company endpoints will come from glUploadRoutes
 app.use("/api/companies", companyRoutes);
 
-// GL Upload routes - mount at /api instead of /api/gl-upload
-app.use("/api", glUploadRoutes);
-
-// Alternative: Keep both for backward compatibility
-// app.use("/api/gl-upload", glUploadRoutes); // Keep existing
-// app.use("/api", glUploadRoutes); // Add new mounting point
+// GL Upload routes - mount at /api/gl-upload
+app.use("/api/gl-upload", glUploadRoutes);
 
 export default app;
