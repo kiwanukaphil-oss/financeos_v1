@@ -26,25 +26,21 @@ interface Account {
   accountCode: string;
   accountName: string;
   accountType: string;
-  subType: string | null;
   isActive: boolean;
-  expenseFunction: string | null;
-  revenueType: string | null;
-  businessSegment: string | null;
-  costCenter: string | null;
-  department: string | null;
+  defaultExpenseFunction: string | null;
+  defaultRevenueType: string | null;
+  defaultBusinessSegment: string | null;
+  defaultDepartment: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 interface EditAccountData {
   accountType: string;
-  subType: string;
-  expenseFunction: string;
-  revenueType: string;
-  businessSegment: string;
-  costCenter: string;
-  department: string;
+  defaultExpenseFunction: string;
+  defaultRevenueType: string;
+  defaultBusinessSegment: string;
+  defaultDepartment: string;
   isActive: boolean;
 }
 
@@ -68,12 +64,10 @@ const ChartOfAccounts = () => {
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [editFormData, setEditFormData] = useState<EditAccountData>({
     accountType: "",
-    subType: "",
-    expenseFunction: "",
-    revenueType: "",
-    businessSegment: "",
-    costCenter: "",
-    department: "",
+    defaultExpenseFunction: "",
+    defaultRevenueType: "",
+    defaultBusinessSegment: "",
+    defaultDepartment: "",
     isActive: true,
   });
 
@@ -156,10 +150,10 @@ const ChartOfAccounts = () => {
     if (showMissingClassifications) {
       filtered = filtered.filter(
         (acc) =>
-          (acc.accountType === "Expense" && !acc.expenseFunction) ||
-          (acc.accountType === "Revenue" && !acc.revenueType) ||
-          !acc.businessSegment ||
-          !acc.costCenter
+          (acc.accountType === "Expense" && !acc.defaultExpenseFunction) ||
+          (acc.accountType === "Revenue" && !acc.defaultRevenueType) ||
+          !acc.defaultBusinessSegment ||
+          !acc.defaultDepartment
       );
     }
 
@@ -170,12 +164,10 @@ const ChartOfAccounts = () => {
     setEditingAccount(account);
     setEditFormData({
       accountType: account.accountType || "",
-      subType: account.subType || "",
-      expenseFunction: account.expenseFunction || "",
-      revenueType: account.revenueType || "",
-      businessSegment: account.businessSegment || "",
-      costCenter: account.costCenter || "",
-      department: account.department || "",
+      defaultExpenseFunction: account.defaultExpenseFunction || "",
+      defaultRevenueType: account.defaultRevenueType || "",
+      defaultBusinessSegment: account.defaultBusinessSegment || "",
+      defaultDepartment: account.defaultDepartment || "",
       isActive: account.isActive,
     });
   };
@@ -184,12 +176,10 @@ const ChartOfAccounts = () => {
     setEditingAccount(null);
     setEditFormData({
       accountType: "",
-      subType: "",
-      expenseFunction: "",
-      revenueType: "",
-      businessSegment: "",
-      costCenter: "",
-      department: "",
+      defaultExpenseFunction: "",
+      defaultRevenueType: "",
+      defaultBusinessSegment: "",
+      defaultDepartment: "",
       isActive: true,
     });
   };
@@ -232,11 +222,9 @@ const ChartOfAccounts = () => {
       "Account Code",
       "Account Name",
       "Type",
-      "Sub Type",
       "Expense Function",
       "Revenue Type",
       "Business Segment",
-      "Cost Center",
       "Department",
       "Status",
     ];
@@ -245,12 +233,10 @@ const ChartOfAccounts = () => {
       acc.accountCode,
       acc.accountName,
       acc.accountType,
-      acc.subType || "",
-      acc.expenseFunction || "",
-      acc.revenueType || "",
-      acc.businessSegment || "",
-      acc.costCenter || "",
-      acc.department || "",
+      acc.defaultExpenseFunction || "",
+      acc.defaultRevenueType || "",
+      acc.defaultBusinessSegment || "",
+      acc.defaultDepartment || "",
       acc.isActive ? "Active" : "Inactive",
     ]);
 
@@ -270,17 +256,17 @@ const ChartOfAccounts = () => {
   const getClassificationStatus = (account: Account) => {
     const issues: string[] = [];
 
-    if (account.accountType === "Expense" && !account.expenseFunction) {
+    if (account.accountType === "Expense" && !account.defaultExpenseFunction) {
       issues.push("Missing expense function");
     }
-    if (account.accountType === "Revenue" && !account.revenueType) {
+    if (account.accountType === "Revenue" && !account.defaultRevenueType) {
       issues.push("Missing revenue type");
     }
-    if (!account.businessSegment) {
+    if (!account.defaultBusinessSegment) {
       issues.push("Missing business segment");
     }
-    if (!account.costCenter) {
-      issues.push("Missing cost center");
+    if (!account.defaultDepartment) {
+      issues.push("Missing department");
     }
 
     return issues;
@@ -486,12 +472,12 @@ const ChartOfAccounts = () => {
                             {account.accountType}
                           </td>
                           <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                            {account.expenseFunction || account.revenueType || (
+                            {account.defaultExpenseFunction || account.defaultRevenueType || (
                               <span className="text-gray-400 italic">Not set</span>
                             )}
                           </td>
                           <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                            {account.businessSegment || (
+                            {account.defaultBusinessSegment || (
                               <span className="text-gray-400 italic">Not set</span>
                             )}
                           </td>
@@ -586,9 +572,9 @@ const ChartOfAccounts = () => {
                     Expense Function
                   </label>
                   <select
-                    value={editFormData.expenseFunction}
+                    value={editFormData.defaultExpenseFunction}
                     onChange={(e) =>
-                      setEditFormData({ ...editFormData, expenseFunction: e.target.value })
+                      setEditFormData({ ...editFormData, defaultExpenseFunction: e.target.value })
                     }
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                   >
@@ -609,9 +595,9 @@ const ChartOfAccounts = () => {
                     Revenue Type
                   </label>
                   <select
-                    value={editFormData.revenueType}
+                    value={editFormData.defaultRevenueType}
                     onChange={(e) =>
-                      setEditFormData({ ...editFormData, revenueType: e.target.value })
+                      setEditFormData({ ...editFormData, defaultRevenueType: e.target.value })
                     }
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                   >
@@ -632,27 +618,11 @@ const ChartOfAccounts = () => {
                 </label>
                 <input
                   type="text"
-                  value={editFormData.businessSegment}
+                  value={editFormData.defaultBusinessSegment}
                   onChange={(e) =>
-                    setEditFormData({ ...editFormData, businessSegment: e.target.value })
+                    setEditFormData({ ...editFormData, defaultBusinessSegment: e.target.value })
                   }
                   placeholder="e.g., Corporate, North America, Product Division"
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                />
-              </div>
-
-              {/* Cost Center */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Cost Center
-                </label>
-                <input
-                  type="text"
-                  value={editFormData.costCenter}
-                  onChange={(e) =>
-                    setEditFormData({ ...editFormData, costCenter: e.target.value })
-                  }
-                  placeholder="e.g., CC-100, Engineering, Sales"
                   className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 />
               </div>
@@ -664,27 +634,11 @@ const ChartOfAccounts = () => {
                 </label>
                 <input
                   type="text"
-                  value={editFormData.department}
+                  value={editFormData.defaultDepartment}
                   onChange={(e) =>
-                    setEditFormData({ ...editFormData, department: e.target.value })
+                    setEditFormData({ ...editFormData, defaultDepartment: e.target.value })
                   }
                   placeholder="e.g., Finance, IT, Operations"
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                />
-              </div>
-
-              {/* Sub Type */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Sub Type
-                </label>
-                <input
-                  type="text"
-                  value={editFormData.subType}
-                  onChange={(e) =>
-                    setEditFormData({ ...editFormData, subType: e.target.value })
-                  }
-                  placeholder="Optional sub-classification"
                   className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 />
               </div>

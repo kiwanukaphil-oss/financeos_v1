@@ -850,12 +850,10 @@ router.patch("/:companyId/accounts/:accountId", async (req, res) => {
     const { companyId, accountId } = req.params;
     const {
       accountType,
-      subType,
-      expenseFunction,
-      revenueType,
-      businessSegment,
-      costCenter,
-      department,
+      defaultExpenseFunction,
+      defaultRevenueType,
+      defaultBusinessSegment,
+      defaultDepartment,
       isActive,
     } = req.body;
 
@@ -879,16 +877,18 @@ router.patch("/:companyId/accounts/:accountId", async (req, res) => {
       where: { id: accountId },
       data: {
         ...(accountType && { accountType }),
-        ...(subType !== undefined && { subType: subType || null }),
-        ...(expenseFunction !== undefined && {
-          expenseFunction: expenseFunction || null,
+        ...(defaultExpenseFunction !== undefined && {
+          defaultExpenseFunction: defaultExpenseFunction || null,
         }),
-        ...(revenueType !== undefined && { revenueType: revenueType || null }),
-        ...(businessSegment !== undefined && {
-          businessSegment: businessSegment || null,
+        ...(defaultRevenueType !== undefined && {
+          defaultRevenueType: defaultRevenueType || null,
         }),
-        ...(costCenter !== undefined && { costCenter: costCenter || null }),
-        ...(department !== undefined && { department: department || null }),
+        ...(defaultBusinessSegment !== undefined && {
+          defaultBusinessSegment: defaultBusinessSegment || null,
+        }),
+        ...(defaultDepartment !== undefined && {
+          defaultDepartment: defaultDepartment || null,
+        }),
         ...(isActive !== undefined && { isActive }),
         updatedAt: new Date(),
       },
