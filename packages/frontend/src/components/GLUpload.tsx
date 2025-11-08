@@ -347,6 +347,66 @@ const GLUpload = () => {
     }
   };
 
+  const handleDownloadReport = async (uploadBatchId: string, fileName: string) => {
+    try {
+      const response = await fetch(
+        `${API_BASE}/gl-upload/batches/${uploadBatchId}/report`,
+        {
+          method: "GET",
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("Failed to download report");
+      }
+
+      // Get the blob from response
+      const blob = await response.blob();
+
+      // Create a download link
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${fileName.replace(/\.[^/.]+$/, "")}_report.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+
+      // Cleanup
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    } catch (error) {
+      console.error("Error downloading report:", error);
+      alert("Failed to download report. Please try again.");
+    }
+  };
+
+  const handleDeleteUpload = async (uploadBatchId: string, fileName: string) => {
+    if (!confirm(`Are you sure you want to delete the upload "${fileName}"? This action cannot be undone.`)) {
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        `${API_BASE}/gl-upload/batches/${uploadBatchId}`,
+        {
+          method: "DELETE",
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("Failed to delete upload");
+      }
+
+      // Refresh the upload list
+      await fetchUploads();
+
+      alert("Upload deleted successfully.");
+    } catch (error) {
+      console.error("Error deleting upload:", error);
+      alert("Failed to delete upload. Please try again.");
+    }
+  };
+
   const getStatusIcon = (status: string) => {
     switch (status) {
       case "completed":
@@ -404,14 +464,71 @@ const GLUpload = () => {
 
     const { isOpen, fileName, newAccounts, warnings } = newAccountApproval;
 
+    // State to track editable account details
+    const [editableAccounts, setEditableAccounts] = React.useState(
+      newAccounts.map(acc => ({
+        ...acc,
+        selectedType: acc.suggestedType,
+        selectedFunction: acc.suggestedFunction || '',
+      }))
+    );
+
+    // Account type options
+    const accountTypes = [
+      'Asset',
+      'Liability',
+      'Equity',
+      'Revenue',
+      'Expense',
+      'COGS'
+    ];
+
+    // Function options (for Revenue and Expense accounts)
+    const revenueFunctions = ['Product Sales', 'Service Revenue', 'Other Revenue'];
+    const expenseFunctions = ['R&D', 'S&M', 'G&A', 'COGS'];
+
+    const updateAccountType = (index: number, type: string) => {
+      const updated = [...editableAccounts];
+      updated[index].selectedType = type;
+      // Reset function if changing to a type that doesn't use functions
+      if (!['Revenue', 'Expense', 'COGS'].includes(type)) {
+        updated[index].selectedFunction = '';
+      }
+      setEditableAccounts(updated);
+    };
+
+    const updateAccountFunction = (index: number, func: string) => {
+      const updated = [...editableAccounts];
+      updated[index].selectedFunction = func;
+      setEditableAccounts(updated);
+    };
+
+    const handleApproveWithEdits = () => {
+      // Update newAccountApproval with edited values
+      const updatedAccounts = editableAccounts.map(acc => ({
+        accountCode: acc.accountCode,
+        accountName: acc.accountName,
+        suggestedType: acc.selectedType,
+        suggestedFunction: acc.selectedFunction || undefined,
+      }));
+
+      // Update the approval state with edited accounts
+      setNewAccountApproval({
+        ...newAccountApproval,
+        newAccounts: updatedAccounts,
+      });
+
+      // Proceed with approval
+      handleNewAccountDecision("approved");
+    };
+
     return (
       <Dialog open={isOpen} onOpenChange={() => setNewAccountApproval(null)}>
-        <DialogContent className="sm:max-w-[800px] w-full">
+        <DialogContent className="sm:max-w-[1000px] w-full max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>New Accounts Detected</DialogTitle>
             <DialogDescription>
-              We found new accounts in `<strong>{fileName}</strong>`. Please
-              review and approve them before processing can continue.
+              We found new accounts in <strong>{fileName}</strong>. Review and modify the suggested account types and functions before approving.
             </DialogDescription>
           </DialogHeader>
           <div className="py-4">
@@ -428,38 +545,76 @@ const GLUpload = () => {
             <p className="text-sm font-medium text-gray-700 mb-2">
               The following {newAccounts.length} accounts will be created:
             </p>
-            <ScrollArea className="h-[250px] w-full rounded-md border p-4">
+            <ScrollArea className="h-[350px] w-full rounded-md border p-4">
               <table className="min-w-full divide-y divide-gray-200">
                 <thead className="bg-gray-50 sticky top-0">
                   <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                       Account Code
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                       Account Name
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Suggested Type
+                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Account Type
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Suggested Function
+                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Function/Classification
                     </th>
                   </tr>
                 </thead>
                 <tbody className="bg-white divide-y divide-gray-200">
-                  {newAccounts.map((account, index) => (
+                  {editableAccounts.map((account, index) => (
                     <tr key={index}>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                      <td className="px-4 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
                         {account.accountCode}
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                      <td className="px-4 py-4 text-sm text-gray-500 max-w-[200px]">
                         {account.accountName}
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                        {account.suggestedType}
+                      <td className="px-4 py-4 whitespace-nowrap">
+                        <select
+                          value={account.selectedType}
+                          onChange={(e) => updateAccountType(index, e.target.value)}
+                          className="text-sm border border-gray-300 rounded-md px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        >
+                          {accountTypes.map((type) => (
+                            <option key={type} value={type}>
+                              {type}
+                            </option>
+                          ))}
+                        </select>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                        {account.suggestedFunction || "-"}
+                      <td className="px-4 py-4 whitespace-nowrap">
+                        {account.selectedType === 'Revenue' ? (
+                          <select
+                            value={account.selectedFunction}
+                            onChange={(e) => updateAccountFunction(index, e.target.value)}
+                            className="text-sm border border-gray-300 rounded-md px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          >
+                            <option value="">Select...</option>
+                            {revenueFunctions.map((func) => (
+                              <option key={func} value={func}>
+                                {func}
+                              </option>
+                            ))}
+                          </select>
+                        ) : account.selectedType === 'Expense' || account.selectedType === 'COGS' ? (
+                          <select
+                            value={account.selectedFunction}
+                            onChange={(e) => updateAccountFunction(index, e.target.value)}
+                            className="text-sm border border-gray-300 rounded-md px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          >
+                            <option value="">Select...</option>
+                            {expenseFunctions.map((func) => (
+                              <option key={func} value={func}>
+                                {func}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="text-sm text-gray-400">N/A</span>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -475,7 +630,7 @@ const GLUpload = () => {
               Reject & Abort
             </button>
             <button
-              onClick={() => handleNewAccountDecision("approved")}
+              onClick={handleApproveWithEdits}
               className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700"
             >
               Approve & Continue
@@ -866,6 +1021,7 @@ const GLUpload = () => {
                         {(upload.processingStatus === "completed" ||
                           upload.processingStatus === "failed") && (
                           <button
+                            onClick={() => handleDownloadReport(upload.id, upload.fileName)}
                             className="text-green-600 hover:text-green-900 p-1 rounded"
                             title="Download Report"
                           >
@@ -873,6 +1029,7 @@ const GLUpload = () => {
                           </button>
                         )}
                         <button
+                          onClick={() => handleDeleteUpload(upload.id, upload.fileName)}
                           className="text-red-600 hover:text-red-900 p-1 rounded"
                           title="Delete Upload"
                         >

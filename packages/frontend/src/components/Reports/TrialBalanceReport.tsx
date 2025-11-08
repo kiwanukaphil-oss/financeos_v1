@@ -20,8 +20,9 @@ interface Company {
 interface TrialBalanceRow {
   accountCode: string;
   accountName: string;
-  totalDebits: string; // Prisma Decimal is serialized as a string
-  totalCredits: string; // Prisma Decimal is serialized as a string
+  accountType: string;
+  debitBalance: string | number; // Prisma Decimal is serialized as a string or number
+  creditBalance: string | number; // Prisma Decimal is serialized as a string or number
 }
 
 const TrialBalanceReport = () => {
@@ -77,7 +78,8 @@ const TrialBalanceReport = () => {
         throw new Error(errorData.message || "Failed to generate report.");
       }
       const data = await response.json();
-      setReportData(data.report || []);
+      // Use trialBalance array from the response
+      setReportData(data.trialBalance || data.report?.rows || []);
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -105,8 +107,10 @@ const TrialBalanceReport = () => {
   const calculateTotals = () => {
     const totals = reportData.reduce(
       (acc, row) => {
-        acc.debits += parseFloat(row.totalDebits);
-        acc.credits += parseFloat(row.totalCredits);
+        const debit = typeof row.debitBalance === 'string' ? parseFloat(row.debitBalance) : row.debitBalance;
+        const credit = typeof row.creditBalance === 'string' ? parseFloat(row.creditBalance) : row.creditBalance;
+        acc.debits += debit || 0;
+        acc.credits += credit || 0;
         return acc;
       },
       { debits: 0, credits: 0 }
@@ -237,13 +241,13 @@ const TrialBalanceReport = () => {
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-right font-mono">
                         {formatCurrency(
-                          row.totalDebits,
+                          row.debitBalance,
                           selectedCompanyCurrency
                         )}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-right font-mono">
                         {formatCurrency(
-                          row.totalCredits,
+                          row.creditBalance,
                           selectedCompanyCurrency
                         )}
                       </td>

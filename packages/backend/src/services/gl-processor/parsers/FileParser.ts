@@ -95,22 +95,37 @@ export class FileParser {
         creditAmount: AmountUtils.parseAmount(mappedRow["Credit Amount"]),
         reference: StringUtils.cleanString(mappedRow["Reference"]),
 
-        // Optional fields
+        // Optional fields - check both with and without "(Optional)" suffix
         department:
-          StringUtils.cleanString(mappedRow["Department"]) || undefined,
+          StringUtils.cleanString(mappedRow["Department (Optional)"]) ||
+          StringUtils.cleanString(mappedRow["Department"]) ||
+          undefined,
         projectCode:
-          StringUtils.cleanString(mappedRow["Project Code"]) || undefined,
-        notes: StringUtils.cleanString(mappedRow["Notes"]) || undefined,
+          StringUtils.cleanString(mappedRow["Project Code (Optional)"]) ||
+          StringUtils.cleanString(mappedRow["Project Code"]) ||
+          undefined,
+        notes:
+          StringUtils.cleanString(mappedRow["Notes (Optional)"]) ||
+          StringUtils.cleanString(mappedRow["Notes"]) ||
+          undefined,
 
         // Classification Override Fields (Phase 2+)
         expenseFunction:
-          StringUtils.cleanString(mappedRow["Expense Function"]) || undefined,
+          StringUtils.cleanString(mappedRow["Expense Function (Optional)"]) ||
+          StringUtils.cleanString(mappedRow["Expense Function"]) ||
+          undefined,
         revenueType:
-          StringUtils.cleanString(mappedRow["Revenue Type"]) || undefined,
+          StringUtils.cleanString(mappedRow["Revenue Type (Optional)"]) ||
+          StringUtils.cleanString(mappedRow["Revenue Type"]) ||
+          undefined,
         businessSegment:
-          StringUtils.cleanString(mappedRow["Business Segment"]) || undefined,
+          StringUtils.cleanString(mappedRow["Business Segment (Optional)"]) ||
+          StringUtils.cleanString(mappedRow["Business Segment"]) ||
+          undefined,
         costCenter:
-          StringUtils.cleanString(mappedRow["Cost Center"]) || undefined,
+          StringUtils.cleanString(mappedRow["Cost Center (Optional)"]) ||
+          StringUtils.cleanString(mappedRow["Cost Center"]) ||
+          undefined,
 
         // Internal processing
         rowNumber,

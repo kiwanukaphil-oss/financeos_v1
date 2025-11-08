@@ -818,6 +818,94 @@ router.post("/:parentId/subsidiaries", async (req, res) => {
   }
 });
 
+// Get company accounts
+router.get("/:companyId/accounts", async (req, res) => {
+  console.log("🔍 GET /:companyId/accounts called");
+  try {
+    const { companyId } = req.params;
+
+    const accounts = await prisma.account.findMany({
+      where: {
+        companyId,
+        isActive: true,
+      },
+      orderBy: { accountCode: "asc" },
+    });
+
+    res.json({
+      success: true,
+      accounts,
+    });
+  } catch (error) {
+    console.error("❌ GET /:companyId/accounts error:", error);
+    res.status(500).json({ error: "Failed to fetch accounts" });
+  }
+});
+
+// Get company transactions
+router.get("/:companyId/transactions", async (req, res) => {
+  console.log("🔍 GET /:companyId/transactions called");
+  try {
+    const { companyId } = req.params;
+    const { period, startDate, endDate, limit = 100 } = req.query;
+
+    // Build where clause
+    const where: any = { companyId };
+
+    if (period) {
+      where.period = period;
+    } else if (startDate || endDate) {
+      where.transactionDate = {};
+      if (startDate) {
+        where.transactionDate.gte = new Date(startDate as string);
+      }
+      if (endDate) {
+        where.transactionDate.lte = new Date(endDate as string);
+      }
+    }
+
+    const transactions = await prisma.financialTransaction.findMany({
+      where,
+      include: {
+        lines: {
+          include: {
+            account: {
+              select: {
+                accountCode: true,
+                accountName: true,
+                accountType: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: { transactionDate: "desc" },
+      take: parseInt(limit as string),
+    });
+
+    // Convert Decimal fields to numbers for JSON serialization
+    const serializedTransactions = transactions.map((txn) => ({
+      ...txn,
+      lines: txn.lines.map((line) => ({
+        ...line,
+        debitAmountFunctional: line.debitAmountFunctional ? Number(line.debitAmountFunctional) : 0,
+        creditAmountFunctional: line.creditAmountFunctional ? Number(line.creditAmountFunctional) : 0,
+        debitAmountPresentation: line.debitAmountPresentation ? Number(line.debitAmountPresentation) : 0,
+        creditAmountPresentation: line.creditAmountPresentation ? Number(line.creditAmountPresentation) : 0,
+      })),
+    }));
+
+    res.json({
+      success: true,
+      transactions: serializedTransactions,
+      count: transactions.length,
+    });
+  } catch (error) {
+    console.error("❌ GET /:companyId/transactions error:", error);
+    res.status(500).json({ error: "Failed to fetch transactions" });
+  }
+});
+
 // Get single company (MUST BE LAST - it's a catch-all!)
 router.get("/:companyId", async (req, res) => {
   console.log("🔍 GET /:companyId called with ID:", req.params.companyId);

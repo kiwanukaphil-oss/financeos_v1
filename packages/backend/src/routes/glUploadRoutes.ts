@@ -961,15 +961,23 @@ router.get(
         });
       }
 
-      if (
-        !period ||
-        typeof period !== "string" ||
-        !/^\d{4}-\d{2}$/.test(period)
-      ) {
+      if (!period || typeof period !== "string") {
+        return res.status(400).json({
+          success: false,
+          message: 'Missing required parameter "period".',
+        });
+      }
+
+      // Validate period format - support multiple formats
+      const isMonthly = /^\d{4}-\d{2}$/.test(period); // YYYY-MM
+      const isYearly = /^\d{4}$/.test(period); // YYYY
+      const isQuarterly = /^\d{4}-Q[1-4]$/.test(period); // YYYY-Q1, YYYY-Q2, etc.
+
+      if (!isMonthly && !isYearly && !isQuarterly) {
         return res.status(400).json({
           success: false,
           message:
-            'Missing or invalid "period" parameter. Expected format: YYYY-MM',
+            'Invalid "period" parameter. Supported formats: YYYY-MM (monthly), YYYY (yearly), YYYY-Q1/Q2/Q3/Q4 (quarterly)',
         });
       }
 
@@ -992,12 +1000,20 @@ router.get(
           period
         );
 
+      // Transform the Prisma groupBy result to match frontend expectations
+      const transformedReport = summary.map((item: any) => ({
+        expenseFunction: item.expenseFunction,
+        totalAmount: item._sum?.debitAmountFunctional
+          ? Number(item._sum.debitAmountFunctional)
+          : 0,
+      }));
+
       return res.status(200).json({
         success: true,
         period,
         companyId,
         companyName: company.name,
-        report: summary,
+        report: transformedReport,
       });
     } catch (error: any) {
       console.error(`Error generating expense by function report:`, error);
@@ -1071,6 +1087,237 @@ router.get(
       return res.status(500).json({
         success: false,
         message: error.message || "Internal server error.",
+      });
+    }
+  }
+);
+
+/**
+ * GET /api/gl-upload/batches/:batchId/report
+ * Download an Excel report for a specific upload batch
+ */
+router.get(
+  "/batches/:batchId/report",
+  async (req: Request, res: Response): Promise<any> => {
+    try {
+      const { batchId } = req.params;
+
+      // Fetch the batch and related data
+      const batch = await prisma.uploadBatch.findUnique({
+        where: { id: batchId },
+        include: {
+          company: true,
+        },
+      });
+
+      if (!batch) {
+        return res.status(404).json({
+          success: false,
+          message: "Upload batch not found.",
+        });
+      }
+
+      // Fetch transactions for this batch
+      const transactions = await prisma.financialTransaction.findMany({
+        where: { uploadBatchId: batchId },
+        include: {
+          lines: {
+            include: {
+              account: true,
+            },
+          },
+        },
+        orderBy: { transactionDate: "asc" },
+      });
+
+      // Fetch invalid records if any
+      const invalidRecords = await prisma.invalidTransactionRecord.findMany({
+        where: { uploadBatchId: batchId },
+        orderBy: { createdAt: "asc" },
+      });
+
+      // Create Excel workbook
+      const XLSX = require("xlsx");
+      const workbook = XLSX.utils.book_new();
+
+      // Summary sheet
+      const summaryData = [
+        ["Upload Batch Report"],
+        [""],
+        ["File Name:", batch.fileName],
+        ["Company:", batch.company.name],
+        ["Upload Date:", new Date(batch.uploadedAt).toLocaleString()],
+        ["Processing Status:", batch.processingStatus],
+        ["Total Records:", batch.totalRecords || 0],
+        ["Processed Records:", batch.processedRecords || 0],
+        ["Failed Records:", batch.failedRecords || 0],
+        [""],
+        ["Total Debits:", batch.totalDebits ? Number(batch.totalDebits) : 0],
+        ["Total Credits:", batch.totalCredits ? Number(batch.totalCredits) : 0],
+        [
+          "Trial Balance Variance:",
+          batch.trialBalanceVariance
+            ? Number(batch.trialBalanceVariance)
+            : 0,
+        ],
+      ];
+      const summarySheet = XLSX.utils.aoa_to_sheet(summaryData);
+      XLSX.utils.book_append_sheet(workbook, summarySheet, "Summary");
+
+      // Transactions sheet
+      if (transactions.length > 0) {
+        const transactionsData = transactions.flatMap((txn) =>
+          txn.lines.map((line) => ({
+            "Transaction Date": new Date(txn.transactionDate).toLocaleDateString(),
+            "Period": txn.period,
+            "Reference": txn.referenceNumber,
+            "Description": txn.description,
+            "Account Code": line.account.accountCode,
+            "Account Name": line.account.accountName,
+            "Debit Amount": line.debitAmountFunctional ? Number(line.debitAmountFunctional) : 0,
+            "Credit Amount": line.creditAmountFunctional ? Number(line.creditAmountFunctional) : 0,
+            "Department": line.department || "",
+            "Project Code": line.projectCode || "",
+            "Expense Function": line.expenseFunction || "",
+            "Revenue Type": line.revenueType || "",
+          }))
+        );
+        const transactionsSheet = XLSX.utils.json_to_sheet(transactionsData);
+        XLSX.utils.book_append_sheet(workbook, transactionsSheet, "Transactions");
+      }
+
+      // Invalid records sheet
+      if (invalidRecords.length > 0) {
+        const invalidData = invalidRecords.map((record) => ({
+          "Row Number": record.rowNumber,
+          "Raw Data": JSON.stringify(record.rawData),
+          "Errors": record.validationErrors
+            ? (record.validationErrors as any[]).map((e: any) => e.message).join("; ")
+            : "",
+          "Created At": new Date(record.createdAt).toLocaleString(),
+        }));
+        const invalidSheet = XLSX.utils.json_to_sheet(invalidData);
+        XLSX.utils.book_append_sheet(workbook, invalidSheet, "Invalid Records");
+      }
+
+      // Validation errors/warnings sheet
+      if (batch.validationErrors || batch.validationWarnings) {
+        const validationData = [
+          ...(batch.validationErrors as any[] || []).map((err: any) => ({
+            Type: "Error",
+            "Row Number": err.rowNumber,
+            Field: err.field,
+            Code: err.errorCode,
+            Message: err.message,
+          })),
+          ...(batch.validationWarnings as any[] || []).map((warn: any) => ({
+            Type: "Warning",
+            "Row Number": warn.rowNumber,
+            Field: warn.field,
+            Code: warn.errorCode,
+            Message: warn.message,
+          })),
+        ];
+        if (validationData.length > 0) {
+          const validationSheet = XLSX.utils.json_to_sheet(validationData);
+          XLSX.utils.book_append_sheet(workbook, validationSheet, "Validation Issues");
+        }
+      }
+
+      // Generate buffer
+      const buffer = XLSX.write(workbook, { bookType: "xlsx", type: "buffer" });
+
+      // Set response headers
+      const fileName = batch.fileName || "upload";
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${fileName.replace(/\.[^/.]+$/, "")}_report.xlsx"`
+      );
+      res.setHeader(
+        "Content-Type",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      );
+
+      // Send the buffer
+      res.send(buffer);
+    } catch (error: any) {
+      console.error("Error generating report:", error);
+      return res.status(500).json({
+        success: false,
+        message: error.message || "Failed to generate report.",
+      });
+    }
+  }
+);
+
+/**
+ * DELETE /api/gl-upload/batches/:batchId
+ * Delete an upload batch and all related data
+ */
+router.delete(
+  "/batches/:batchId",
+  async (req: Request, res: Response): Promise<any> => {
+    try {
+      const { batchId } = req.params;
+
+      // Check if batch exists
+      const batch = await prisma.uploadBatch.findUnique({
+        where: { id: batchId },
+      });
+
+      if (!batch) {
+        return res.status(404).json({
+          success: false,
+          message: "Upload batch not found.",
+        });
+      }
+
+      // Delete in transaction to ensure data consistency
+      await prisma.$transaction(async (tx) => {
+        // Delete transaction lines first (foreign key constraint)
+        await tx.transactionLine.deleteMany({
+          where: {
+            transaction: {
+              uploadBatchId: batchId,
+            },
+          },
+        });
+
+        // Delete financial transactions
+        await tx.financialTransaction.deleteMany({
+          where: { uploadBatchId: batchId },
+        });
+
+        // Delete invalid transaction records
+        await tx.invalidTransactionRecord.deleteMany({
+          where: { uploadBatchId: batchId },
+        });
+
+        // Finally, delete the upload batch itself
+        await tx.uploadBatch.delete({
+          where: { id: batchId },
+        });
+      });
+
+      // Try to delete the physical file if it exists
+      if (batch.filePath && fs.existsSync(batch.filePath)) {
+        try {
+          fs.unlinkSync(batch.filePath);
+        } catch (fileError) {
+          console.warn("Could not delete physical file:", fileError);
+          // Don't fail the request if file deletion fails
+        }
+      }
+
+      res.json({
+        success: true,
+        message: "Upload batch deleted successfully.",
+      });
+    } catch (error: any) {
+      console.error("Error deleting upload batch:", error);
+      return res.status(500).json({
+        success: false,
+        message: error.message || "Failed to delete upload batch.",
       });
     }
   }

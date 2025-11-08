@@ -28,13 +28,18 @@ export class ExcelParser {
       const headers = jsonData[0] as string[];
       const dataRows = jsonData.slice(1);
 
-      return dataRows.map((row: any) => {
-        const obj: any = {};
-        headers.forEach((header, index) => {
-          obj[header.trim()] = (row as any[])[index] || "";
+      return dataRows
+        .map((row: any) => {
+          const obj: any = {};
+          headers.forEach((header, index) => {
+            obj[header.trim()] = (row as any[])[index] || "";
+          });
+          return obj;
+        })
+        .filter((row: any) => {
+          // Filter out empty rows - a row is empty if all values are empty strings
+          return Object.values(row).some((val) => val !== "");
         });
-        return obj;
-      });
     } catch (error) {
       throw new Error(
         `Excel parsing failed: ${

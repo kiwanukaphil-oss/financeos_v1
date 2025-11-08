@@ -684,9 +684,33 @@ export class FinancialReportingService {
         periodEnd: endDate,
         isYearEnd: month === "12",
       };
+    } else if (periodRange.match(/^\d{4}$/)) {
+      // Yearly format: "2024"
+      const year = periodRange;
+      return {
+        periodStart: `${year}-01-01`,
+        periodEnd: `${year}-12-31`,
+        isYearEnd: true,
+      };
+    } else if (periodRange.match(/^\d{4}-Q[1-4]$/)) {
+      // Quarterly format: "2024-Q1", "2024-Q2", etc.
+      const [year, quarter] = periodRange.split("-Q");
+      const quarterNum = parseInt(quarter);
+      const startMonth = ((quarterNum - 1) * 3 + 1).toString().padStart(2, "0");
+      const endMonth = (quarterNum * 3).toString().padStart(2, "0");
+      const startDate = `${year}-${startMonth}-01`;
+      const endDate = new Date(parseInt(year), parseInt(endMonth), 0)
+        .toISOString()
+        .split("T")[0];
+
+      return {
+        periodStart: startDate,
+        periodEnd: endDate,
+        isYearEnd: quarterNum === 4,
+      };
     } else {
       throw new Error(
-        `Invalid period range format: ${periodRange}. Use "YYYY-MM-DD:YYYY-MM-DD" or "YYYY-MM"`
+        `Invalid period range format: ${periodRange}. Supported formats: "YYYY-MM-DD:YYYY-MM-DD" (date range), "YYYY-MM" (monthly), "YYYY" (yearly), "YYYY-Q1/Q2/Q3/Q4" (quarterly)`
       );
     }
   }
