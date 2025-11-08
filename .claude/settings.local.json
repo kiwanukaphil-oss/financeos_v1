@@ -12,7 +12,12 @@
       "Bash(Select-Object -Last 20)",
       "Bash(git log:*)",
       "Bash(git add:*)",
-      "Bash(git commit:*)"
+      "Bash(git commit:*)",
+      "Bash(git push:*)",
+      "Bash(npx prisma migrate:*)",
+      "Bash(docker exec:*)",
+      "Bash(netstat:*)",
+      "Bash(npm run build:*)"
     ],
     "deny": [],
     "ask": []

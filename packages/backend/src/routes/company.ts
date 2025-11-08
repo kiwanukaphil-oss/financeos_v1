@@ -823,11 +823,12 @@ router.get("/:companyId/accounts", async (req, res) => {
   console.log("🔍 GET /:companyId/accounts called");
   try {
     const { companyId } = req.params;
+    const { includeInactive } = req.query;
 
     const accounts = await prisma.account.findMany({
       where: {
         companyId,
-        isActive: true,
+        ...(includeInactive !== "true" && { isActive: true }),
       },
       orderBy: { accountCode: "asc" },
     });
@@ -839,6 +840,71 @@ router.get("/:companyId/accounts", async (req, res) => {
   } catch (error) {
     console.error("❌ GET /:companyId/accounts error:", error);
     res.status(500).json({ error: "Failed to fetch accounts" });
+  }
+});
+
+// Update a specific account
+router.patch("/:companyId/accounts/:accountId", async (req, res) => {
+  console.log("🔧 PATCH /:companyId/accounts/:accountId called");
+  try {
+    const { companyId, accountId } = req.params;
+    const {
+      accountType,
+      subType,
+      expenseFunction,
+      revenueType,
+      businessSegment,
+      costCenter,
+      department,
+      isActive,
+    } = req.body;
+
+    // Verify the account belongs to the company
+    const existingAccount = await prisma.account.findFirst({
+      where: {
+        id: accountId,
+        companyId,
+      },
+    });
+
+    if (!existingAccount) {
+      return res.status(404).json({
+        success: false,
+        message: "Account not found or does not belong to this company",
+      });
+    }
+
+    // Update the account
+    const updatedAccount = await prisma.account.update({
+      where: { id: accountId },
+      data: {
+        ...(accountType && { accountType }),
+        ...(subType !== undefined && { subType: subType || null }),
+        ...(expenseFunction !== undefined && {
+          expenseFunction: expenseFunction || null,
+        }),
+        ...(revenueType !== undefined && { revenueType: revenueType || null }),
+        ...(businessSegment !== undefined && {
+          businessSegment: businessSegment || null,
+        }),
+        ...(costCenter !== undefined && { costCenter: costCenter || null }),
+        ...(department !== undefined && { department: department || null }),
+        ...(isActive !== undefined && { isActive }),
+        updatedAt: new Date(),
+      },
+    });
+
+    res.json({
+      success: true,
+      message: "Account updated successfully",
+      account: updatedAccount,
+    });
+  } catch (error) {
+    console.error("❌ PATCH /:companyId/accounts/:accountId error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to update account",
+    });
   }
 });
 

@@ -10,7 +10,8 @@ import {
   Users,
   X,
   Home,
-  Eye, // NEW: Import Eye icon for GL Viewer
+  Eye,
+  BookOpen,
 } from "lucide-react";
 
 // Import all modules
@@ -18,10 +19,10 @@ import Dashboard from "./components/Dashboard";
 import CompanyManagement from "./components/companies/CompanyManagement";
 import GLUpload from "./components/GLUpload";
 import CurrencyManagement from "./components/CurrencyManagement";
-// UPDATE: Replaced the old Reports component with our new ReportsDashboard
 import ReportsDashboard from "./components/ReportsDashboard";
 import GroupManagement from "./components/groups/GroupManagement";
-import GLViewer from "./components/GLViewer"; // NEW: Import GLViewer
+import GLViewer from "./components/GLViewer";
+import ChartOfAccounts from "./components/ChartOfAccounts";
 
 const App = () => {
   const [activeModule, setActiveModule] = useState("dashboard");
@@ -52,12 +53,17 @@ const App = () => {
       icon: Upload,
       description: "Upload and process files",
     },
-    // NEW: Add GL Viewer module
     {
       id: "viewer",
       name: "GL Viewer",
       icon: Eye,
       description: "View and analyze transactions",
+    },
+    {
+      id: "accounts",
+      name: "Chart of Accounts",
+      icon: BookOpen,
+      description: "Manage account classifications",
     },
     {
       id: "currency",
@@ -83,13 +89,13 @@ const App = () => {
         return <GroupManagement />;
       case "upload":
         return <GLUpload />;
-      // NEW: Add GL Viewer case
       case "viewer":
         return <GLViewer />;
+      case "accounts":
+        return <ChartOfAccounts />;
       case "currency":
         return <CurrencyManagement />;
       case "reports":
-        // UPDATE: This now renders our new, more powerful dashboard
         return <ReportsDashboard />;
       default:
         return <Dashboard />;
