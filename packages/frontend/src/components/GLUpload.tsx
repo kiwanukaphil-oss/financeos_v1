@@ -210,7 +210,7 @@ const GLUpload = () => {
 
   const fetchUploads = async () => {
     try {
-      const response = await fetch(`${API_BASE}/upload/history`); // Assuming a history endpoint exists
+      const response = await fetch(`${API_BASE}/gl-upload/upload/history`);
       if (response.ok) {
         const data = await response.json();
         setUploads(data.uploads || []);

@@ -426,7 +426,7 @@ router.get("/upload/history", async (req: Request, res: Response) => {
       orderBy: { uploadedAt: "desc" },
     });
 
-    // Convert BigInt fields to numbers
+    // Convert BigInt fields to numbers and ensure JSON fields are properly serialized
     const serializedUploads = uploads.map((upload) => ({
       ...upload,
       fileSize: Number(upload.fileSize),
@@ -435,6 +435,8 @@ router.get("/upload/history", async (req: Request, res: Response) => {
       trialBalanceVariance: upload.trialBalanceVariance
         ? Number(upload.trialBalanceVariance)
         : null,
+      validationErrors: upload.validationErrors || [],
+      validationWarnings: upload.validationWarnings || [],
     }));
 
     res.json({ uploads: serializedUploads });
