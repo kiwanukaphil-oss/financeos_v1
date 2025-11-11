@@ -4,7 +4,7 @@ import helmet from "helmet";
 import dotenv from "dotenv";
 import uploadRoutes from "./routes/upload";
 import companyRoutes from "./routes/company";
-import glUploadRoutes from "./routes/glUploadRoutes"; // Adjust path as needed
+import glUploadRoutes from "./routes/glUploadRoutes";
 
 // Load environment variables
 dotenv.config({ path: "../../.env" });

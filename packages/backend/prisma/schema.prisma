@@ -12,100 +12,107 @@ datasource db {
 
 // Companies - Enhanced with GL Upload settings
 model Company {
-  id          String   @id @default(cuid())
-  name        String
-  
+  id   String @id @default(cuid())
+  name String
+
   // Financial settings
-  currency             String   @default("USD")
-  functionalCurrency   String   @default("USD")
-  presentationCurrency String   @default("USD")
-  
+  currency             String @default("USD")
+  functionalCurrency   String @default("USD")
+  presentationCurrency String @default("USD")
+
   // Company details
-  countryCode         String?
-  incorporationDate   DateTime?
-  fiscalYearEnd       DateTime?
-  fiscalYearEndMonth  Int     @default(12)
-  reportingStandard   String  @default("IFRS") // IFRS, GAAP
-  
+  countryCode        String?
+  incorporationDate  DateTime?
+  fiscalYearEnd      DateTime?
+  fiscalYearEndMonth Int       @default(12)
+  reportingStandard  String    @default("IFRS") // IFRS, GAAP
+
   // Consolidation settings
-  consolidationMethod  String  @default("full")      // full, equity, proportional, none
-  consolidationStatus  String  @default("active")    // active, inactive, disposed, acquired
-  
+  consolidationMethod String @default("full") // full, equity, proportional, none
+  consolidationStatus String @default("active") // active, inactive, disposed, acquired
+
   // GL Upload settings (NEW)
-  glUploadEnabled          Boolean @default(true)
-  defaultTrialBalanceTolerance Decimal @default(0.01) @db.Decimal(5,4)
-  autoApproveNewAccounts   Boolean @default(false)
-  requireReferenceUniqueness Boolean @default(true)
-  
+  glUploadEnabled              Boolean @default(true)
+  defaultTrialBalanceTolerance Decimal @default(0.01) @db.Decimal(5, 4)
+  autoApproveNewAccounts       Boolean @default(false)
+  requireReferenceUniqueness   Boolean @default(true)
+
   // Status
-  isActive            Boolean @default(true)
-  
+  isActive Boolean @default(true)
+
   // Audit
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
   // Relations - Enhanced for GL Upload
-  uploadBatches               UploadBatch[]
-  accounts                    Account[]
-  transactions                FinancialTransaction[]
-  employees                   Employee[] // NEW for payroll analytics
-  parentRelationships         CompanyRelationship[] @relation("ParentCompany")
-  subsidiaryRelationships     CompanyRelationship[] @relation("SubsidiaryCompany")
-  consolidationGroups         ConsolidationGroup[]  @relation("GroupParent")
-  groupMemberships           ConsolidationGroupMember[]
-  intercompanyTransactionsA  IntercompanyTransaction[] @relation("CompanyA")
-  intercompanyTransactionsB  IntercompanyTransaction[] @relation("CompanyB")
-  invalidRecords              InvalidTransactionRecord[] // NEW: Link to invalid records
+  uploadBatches             UploadBatch[]
+  accounts                  Account[]
+  transactions              FinancialTransaction[]
+  employees                 Employee[] // NEW for payroll analytics
+  parentRelationships       CompanyRelationship[]      @relation("ParentCompany")
+  subsidiaryRelationships   CompanyRelationship[]      @relation("SubsidiaryCompany")
+  consolidationGroups       ConsolidationGroup[]       @relation("GroupParent")
+  groupMemberships          ConsolidationGroupMember[]
+  intercompanyTransactionsA IntercompanyTransaction[]  @relation("CompanyA")
+  intercompanyTransactionsB IntercompanyTransaction[]  @relation("CompanyB")
+  invalidRecords            InvalidTransactionRecord[] // NEW: Link to invalid records
 
   @@map("companies")
 }
 
 // Enhanced Chart of Accounts with GL Upload features
 model Account {
-  id          String   @id @default(cuid())
+  id          String @id @default(cuid())
   companyId   String
   accountCode String
   accountName String
-  accountType String   // Assets, Liabilities, Equity, Revenue, Expense
-  
+  accountType String // Assets, Liabilities, Equity, Revenue, Expense
+
   // Financial statement classification
   financialStatementCategory String? // assets, liabilities, equity, revenue, expense
-  ifrsClassification String?
-  gaapClassification String?
-  
+  ifrsClassification         String?
+  gaapClassification         String?
+
   // Hierarchy
-  parentAccountId String?
-  accountLevel    Int @default(0)
+  parentAccountId  String?
+  accountLevel     Int     @default(0)
   isControlAccount Boolean @default(false)
-  
+
   // Properties
-  normalBalance   String // debit, credit
-  isActive        Boolean @default(true)
-  
+  normalBalance String // debit, credit
+  isActive      Boolean @default(true)
+
   // Enhanced classifications (ENHANCED for our system)
   defaultExpenseFunction String? // R&D, S&M, G&A, COGS
   defaultRevenueType     String? // Product Sales, Service Revenue, License Revenue, Other
   defaultBusinessSegment String?
   defaultDepartment      String? // NEW
-  
+
   // Consolidation support
-  consolidationAccountId String? // For mapping across entities
-  
+  consolidationAccountId   String? // For mapping across entities
+  consolidationAccountCode String? // Standardized code in group COA
+
+  // Intercompany tagging (NEW for TB consolidation)
+  isIntercompany           Boolean @default(false)
+  intercompanyType         String? // receivable, payable, revenue, expense, loan
+  intercompanyCounterparty String? // Company ID of counterparty
+  eliminateOnConsolidation Boolean @default(true)
+
   // GL Upload workflow fields (NEW)
-  approvalStatus         String    @default("approved") // pending, approved, rejected
-  createdFromUploadId    String?   // Links to upload batch that created this account
-  approvedBy             String?   // User who approved new account
-  approvedAt             DateTime? 
-  
+  approvalStatus      String    @default("approved") // pending, approved, rejected
+  createdFromUploadId String? // Links to upload batch that created this account
+  approvedBy          String? // User who approved new account
+  approvedAt          DateTime?
+
   // Audit trail
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  createdBy   String?   // NEW - User who created the account
-  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String? // NEW - User who created the account
+
   // Relations
-  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  parent      Account? @relation("AccountHierarchy", fields: [parentAccountId], references: [id])
-  children    Account[] @relation("AccountHierarchy")
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  parent           Account?          @relation("AccountHierarchy", fields: [parentAccountId], references: [id])
+  children         Account[]         @relation("AccountHierarchy")
   transactionLines TransactionLine[]
 
   @@unique([companyId, accountCode])
@@ -118,56 +125,56 @@ model Account {
 
 // Enhanced File Upload Tracking with GL Upload features
 model UploadBatch {
-  id                String   @id @default(cuid())
-  companyId         String
-  uploadType        String   @default("gl_upload") // 'gl_upload', 'payroll_upload', 'professional_fees'
-  fileName          String?
-  fileSize          BigInt?  // Changed to BigInt for large files
-  filePath          String?  // NEW - Secure file storage path
-  originalFileHash  String?
-  
+  id               String  @id @default(cuid())
+  companyId        String
+  uploadType       String  @default("gl_upload") // 'gl_upload', 'payroll_upload', 'professional_fees'
+  fileName         String?
+  fileSize         BigInt? // Changed to BigInt for large files
+  filePath         String? // NEW - Secure file storage path
+  originalFileHash String?
+
   // Processing details (ENHANCED)
-  totalRecords      Int     @default(0)
-  processedRecords  Int     @default(0)
-  failedRecords     Int     @default(0)
-  newAccountsDetected Int   @default(0) // NEW
-  
+  totalRecords        Int @default(0)
+  processedRecords    Int @default(0)
+  failedRecords       Int @default(0)
+  newAccountsDetected Int @default(0) // NEW
+
   // Trial balance validation (NEW)
-  totalDebits            Decimal @default(0) @db.Decimal(15,2)
-  totalCredits           Decimal @default(0) @db.Decimal(15,2)
-  trialBalanceVariance   Decimal @default(0) @db.Decimal(15,2)
-  isBalanced             Boolean @default(false) // NEW - computed field
-  
+  totalDebits          Decimal @default(0) @db.Decimal(15, 2)
+  totalCredits         Decimal @default(0) @db.Decimal(15, 2)
+  trialBalanceVariance Decimal @default(0) @db.Decimal(15, 2)
+  isBalanced           Boolean @default(false) // NEW - computed field
+
   // Validation results (ENHANCED)
-  validationStatus  String   @default("pending") // pending, passed, failed, warning
-  validationErrors  Json?
+  validationStatus   String @default("pending") // pending, passed, failed, warning
+  validationErrors   Json?
   validationWarnings Json?
-  
+
   // New accounts workflow (NEW)
-  newAccountsReport    Json?     // List of detected new accounts
-  newAccountsStatus    String    @default("none") // none, detected, pending_approval, approved, rejected
+  newAccountsReport     Json? // List of detected new accounts
+  newAccountsStatus     String    @default("none") // none, detected, pending_approval, approved, rejected
   newAccountsApprovedBy String?
   newAccountsApprovedAt DateTime?
-  
+
   // Status (ENHANCED)
-  processingStatus  String   @default("uploaded") // uploaded, parsing, validating, processing, completed, failed
-  
+  processingStatus String @default("uploaded") // uploaded, parsing, validating, processing, completed, failed
+
   // Processing timestamps (ENHANCED)
-  uploadedAt        DateTime @default(now())
+  uploadedAt            DateTime  @default(now())
   processingStartedAt   DateTime?
   processingCompletedAt DateTime?
-  processedAt       DateTime? // Keep for backward compatibility
-  
+  processedAt           DateTime? // Keep for backward compatibility
+
   // Metadata (ENHANCED)
-  metadata          Json? // Can store period, template version, etc.
-  
+  metadata Json? // Can store period, template version, etc.
+
   // Audit
-  createdBy         String? // NEW - User who uploaded
-  
+  createdBy String? // NEW - User who uploaded
+
   // Relations
-  company           Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  transactions      FinancialTransaction[]
-  invalidRecords    InvalidTransactionRecord[] // NEW: Link to invalid records
+  company        Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  transactions   FinancialTransaction[]
+  invalidRecords InvalidTransactionRecord[] // NEW: Link to invalid records
 
   @@index([companyId])
   @@index([companyId, uploadedAt])
@@ -178,19 +185,19 @@ model UploadBatch {
 
 // NEW: Model to store invalid transaction records for auditing and re-processing
 model InvalidTransactionRecord {
-  id              String         @id @default(cuid())
-  uploadBatchId   String
-  companyId       String
-  rowNumber       Int            // Original row number in the uploaded file
-  rawData         Json           // The raw data of the invalid row
-  validationErrors Json          // Array of ValidationError objects for this row
+  id               String @id @default(cuid())
+  uploadBatchId    String
+  companyId        String
+  rowNumber        Int // Original row number in the uploaded file
+  rawData          Json // The raw data of the invalid row
+  validationErrors Json // Array of ValidationError objects for this row
 
   // Audit
-  createdAt       DateTime       @default(now())
+  createdAt DateTime @default(now())
 
   // Relations
-  uploadBatch     UploadBatch    @relation(fields: [uploadBatchId], references: [id], onDelete: Cascade)
-  company         Company        @relation(fields: [companyId], references: [id]) // Link to company for easier querying
+  uploadBatch UploadBatch @relation(fields: [uploadBatchId], references: [id], onDelete: Cascade)
+  company     Company     @relation(fields: [companyId], references: [id]) // Link to company for easier querying
 
   @@index([uploadBatchId])
   @@index([companyId])
@@ -198,45 +205,44 @@ model InvalidTransactionRecord {
   @@map("invalid_transaction_records")
 }
 
-
 // Enhanced Financial Transactions with GL Upload features
 model FinancialTransaction {
-  id          String   @id @default(cuid())
-  companyId   String
+  id            String  @id @default(cuid())
+  companyId     String
   uploadBatchId String?
-  
+
   // Transaction identification (ENHANCED)
-  transactionType String @default("journal_entry") // journal_entry, invoice, bill, payment, etc.
+  transactionType String   @default("journal_entry") // journal_entry, invoice, bill, payment, etc.
   transactionDate DateTime @db.Date // Explicit date type
-  period         String // YYYY-MM format
+  period          String // YYYY-MM format
   referenceNumber String // ENHANCED - Now required for GL uploads
-  description    String
-  
+  description     String
+
   // Amounts (ENHANCED)
-  totalAmountFunctional    Decimal @db.Decimal(15,2)
-  totalAmountPresentation  Decimal? @db.Decimal(15,2)
-  functionalCurrency       String @default("USD")
-  exchangeRate            Decimal @default(1) @db.Decimal(12,6)
-  
+  totalAmountFunctional   Decimal  @db.Decimal(15, 2)
+  totalAmountPresentation Decimal? @db.Decimal(15, 2)
+  functionalCurrency      String   @default("USD")
+  exchangeRate            Decimal  @default(1) @db.Decimal(12, 6)
+
   // Source tracking (ENHANCED)
-  sourceSystem    String @default("gl_upload") // gl_upload, manual_entry, api_import
-  isPosted        Boolean @default(true)
-  postingDate     DateTime? @db.Date // NEW
-  
+  sourceSystem String    @default("gl_upload") // gl_upload, manual_entry, api_import
+  isPosted     Boolean   @default(true)
+  postingDate  DateTime? @db.Date // NEW
+
   // Optional classifications (NEW for Phase 2)
   businessSegment String?
   department      String?
   projectCode     String?
   costCenter      String?
-  
+
   // Audit trail (ENHANCED)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  createdBy   String?  // NEW
-  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String? // NEW
+
   // Relations
-  company     Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  uploadBatch UploadBatch? @relation(fields: [uploadBatchId], references: [id])
+  company     Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  uploadBatch UploadBatch?      @relation(fields: [uploadBatchId], references: [id])
   lines       TransactionLine[]
 
   // NEW - Reference uniqueness constraint within company + period
@@ -253,42 +259,42 @@ model FinancialTransaction {
 
 // Enhanced Transaction Lines with Classifications (MAJOR ENHANCEMENT)
 model TransactionLine {
-  id            String   @id @default(cuid())
+  id            String @id @default(cuid())
   transactionId String
   accountId     String
-  
+
   // Amounts (ENHANCED precision)
-  debitAmountFunctional       Decimal @default(0) @db.Decimal(15,2)
-  creditAmountFunctional      Decimal @default(0) @db.Decimal(15,2)
-  debitAmountPresentation     Decimal @default(0) @db.Decimal(15,2)
-  creditAmountPresentation    Decimal @default(0) @db.Decimal(15,2)
-  
+  debitAmountFunctional    Decimal @default(0) @db.Decimal(15, 2)
+  creditAmountFunctional   Decimal @default(0) @db.Decimal(15, 2)
+  debitAmountPresentation  Decimal @default(0) @db.Decimal(15, 2)
+  creditAmountPresentation Decimal @default(0) @db.Decimal(15, 2)
+
   // Line details (ENHANCED)
   lineDescription String?
-  lineNumber      Int @default(1) // NEW - line ordering
-  
+  lineNumber      Int     @default(1) // NEW - line ordering
+
   // Enhanced classifications (CORE FEATURE - inherited from account defaults or overridden)
-  expenseFunction    String? // R&D, S&M, G&A, COGS
-  revenueType        String? // Product Sales, Service Revenue, License Revenue, Other
-  businessSegment    String? // Geographic or business unit
-  department         String?
-  projectCode        String?
-  costCenter         String?
-  
+  expenseFunction String? // R&D, S&M, G&A, COGS
+  revenueType     String? // Product Sales, Service Revenue, License Revenue, Other
+  businessSegment String? // Geographic or business unit
+  department      String?
+  projectCode     String?
+  costCenter      String?
+
   // Reporting classifications (ENHANCED)
-  ifrsClassification        String? // Operating, Investing, Financing
-  gaapClassification        String? // Core Operations, Non-Core, Discontinued
-  managementReporting       String? // Recurring, Non-Recurring, Exceptional
-  
+  ifrsClassification  String? // Operating, Investing, Financing
+  gaapClassification  String? // Core Operations, Non-Core, Discontinued
+  managementReporting String? // Recurring, Non-Recurring, Exceptional
+
   // Template optional fields (NEW)
-  notes                     String? // From optional Notes column in template
-  
+  notes String? // From optional Notes column in template
+
   // Audit trail
-  createdAt   DateTime @default(now())
-  
+  createdAt DateTime @default(now())
+
   // Relations
   transaction FinancialTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
-  account     Account @relation(fields: [accountId], references: [id])
+  account     Account              @relation(fields: [accountId], references: [id])
 
   // NEW - Constraint to ensure either debit OR credit (not both)
   @@index([transactionId])
@@ -302,45 +308,45 @@ model TransactionLine {
 
 // NEW - Employee Master for Payroll Analytics (Dual-Engine Architecture)
 model Employee {
-  id         String @id @default(cuid())
-  companyId  String
-  
+  id        String @id @default(cuid())
+  companyId String
+
   // Employee identification
-  employeeId String @unique // EMP-001
+  employeeId String  @unique // EMP-001
   firstName  String
   lastName   String
   email      String?
   phone      String?
-  
+
   // Employment details
   hireDate   DateTime @db.Date
   jobTitle   String?
   department String?
-  
+
   // Classification (CRITICAL for expense allocation)
   employmentType        String // full_time, contractor
   expenseClassification String // R&D, S&M, G&A
-  
+
   // Compensation
-  salaryType   String? // monthly, hourly, fixed_contract
-  baseSalary   Decimal? @db.Decimal(12,2)
-  currency     String @default("USD")
-  
+  salaryType String? // monthly, hourly, fixed_contract
+  baseSalary Decimal? @db.Decimal(12, 2)
+  currency   String   @default("USD")
+
   // Contract management
-  contractStartDate    DateTime? @db.Date
-  contractEndDate      DateTime? @db.Date // NULL for permanent staff
-  contractWarningDays  Int @default(30) // Days before expiry to warn
-  
+  contractStartDate   DateTime? @db.Date
+  contractEndDate     DateTime? @db.Date // NULL for permanent staff
+  contractWarningDays Int       @default(30) // Days before expiry to warn
+
   // Status
-  status           String @default("active") // active, inactive, terminated, expiring_soon
-  terminationDate  DateTime? @db.Date
-  
+  status          String    @default("active") // active, inactive, terminated, expiring_soon
+  terminationDate DateTime? @db.Date
+
   // Audit trail
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  
+
   // Relations
-  company      Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
   payrollRecords PayrollRecord[]
 
   @@index([companyId])
@@ -355,32 +361,32 @@ model PayrollRecord {
   id         String @id @default(cuid())
   employeeId String
   companyId  String
-  
+
   // Payroll period
-  period     String // YYYY-MM
-  payDate    DateTime @db.Date
-  
+  period  String // YYYY-MM
+  payDate DateTime @db.Date
+
   // Compensation breakdown
-  grossSalary      Decimal @db.Decimal(12,2)
-  netPay          Decimal @db.Decimal(12,2)
-  
+  grossSalary Decimal @db.Decimal(12, 2)
+  netPay      Decimal @db.Decimal(12, 2)
+
   // Deductions
-  nssf            Decimal @default(0) @db.Decimal(12,2)
-  paye            Decimal @default(0) @db.Decimal(12,2)
-  wht             Decimal @default(0) @db.Decimal(12,2)
-  savings         Decimal @default(0) @db.Decimal(12,2)
-  advanceRepayment Decimal @default(0) @db.Decimal(12,2)
-  otherDeductions  Decimal @default(0) @db.Decimal(12,2)
-  
+  nssf             Decimal @default(0) @db.Decimal(12, 2)
+  paye             Decimal @default(0) @db.Decimal(12, 2)
+  wht              Decimal @default(0) @db.Decimal(12, 2)
+  savings          Decimal @default(0) @db.Decimal(12, 2)
+  advanceRepayment Decimal @default(0) @db.Decimal(12, 2)
+  otherDeductions  Decimal @default(0) @db.Decimal(12, 2)
+
   // Classification (inherited from employee)
   expenseFunction String // R&D, S&M, G&A
-  
+
   // GL reconciliation
-  glPeriod        String? // Links to GL period for reconciliation
-  
+  glPeriod String? // Links to GL period for reconciliation
+
   // Audit
   createdAt DateTime @default(now())
-  
+
   // Relations
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
@@ -398,61 +404,61 @@ model GLUploadTemplate {
   id              String @id @default(cuid())
   templateName    String @default("FinanceOS_GL_Template")
   templateVersion String @default("1.0")
-  
+
   // Template specification (JSON)
-  requiredColumns  Json // Array of required column definitions
-  optionalColumns  Json? // Array of optional column definitions  
-  validationRules  Json // Validation rules configuration
-  
+  requiredColumns Json // Array of required column definitions
+  optionalColumns Json? // Array of optional column definitions  
+  validationRules Json // Validation rules configuration
+
   // Status
   isActive         Boolean @default(true)
   isCurrentVersion Boolean @default(true)
-  
+
   // Audit trail
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   createdBy String?
-  
+
   @@map("gl_upload_templates")
 }
 
 // NEW - Validation Error Types (Standardized Error Handling)
 model ValidationErrorType {
-  id                     String  @id @default(cuid())
-  errorCode              String  @unique
-  errorCategory          String  // critical, warning, info
-  errorMessageTemplate   String
-  suggestedAction        String?
-  
+  id                   String  @id @default(cuid())
+  errorCode            String  @unique
+  errorCategory        String // critical, warning, info
+  errorMessageTemplate String
+  suggestedAction      String?
+
   createdAt DateTime @default(now())
-  
+
   @@map("validation_error_types")
 }
 
 // NEW - Account Classification Rules (Auto-Classification System)
 model AccountClassificationRule {
-  id                     String  @id @default(cuid())
-  
+  id String @id @default(cuid())
+
   // Matching criteria
-  accountCodePattern     String?
-  accountNamePattern     String?
-  descriptionPattern     String?
-  
+  accountCodePattern String?
+  accountNamePattern String?
+  descriptionPattern String?
+
   // Classification assignments
   accountType                String?
   normalBalance              String?
   financialStatementCategory String?
   defaultExpenseFunction     String?
   defaultRevenueType         String?
-  
+
   // Rule properties
-  priority  Int     @default(50)
-  isActive  Boolean @default(true)
-  
+  priority Int     @default(50)
+  isActive Boolean @default(true)
+
   // Audit trail
   createdAt DateTime @default(now())
   createdBy String?
-  
+
   @@map("account_classification_rules")
 }
 
@@ -461,98 +467,98 @@ model PayrollGLClassification {
   id        String @id @default(cuid())
   companyId String
   period    String // 2024-07
-  
+
   // GL totals (from GL upload - authoritative)
-  totalPayrollExpense   Decimal @db.Decimal(15,2) // $100,000 from GL
-  payrollAccountCode    String // 5000 - Payroll Expense
-  
+  totalPayrollExpense Decimal @db.Decimal(15, 2) // $100,000 from GL
+  payrollAccountCode  String // 5000 - Payroll Expense
+
   // Payroll breakdown (from payroll analysis)
-  rdAllocation  Decimal @db.Decimal(15,2) // $45,000
-  smAllocation  Decimal @db.Decimal(15,2) // $35,000
-  gaAllocation  Decimal @db.Decimal(15,2) // $20,000
-  
+  rdAllocation Decimal @db.Decimal(15, 2) // $45,000
+  smAllocation Decimal @db.Decimal(15, 2) // $35,000
+  gaAllocation Decimal @db.Decimal(15, 2) // $20,000
+
   // Validation (critical for data integrity)
-  totalClassified Decimal @db.Decimal(15,2) // Must equal totalPayrollExpense
-  variance        Decimal @db.Decimal(15,2) // Should be zero
-  
+  totalClassified Decimal @db.Decimal(15, 2) // Must equal totalPayrollExpense
+  variance        Decimal @db.Decimal(15, 2) // Should be zero
+
   // Status
   status String @default("active") // active, superseded, under_review
-  
+
   // Audit
   createdAt DateTime @default(now())
   createdBy String?
-  
+
   @@unique([companyId, period])
   @@map("payroll_gl_classification")
 }
 
 // Company Relationships - Preserved unchanged
 model CompanyRelationship {
-  id                 String   @id @default(cuid())
-  parentCompanyId    String
+  id                  String @id @default(cuid())
+  parentCompanyId     String
   subsidiaryCompanyId String
-  
+
   // Ownership details
-  ownershipPercentage Decimal @db.Decimal(5,2)
-  votingPercentage    Decimal? @db.Decimal(5,2)
-  
+  ownershipPercentage Decimal  @db.Decimal(5, 2)
+  votingPercentage    Decimal? @db.Decimal(5, 2)
+
   // Relationship timing
-  acquisitionDate     DateTime @db.Date
-  disposalDate        DateTime? @db.Date
-  
+  acquisitionDate DateTime  @db.Date
+  disposalDate    DateTime? @db.Date
+
   // Consolidation rules
   consolidationMethod String  @default("full")
   eliminationRequired Boolean @default(true)
-  
+
   // Investment details
-  investmentCost      Decimal? @db.Decimal(15,2)
-  investmentCurrency  String  @default("USD")
-  goodwillAmount      Decimal @default(0) @db.Decimal(15,2)
-  
+  investmentCost     Decimal? @db.Decimal(15, 2)
+  investmentCurrency String   @default("USD")
+  goodwillAmount     Decimal  @default(0) @db.Decimal(15, 2)
+
   // Status
-  relationshipStatus  String  @default("active")
-  
+  relationshipStatus String @default("active")
+
   // Audit
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
-  createdBy          String?
-  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+
   // Relations
-  parentCompany      Company @relation("ParentCompany", fields: [parentCompanyId], references: [id])
-  subsidiaryCompany  Company @relation("SubsidiaryCompany", fields: [subsidiaryCompanyId], references: [id])
-  
+  parentCompany     Company @relation("ParentCompany", fields: [parentCompanyId], references: [id])
+  subsidiaryCompany Company @relation("SubsidiaryCompany", fields: [subsidiaryCompanyId], references: [id])
+
   @@unique([parentCompanyId, subsidiaryCompanyId, acquisitionDate])
   @@map("company_relationships")
 }
 
 // Global Exchange Rates - Enhanced with precision
 model GlobalExchangeRate {
-  id            String   @id @default(cuid())
-  
+  id String @id @default(cuid())
+
   // Currency pair
-  fromCurrency  String
-  toCurrency    String
-  
+  fromCurrency String
+  toCurrency   String
+
   // Period and rate details
-  period        String   // YYYY-MM format
-  rateDate      DateTime @db.Date
-  rateType      String   @default("closing") // closing, average, spot
-  
+  period   String // YYYY-MM format
+  rateDate DateTime @db.Date
+  rateType String   @default("closing") // closing, average, spot
+
   // Exchange rate (1 from_currency = X to_currency)
-  exchangeRate  Decimal @db.Decimal(12,6)
-  
+  exchangeRate Decimal @db.Decimal(12, 6)
+
   // Source and reliability
-  rateSource       String  @default("manual")
-  confidenceLevel  String  @default("high")   // high, medium, low
-  
+  rateSource      String @default("manual")
+  confidenceLevel String @default("high") // high, medium, low
+
   // Status
-  isActive      Boolean @default(true)
-  isOfficial    Boolean @default(true)
-  
+  isActive   Boolean @default(true)
+  isOfficial Boolean @default(true)
+
   // Audit trail
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  createdBy     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
 
   @@unique([fromCurrency, toCurrency, period, rateType])
   @@index([fromCurrency, toCurrency])
@@ -564,66 +570,111 @@ model GlobalExchangeRate {
 
 // Consolidation Groups - Preserved unchanged
 model ConsolidationGroup {
-  id               String   @id @default(cuid())
-  
+  id String @id @default(cuid())
+
   // Group identification
-  groupName        String
-  groupCode        String   @unique
-  parentCompanyId  String
-  
+  groupName       String
+  groupCode       String @unique
+  parentCompanyId String
+
   // Consolidation settings
   consolidationCurrency String @default("USD")
   consolidationMethod   String @default("full") // full, equity
-  
+
   // Reporting periods
-  fiscalYearEndMonth    Int    @default(12)
-  reportingStandard     String @default("IFRS") // IFRS, GAAP, LOCAL
-  
+  fiscalYearEndMonth Int    @default(12)
+  reportingStandard  String @default("IFRS") // IFRS, GAAP, LOCAL
+
   // Group status
-  isActive         Boolean @default(true)
-  
+  isActive Boolean @default(true)
+
   // Audit
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
-  createdBy        String?
-  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+
   // Relations
-  parentCompany           Company @relation("GroupParent", fields: [parentCompanyId], references: [id])
-  members                 ConsolidationGroupMember[]
-  eliminationRules        IntercompanyEliminationRule[]
-  consolidationPeriods    ConsolidationPeriod[]
-  intercompanyTransactions IntercompanyTransaction[]
-  consolidationAdjustments ConsolidationAdjustment[]
+  parentCompany               Company                       @relation("GroupParent", fields: [parentCompanyId], references: [id])
+  members                     ConsolidationGroupMember[]
+  eliminationRules            IntercompanyEliminationRule[]
+  consolidationPeriods        ConsolidationPeriod[]
+  intercompanyTransactions    IntercompanyTransaction[]
+  consolidationAdjustments    ConsolidationAdjustment[]
+  consolidatedChartOfAccounts ConsolidatedChartOfAccounts[]
 
   @@index([parentCompanyId])
   @@index([isActive])
   @@map("consolidation_groups")
 }
 
+// Consolidated Chart of Accounts - Group-level standardized COA
+model ConsolidatedChartOfAccounts {
+  id                   String @id @default(cuid())
+  consolidationGroupId String
+
+  // Account identification
+  accountCode   String
+  accountName   String
+  accountType   String // Assets, Liabilities, Equity, Revenue, Expense
+  normalBalance String // debit, credit
+
+  // Financial statement classification
+  financialStatementCategory String?
+  reportingLineItem          String? // For financial statement mapping
+
+  // Hierarchy
+  parentAccountCode String?
+  accountLevel      Int     @default(0)
+  isControlAccount  Boolean @default(false)
+
+  // Properties
+  isActive    Boolean @default(true)
+  sortOrder   Int?
+  description String?
+
+  // Consolidation rules
+  eliminateIntercompany Boolean @default(false) // Auto-eliminate if all balances are intercompany
+  parentOnlyAccount     Boolean @default(false) // e.g., Share Capital
+
+  // Audit
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+
+  // Relations
+  consolidationGroup ConsolidationGroup @relation(fields: [consolidationGroupId], references: [id], onDelete: Cascade)
+
+  @@unique([consolidationGroupId, accountCode])
+  @@index([consolidationGroupId])
+  @@index([accountType])
+  @@index([accountCode])
+  @@map("consolidated_chart_of_accounts")
+}
+
 // Consolidation Group Members - Preserved unchanged
 model ConsolidationGroupMember {
-  id                    String   @id @default(cuid())
-  
-  consolidationGroupId  String
-  companyId             String
-  
+  id String @id @default(cuid())
+
+  consolidationGroupId String
+  companyId            String
+
   // Member details
-  inclusionDate         DateTime @db.Date
-  exclusionDate         DateTime? @db.Date
-  
+  inclusionDate DateTime  @db.Date
+  exclusionDate DateTime? @db.Date
+
   // Consolidation rules
-  consolidationPercentage Decimal @default(100.00) @db.Decimal(5,2)
+  consolidationPercentage Decimal @default(100.00) @db.Decimal(5, 2)
   eliminationCompany      Boolean @default(true)
-  
+
   // Status
-  memberStatus          String  @default("active") // active, inactive, excluded
-  
+  memberStatus String @default("active") // active, inactive, excluded
+
   // Audit
-  createdAt            DateTime @default(now())
-  
+  createdAt DateTime @default(now())
+
   // Relations
-  consolidationGroup   ConsolidationGroup @relation(fields: [consolidationGroupId], references: [id])
-  company              Company           @relation(fields: [companyId], references: [id])
+  consolidationGroup ConsolidationGroup @relation(fields: [consolidationGroupId], references: [id])
+  company            Company            @relation(fields: [companyId], references: [id])
 
   @@unique([consolidationGroupId, companyId, inclusionDate])
   @@index([consolidationGroupId])
@@ -634,162 +685,162 @@ model ConsolidationGroupMember {
 
 // Inter-Company Elimination Rules - Preserved unchanged
 model IntercompanyEliminationRule {
-  id                      String   @id @default(cuid())
-  
+  id String @id @default(cuid())
+
   // Rule identification
-  ruleName                String
-  ruleCode                String   @unique
-  consolidationGroupId    String
-  
+  ruleName             String
+  ruleCode             String @unique
+  consolidationGroupId String
+
   // Elimination criteria
-  eliminationType         String   // sales_purchases, receivables_payables, investments, etc.
-  
+  eliminationType String // sales_purchases, receivables_payables, investments, etc.
+
   // Account matching criteria
-  companyAAccountPattern  String?
-  companyBAccountPattern  String?
-  
+  companyAAccountPattern String?
+  companyBAccountPattern String?
+
   // Elimination accounts
-  eliminationDebitAccount String?
+  eliminationDebitAccount  String?
   eliminationCreditAccount String?
-  
+
   // Processing rules
-  autoElimination         Boolean @default(true)
-  matchingTolerance       Decimal @default(0.01) @db.Decimal(10,4)
-  
+  autoElimination   Boolean @default(true)
+  matchingTolerance Decimal @default(0.01) @db.Decimal(10, 4)
+
   // Status
-  isActive               Boolean @default(true)
-  
+  isActive Boolean @default(true)
+
   // Audit
-  createdAt              DateTime @default(now())
-  updatedAt              DateTime @updatedAt
-  createdBy              String?
-  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+
   // Relations
-  consolidationGroup     ConsolidationGroup @relation(fields: [consolidationGroupId], references: [id])
-  
+  consolidationGroup ConsolidationGroup @relation(fields: [consolidationGroupId], references: [id])
+
   @@map("intercompany_elimination_rules")
 }
 
 // Consolidation Periods - Preserved unchanged
 model ConsolidationPeriod {
-  id                      String   @id @default(cuid())
-  
-  consolidationGroupId    String
-  period                  String   // YYYY-MM
-  
+  id String @id @default(cuid())
+
+  consolidationGroupId String
+  period               String // YYYY-MM
+
   // Period details
-  periodStartDate         DateTime @db.Date
-  periodEndDate           DateTime @db.Date
-  
+  periodStartDate DateTime @db.Date
+  periodEndDate   DateTime @db.Date
+
   // Consolidation status
-  consolidationStatus     String   @default("open") // open, in_progress, completed, locked
-  
+  consolidationStatus String @default("open") // open, in_progress, completed, locked
+
   // Exchange rates used
   consolidationExchangeRateDate DateTime? @db.Date
-  
+
   // Summary statistics
-  totalCompanies          Int     @default(0)
-  companiesConsolidated   Int     @default(0)
-  eliminationEntriesCount Int     @default(0)
-  
+  totalCompanies          Int @default(0)
+  companiesConsolidated   Int @default(0)
+  eliminationEntriesCount Int @default(0)
+
   // Balancing
-  totalEliminationAmount  Decimal @default(0) @db.Decimal(15,2)
-  consolidationVariance   Decimal @default(0) @db.Decimal(15,2)
-  
+  totalEliminationAmount Decimal @default(0) @db.Decimal(15, 2)
+  consolidationVariance  Decimal @default(0) @db.Decimal(15, 2)
+
   // Processing details
-  consolidationStartedAt  DateTime?
+  consolidationStartedAt   DateTime?
   consolidationCompletedAt DateTime?
-  
+
   // Audit
-  createdAt              DateTime @default(now())
-  updatedAt              DateTime @updatedAt
-  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
   // Relations
-  consolidationGroup     ConsolidationGroup @relation(fields: [consolidationGroupId], references: [id])
-  
+  consolidationGroup ConsolidationGroup @relation(fields: [consolidationGroupId], references: [id])
+
   @@unique([consolidationGroupId, period])
   @@map("consolidation_periods")
 }
 
 // Inter-Company Transactions - Enhanced precision
 model IntercompanyTransaction {
-  id                     String   @id @default(cuid())
-  
-  consolidationGroupId   String
-  period                 String
-  
+  id String @id @default(cuid())
+
+  consolidationGroupId String
+  period               String
+
   // Company A transaction details
-  companyAId             String
-  companyATransactionId  String?
-  companyAAccountCode    String?
-  companyAAmount         Decimal? @db.Decimal(15,2)
-  companyACurrency       String?
-  
+  companyAId            String
+  companyATransactionId String?
+  companyAAccountCode   String?
+  companyAAmount        Decimal? @db.Decimal(15, 2)
+  companyACurrency      String?
+
   // Company B transaction details  
-  companyBId             String
-  companyBTransactionId  String?
-  companyBAccountCode    String?
-  companyBAmount         Decimal? @db.Decimal(15,2)
-  companyBCurrency       String?
-  
+  companyBId            String
+  companyBTransactionId String?
+  companyBAccountCode   String?
+  companyBAmount        Decimal? @db.Decimal(15, 2)
+  companyBCurrency      String?
+
   // Matching details
-  transactionType        String?  // sales_purchase, receivable_payable, loan, etc.
-  matchConfidence        Decimal? @db.Decimal(5,4)
-  matchMethod            String   @default("manual") // automatic, manual, suggested
-  
+  transactionType String? // sales_purchase, receivable_payable, loan, etc.
+  matchConfidence Decimal? @db.Decimal(5, 4)
+  matchMethod     String   @default("manual") // automatic, manual, suggested
+
   // Elimination details
-  eliminationRequired    Boolean  @default(true)
-  eliminationStatus      String   @default("pending") // pending, eliminated, excluded, disputed
-  eliminationAmount      Decimal? @db.Decimal(15,2)
-  eliminationCurrency    String?
-  
+  eliminationRequired Boolean  @default(true)
+  eliminationStatus   String   @default("pending") // pending, eliminated, excluded, disputed
+  eliminationAmount   Decimal? @db.Decimal(15, 2)
+  eliminationCurrency String?
+
   // Audit
-  identifiedAt          DateTime @default(now())
-  eliminatedAt          DateTime?
-  createdBy             String?
-  
+  identifiedAt DateTime  @default(now())
+  eliminatedAt DateTime?
+  createdBy    String?
+
   // Relations
-  consolidationGroup    ConsolidationGroup @relation(fields: [consolidationGroupId], references: [id])
-  companyA              Company           @relation("CompanyA", fields: [companyAId], references: [id])
-  companyB              Company           @relation("CompanyB", fields: [companyBId], references: [id])
-  
+  consolidationGroup ConsolidationGroup @relation(fields: [consolidationGroupId], references: [id])
+  companyA           Company            @relation("CompanyA", fields: [companyAId], references: [id])
+  companyB           Company            @relation("CompanyB", fields: [companyBId], references: [id])
+
   @@map("intercompany_transactions")
 }
 
 // Consolidation Adjustments - Enhanced precision
 model ConsolidationAdjustment {
-  id                      String   @id @default(cuid())
-  
-  consolidationGroupId    String
-  period                  String
-  
+  id String @id @default(cuid())
+
+  consolidationGroupId String
+  period               String
+
   // Adjustment details
-  adjustmentType          String   // elimination, currency_translation, goodwill_impairment, etc.
-  adjustmentDescription   String
-  
+  adjustmentType        String // elimination, currency_translation, goodwill_impairment, etc.
+  adjustmentDescription String
+
   // Financial impact
-  debitAccount           String?
-  creditAccount          String?
-  adjustmentAmount       Decimal @db.Decimal(15,2)
-  adjustmentCurrency     String
-  
+  debitAccount       String?
+  creditAccount      String?
+  adjustmentAmount   Decimal @db.Decimal(15, 2)
+  adjustmentCurrency String
+
   // Supporting information
   supportingDocumentation String?
-  referenceNumber        String?
-  
+  referenceNumber         String?
+
   // Approval workflow
-  requiresApproval       Boolean @default(true)
-  approvalStatus         String  @default("pending") // pending, approved, rejected
-  approvedBy             String?
-  approvedAt             DateTime?
-  
+  requiresApproval Boolean   @default(true)
+  approvalStatus   String    @default("pending") // pending, approved, rejected
+  approvedBy       String?
+  approvedAt       DateTime?
+
   // Audit
-  createdAt              DateTime @default(now())
-  updatedAt              DateTime @updatedAt
-  createdBy              String?
-  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+
   // Relations
-  consolidationGroup     ConsolidationGroup @relation(fields: [consolidationGroupId], references: [id])
-  
+  consolidationGroup ConsolidationGroup @relation(fields: [consolidationGroupId], references: [id])
+
   @@map("consolidation_adjustments")
 }

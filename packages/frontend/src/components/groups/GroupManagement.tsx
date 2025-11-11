@@ -20,6 +20,7 @@ import {
   Filter,
   Download,
   X,
+  FileSpreadsheet,
 } from "lucide-react";
 
 // Hooks
@@ -36,6 +37,8 @@ import {
   RunConsolidationModal,
 } from "./components/GroupModals";
 import { GroupFinancialSummary } from "./components/GroupFinancialSummary";
+import { ConsolidationResultsViewer } from "./components/ConsolidationResultsViewer";
+import { GroupCOAViewer } from "./components/GroupCOAViewer";
 
 // Types & Utils
 import {
@@ -113,6 +116,8 @@ const GroupManagement = () => {
     useState<ConsolidationGroup | null>(null);
   const [consolidationResults, setConsolidationResults] =
     useState<ConsolidationResult | null>(null);
+  const [showResultsViewer, setShowResultsViewer] = useState(false);
+  const [showGroupCOA, setShowGroupCOA] = useState<ConsolidationGroup | null>(null);
 
   // Effects
   useEffect(() => {
@@ -251,16 +256,17 @@ const GroupManagement = () => {
         period,
         timestamp: new Date().toISOString(),
         status: "completed",
-        consolidatedFinancials: result.consolidation?.financials || {
-          totalAssets: 2850000, // Mock data - replace with actual
-          totalLiabilities: 1200000,
-          totalEquity: 1650000,
-          revenue: 5400000,
-          netIncome: 680000,
+        consolidatedFinancials: {
+          totalAssets: result.consolidation?.consolidatedFinancials?.totalAssets || 0,
+          totalLiabilities: result.consolidation?.consolidatedFinancials?.totalLiabilities || 0,
+          totalEquity: result.consolidation?.consolidatedFinancials?.totalEquity || 0,
+          revenue: result.consolidation?.consolidatedFinancials?.totalRevenue || 0,
+          totalExpenses: result.consolidation?.consolidatedFinancials?.totalExpenses || 0,
+          netIncome: result.consolidation?.consolidatedFinancials?.netIncome || 0,
         },
-        participatingCompanies: result.consolidation?.companies || [],
-        eliminationEntries: result.consolidation?.eliminations || [],
-        currencyTranslations: result.consolidation?.translations || [],
+        participatingCompanies: result.consolidation?.companyBreakdown || [],
+        eliminationEntries: result.consolidation?.eliminationEntries || [],
+        currencyTranslations: result.consolidation?.exchangeRateUsed || [],
         warnings: result.warnings || [],
         errors: result.errors || [],
       };
@@ -268,10 +274,8 @@ const GroupManagement = () => {
       setConsolidationResults(consolidationResult);
       setShowConsolidationModal(null);
 
-      // Enhanced success message
-      alert(
-        `✅ Consolidation completed successfully for ${showConsolidationModal.groupName}!\n\nPeriod: ${period}\nAs of: ${options.asOfDate}\n\nFinancial summary has been updated in the group details.`
-      );
+      // Show the results viewer instead of alert
+      setShowResultsViewer(true);
 
       console.log("Consolidation Results:", consolidationResult);
     } catch (error) {
@@ -634,6 +638,13 @@ const GroupManagement = () => {
 
                     <div className="flex items-center space-x-2">
                       <button
+                        onClick={() => setShowGroupCOA(group)}
+                        className="p-2 text-gray-400 hover:text-purple-600 rounded-lg hover:bg-purple-50"
+                        title="View Group Chart of Accounts"
+                      >
+                        <FileSpreadsheet className="h-4 w-4" />
+                      </button>
+                      <button
                         onClick={() => setShowConsolidationModal(group)}
                         className="p-2 text-gray-400 hover:text-green-600 rounded-lg hover:bg-green-50"
                         title="Run Consolidation"
@@ -691,31 +702,29 @@ const GroupManagement = () => {
                       {consolidationResults &&
                         consolidationResults.groupId === group.id && (
                           <div className="mt-4 p-4 bg-green-50 border border-green-200 rounded-lg mb-4">
-                            <div className="flex items-start">
-                              <CheckCircle className="h-5 w-5 text-green-600 mt-0.5 mr-3 flex-shrink-0" />
-                              <div>
-                                <h4 className="text-sm font-medium text-green-900 mb-1">
-                                  Latest Consolidation
-                                </h4>
-                                <p className="text-sm text-green-800">
-                                  Period: {consolidationResults.period} |
-                                  Completed:{" "}
-                                  {new Date(
-                                    consolidationResults.timestamp
-                                  ).toLocaleString()}
-                                </p>
-                                <button
-                                  onClick={() =>
-                                    console.log(
-                                      "Consolidation Results:",
-                                      consolidationResults
-                                    )
-                                  }
-                                  className="text-xs text-green-700 underline mt-1"
-                                >
-                                  View Details in Console
-                                </button>
+                            <div className="flex items-start justify-between">
+                              <div className="flex items-start">
+                                <CheckCircle className="h-5 w-5 text-green-600 mt-0.5 mr-3 flex-shrink-0" />
+                                <div>
+                                  <h4 className="text-sm font-medium text-green-900 mb-1">
+                                    Latest Consolidation
+                                  </h4>
+                                  <p className="text-sm text-green-800">
+                                    Period: {consolidationResults.period} |
+                                    Completed:{" "}
+                                    {new Date(
+                                      consolidationResults.timestamp
+                                    ).toLocaleString()}
+                                  </p>
+                                </div>
                               </div>
+                              <button
+                                onClick={() => setShowResultsViewer(true)}
+                                className="px-3 py-1.5 text-sm font-medium text-green-700 bg-green-100 rounded-md hover:bg-green-200 transition-colors flex items-center"
+                              >
+                                <TrendingUp className="h-4 w-4 mr-1" />
+                                View Results
+                              </button>
                             </div>
                           </div>
                         )}
@@ -1048,6 +1057,33 @@ const GroupManagement = () => {
         onClose={() => setShowConsolidationModal(null)}
         isSubmitting={isSubmitting}
       />
+
+      {/* Consolidation Results Viewer */}
+      {showResultsViewer && consolidationResults && (
+        <ConsolidationResultsViewer
+          result={consolidationResults}
+          currency={
+            groups.find((g) => g.id === consolidationResults.groupId)
+              ?.consolidationCurrency || "USD"
+          }
+          onClose={() => setShowResultsViewer(false)}
+        />
+      )}
+
+      {/* Group Chart of Accounts Viewer */}
+      {showGroupCOA && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-lg w-full max-w-7xl max-h-[95vh] overflow-hidden flex flex-col">
+            <div className="flex-1 overflow-y-auto p-6">
+              <GroupCOAViewer
+                groupId={showGroupCOA.id}
+                groupName={showGroupCOA.groupName}
+                onClose={() => setShowGroupCOA(null)}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

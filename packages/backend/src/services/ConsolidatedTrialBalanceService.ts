@@ -1,0 +1,1041 @@
+import prisma from "../config/database";
+import { FinancialReportingService } from "./reporting/FinancialReportingService";
+
+export interface ConsolidatedTBEntry {
+  accountCode: string;
+  accountName: string;
+  accountType: string;
+  debitBalance: number;
+  creditBalance: number;
+  netBalance: number;
+  companyBreakdown: CompanyAccountBalance[];
+  isEliminated: boolean;
+  eliminationReason?: string;
+}
+
+export interface CompanyAccountBalance {
+  companyId: string;
+  companyName: string;
+  originalCurrency: string;
+  originalDebit: number;
+  originalCredit: number;
+  exchangeRate: number;
+  rateType: string; // "closing" or "average"
+  translatedDebit: number;
+  translatedCredit: number;
+}
+
+export interface ConsolidatedTBResult {
+  consolidationGroupId: string;
+  period: string;
+  consolidationCurrency: string;
+  trialBalance: ConsolidatedTBEntry[];
+  summary: {
+    totalDebits: number;
+    totalCredits: number;
+    outOfBalance: number;
+    isBalanced: boolean;
+    totalAccounts: number;
+    eliminatedAccounts: number;
+    companiesConsolidated: number;
+    zeroBalanceAccounts: number;
+  };
+  validation: {
+    isBalanced: boolean;
+    variance: number;
+    errors: string[];
+    warnings: string[];
+  };
+}
+
+export class ConsolidatedTrialBalanceService {
+  private reportingService: FinancialReportingService;
+
+  constructor() {
+    this.reportingService = new FinancialReportingService();
+  }
+
+  /**
+   * Generate consolidated trial balance for a group
+   */
+  async generateConsolidatedTB(
+    consolidationGroupId: string,
+    period: string
+  ): Promise<ConsolidatedTBResult> {
+    try {
+      console.log(
+        `📊 Generating Consolidated TB for group ${consolidationGroupId}, period ${period}`
+      );
+
+      // 1. Get consolidation group details
+      const group = await this.getConsolidationGroup(consolidationGroupId);
+      const consolidationCurrency = group.consolidationCurrency;
+
+      // 2. Get all active companies in group
+      const companies = await this.getGroupCompanies(consolidationGroupId);
+      console.log(
+        `   Found ${companies.length} companies in group`
+      );
+
+      // 3. Identify parent company
+      const parentCompany = companies.find(
+        (c) => c.id === group.parentCompanyId
+      );
+      if (!parentCompany) {
+        throw new Error("Parent company not found in group");
+      }
+
+      // 4. Get all unique account codes across all companies
+      const allAccountCodes = await this.getAllAccountCodes(
+        companies.map((c) => c.id)
+      );
+      console.log(
+        `   Found ${allAccountCodes.length} unique account codes across all companies`
+      );
+
+      // 5. Get exchange rates for the period
+      const exchangeRates = await this.getExchangeRates(
+        period,
+        consolidationCurrency
+      );
+
+      // Derive date range for this period (align with company TB logic)
+      const { startDate: periodStartDate, endDate: periodEndDate } = this.parsePeriodToDates(period);
+
+      // 6. Build consolidated trial balance
+      const consolidatedTB: ConsolidatedTBEntry[] = [];
+      let eliminatedCount = 0;
+
+      for (const accountCode of allAccountCodes) {
+        // Get account details from first company that has it
+        const accountInfo = await this.getAccountInfo(accountCode, companies);
+
+        if (!accountInfo) {
+          console.warn(
+            `   ⚠️  Account ${accountCode} not found in any company`
+          );
+          continue;
+        }
+
+        // RULE 1: Check if account is marked as intercompany
+        if (accountInfo.isIntercompany) {
+          console.log(
+            `   🔸 ELIMINATED: ${accountCode} ${accountInfo.accountName} (Intercompany account)`
+          );
+          const icCategory = this.normalizeAccountCategory(
+            (accountInfo as any).accountType,
+            (accountInfo as any).financialStatementCategory
+          );
+          consolidatedTB.push({
+            accountCode,
+            accountName: accountInfo.accountName,
+            accountType: this.normalizeAccountTypeForDisplay(icCategory),
+            debitBalance: 0,
+            creditBalance: 0,
+            netBalance: 0,
+            companyBreakdown: [],
+            isEliminated: true,
+            eliminationReason: "Intercompany account",
+          });
+          eliminatedCount++;
+          continue;
+        }
+
+        // RULE 2a: Retained Earnings handled separately (skip here)
+        if (this.isRetainedEarningsAccount(accountInfo)) {
+          // We will inject a single consolidated Retained Earnings row later
+          continue;
+        }
+
+        // RULE 2b: Share Capital - only parent company
+        if (this.isShareCapitalAccount(accountInfo)) {
+          console.log(
+            `   💰 Share Capital: ${accountCode} - Using PARENT ONLY`
+          );
+
+          const parentBalance = await this.getCompanyAccountBalance(
+            parentCompany.id,
+            accountCode,
+            {
+              periodStart: periodStartDate,
+              periodEnd: periodEndDate,
+            }
+          );
+
+          const translatedBalance = this.translateBalance(
+            parentBalance,
+            parentCompany.functionalCurrency,
+            consolidationCurrency,
+            accountInfo.accountType,
+            exchangeRates,
+            period
+          );
+
+          // Present single-sided based on normal balance (equity -> credit)
+          const scCategory = this.normalizeAccountCategory(
+            (accountInfo as any).accountType,
+            (accountInfo as any).financialStatementCategory
+          );
+          const scNormal = this.getAccountNormalBalance(scCategory);
+          const scNet = translatedBalance.debit - translatedBalance.credit;
+          const scPresented = this.presentBalance(scNormal, scNet);
+
+          consolidatedTB.push({
+            accountCode,
+            accountName: accountInfo.accountName,
+            accountType: this.normalizeAccountTypeForDisplay(scCategory),
+            debitBalance: scPresented.debit,
+            creditBalance: scPresented.credit,
+            netBalance: scNet,
+            companyBreakdown: [
+              {
+                companyId: parentCompany.id,
+                companyName: parentCompany.name,
+                originalCurrency: parentCompany.functionalCurrency,
+                originalDebit: parentBalance.debit,
+                originalCredit: parentBalance.credit,
+                exchangeRate: translatedBalance.exchangeRate,
+                rateType: translatedBalance.rateType,
+                translatedDebit: translatedBalance.debit,
+                translatedCredit: translatedBalance.credit,
+              },
+            ],
+            isEliminated: false,
+          });
+          continue;
+        }
+
+        // RULE 3: All other accounts - aggregate across all companies
+        let totalDebit = 0;
+        let totalCredit = 0;
+        const companyBreakdown: CompanyAccountBalance[] = [];
+
+        for (const company of companies) {
+          const balance = await this.getCompanyAccountBalance(
+            company.id,
+            accountCode,
+            {
+              periodStart: periodStartDate,
+              periodEnd: periodEndDate,
+            }
+          );
+
+          // Skip if company doesn't have this account or balance is zero
+          if (
+            balance.debit === 0 &&
+            balance.credit === 0 &&
+            !balance.accountExists
+          ) {
+            continue;
+          }
+
+          // Translate to consolidation currency
+          const translated = this.translateBalance(
+            balance,
+            company.functionalCurrency,
+            consolidationCurrency,
+            accountInfo.accountType,
+            exchangeRates,
+            period
+          );
+
+          totalDebit += translated.debit;
+          totalCredit += translated.credit;
+
+          companyBreakdown.push({
+            companyId: company.id,
+            companyName: company.name,
+            originalCurrency: company.functionalCurrency,
+            originalDebit: balance.debit,
+            originalCredit: balance.credit,
+            exchangeRate: translated.exchangeRate,
+            rateType: translated.rateType,
+            translatedDebit: translated.debit,
+            translatedCredit: translated.credit,
+          });
+        }
+
+        const agCategory = this.normalizeAccountCategory(
+          (accountInfo as any).accountType,
+          (accountInfo as any).financialStatementCategory
+        );
+        const agNormal = this.getAccountNormalBalance(agCategory);
+        const agNet = totalDebit - totalCredit;
+        const agPresented = this.presentBalance(agNormal, agNet);
+
+        consolidatedTB.push({
+          accountCode,
+          accountName: accountInfo.accountName,
+          accountType: this.normalizeAccountTypeForDisplay(agCategory),
+          debitBalance: agPresented.debit,
+          creditBalance: agPresented.credit,
+          netBalance: agNet,
+          companyBreakdown,
+          isEliminated: false,
+        });
+      }
+
+      // Inject consolidated Retained Earnings row (computed through prior year-end)
+      const reEntry = await this.computeConsolidatedRetainedEarnings(
+        companies,
+        periodEndDate,
+        exchangeRates,
+        consolidationCurrency,
+        parentCompany,
+        period
+      );
+      if (reEntry) {
+        consolidatedTB.push(reEntry);
+      }
+
+      // 7. Filter out zero balance accounts (optional - keep for now but filter in frontend)
+      // Note: We keep all accounts here for accurate totals calculation
+      const allAccounts = consolidatedTB;
+
+      // Separate zero balance and non-zero balance accounts for reporting
+      const nonZeroAccounts = consolidatedTB.filter(
+        (entry) =>
+          entry.isEliminated || // Always include eliminated accounts
+          Math.abs(entry.debitBalance) > 0.01 ||
+          Math.abs(entry.creditBalance) > 0.01 ||
+          Math.abs(entry.netBalance) > 0.01
+      );
+
+      const zeroBalanceCount = allAccounts.length - nonZeroAccounts.length;
+
+      console.log(`   📊 Total accounts: ${allAccounts.length}, Zero balance: ${zeroBalanceCount}, Non-zero: ${nonZeroAccounts.length}`);
+
+      // 8. Calculate totals and validate BEFORE adding FX reserve
+      const summary = this.calculateSummary(consolidatedTB, companies.length, eliminatedCount);
+      const validation = this.validateTrialBalance(consolidatedTB);
+
+      // 9. Add Foreign Exchange Translation Reserve (FX Reserve) as balancing plug
+      // This represents the cumulative translation adjustment needed to balance the TB
+      // In future, this can be enhanced to calculate proper CTA with opening balances
+      const fxReserveEntry = this.computeFXTranslationReserve(
+        validation.variance,
+        consolidationCurrency,
+        period
+      );
+
+      if (fxReserveEntry && Math.abs(fxReserveEntry.netBalance) > 0.01) {
+        consolidatedTB.push(fxReserveEntry);
+        console.log(`   💱 Added FX Translation Reserve: ${fxReserveEntry.netBalance.toFixed(2)} ${consolidationCurrency}`);
+      }
+
+      // 10. Recalculate summary and validation after adding FX reserve
+      const finalSummary = this.calculateSummary(consolidatedTB, companies.length, eliminatedCount);
+      const finalValidation = this.validateTrialBalance(consolidatedTB);
+
+      return {
+        consolidationGroupId,
+        period,
+        consolidationCurrency,
+        trialBalance: consolidatedTB,
+        summary: {
+          ...finalSummary,
+          zeroBalanceAccounts: zeroBalanceCount,
+        },
+        validation: finalValidation,
+      };
+    } catch (error) {
+      console.error("❌ Consolidated TB generation failed:", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get consolidation group details
+   */
+  private async getConsolidationGroup(groupId: string) {
+    const group = await prisma.consolidationGroup.findUnique({
+      where: { id: groupId },
+    });
+
+    if (!group) {
+      throw new Error(`Consolidation group ${groupId} not found`);
+    }
+
+    return group;
+  }
+
+  /**
+   * Get all active companies in group
+   * IMPORTANT: Always includes parent company + all member companies
+   */
+  private async getGroupCompanies(groupId: string) {
+    // Get the consolidation group to access parent company
+    const group = await prisma.consolidationGroup.findUnique({
+      where: { id: groupId },
+      include: {
+        parentCompany: true,
+      },
+    });
+
+    if (!group) {
+      throw new Error(`Consolidation group ${groupId} not found`);
+    }
+
+    // Get all member companies
+    const members = await prisma.consolidationGroupMember.findMany({
+      where: {
+        consolidationGroupId: groupId,
+        memberStatus: "active",
+      },
+      include: {
+        company: true,
+      },
+    });
+
+    const memberCompanies = members.map((m: any) => m.company);
+
+    // Check if parent is already in members
+    const parentAlreadyMember = memberCompanies.some(
+      (c) => c.id === group.parentCompanyId
+    );
+
+    // Always include parent company
+    if (parentAlreadyMember) {
+      return memberCompanies;
+    } else {
+      return [group.parentCompany, ...memberCompanies];
+    }
+  }
+
+  /**
+   * Get all unique account codes across all companies
+   */
+  private async getAllAccountCodes(companyIds: string[]): Promise<string[]> {
+    const accounts = await prisma.account.findMany({
+      where: {
+        companyId: { in: companyIds },
+        isActive: true,
+      },
+      select: {
+        accountCode: true,
+      },
+      distinct: ["accountCode"],
+    });
+
+    return accounts.map((a) => a.accountCode);
+  }
+
+  /**
+   * Get account information (from first company that has it)
+   */
+  private async getAccountInfo(
+    accountCode: string,
+    companies: any[]
+  ): Promise<any> {
+    for (const company of companies) {
+      const account = await prisma.account.findFirst({
+        where: {
+          companyId: company.id,
+          accountCode: accountCode,
+          isActive: true,
+        },
+      });
+
+      if (account) {
+        return account;
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Check if account is share capital
+   */
+  private isShareCapitalAccount(account: any): boolean {
+    // Share capital typically starts with "3000" or has "Equity" type
+    return (
+      account.accountType?.toLowerCase() === "equity" &&
+      (account.accountCode.startsWith("3000") ||
+        account.accountCode.startsWith("30") ||
+        account.accountName.toLowerCase().includes("share capital") ||
+        account.accountName.toLowerCase().includes("common stock"))
+    );
+  }
+
+  /**
+   * Get company account balance for a period
+   */
+  private async getCompanyAccountBalance(
+    companyId: string,
+    accountCode: string,
+    options: { periodStart: Date; periodEnd: Date; fallbackCategory?: string }
+  ): Promise<{
+    debit: number;
+    credit: number;
+    accountExists: boolean;
+  }> {
+    // Check if account exists
+    const account = await prisma.account.findFirst({
+      where: {
+        companyId,
+        accountCode,
+        isActive: true,
+      },
+    });
+
+    if (!account) {
+      return { debit: 0, credit: 0, accountExists: false };
+    }
+
+    // Determine category and whether cumulative (BS) or period-only (P&L)
+    const category = this.normalizeAccountCategory(
+      (account as any).accountType,
+      (account as any).financialStatementCategory
+    );
+    const isBalanceSheet = ["assets", "liabilities", "equity"].includes(category);
+
+    // Build date-based filter using transactionDate
+    const dateFilter = isBalanceSheet
+      ? { lte: options.periodEnd }
+      : { gte: options.periodStart, lte: options.periodEnd };
+
+    // Get all transactions for this account in this date range
+    const transactionLines = await prisma.transactionLine.findMany({
+      where: {
+        accountId: account.id,
+        transaction: {
+          transactionDate: dateFilter as any,
+        },
+      },
+    });
+
+    let debit = 0;
+    let credit = 0;
+
+    for (const line of transactionLines) {
+      debit += Number(line.debitAmountFunctional || 0);
+      credit += Number(line.creditAmountFunctional || 0);
+    }
+
+    return { debit, credit, accountExists: true };
+  }
+
+  /**
+   * Build period filter for transaction queries
+   * Supports exact match (monthly) or startsWith pattern (yearly/quarterly)
+   */
+  private buildPeriodFilter(period: string): any {
+    // Yearly format: "2023" - match all periods starting with "2023"
+    if (/^\d{4}$/.test(period)) {
+      return {
+        period: {
+          startsWith: period,
+        },
+      };
+    }
+
+    // Quarterly format: "2023-Q1" - match all months in that quarter
+    if (/^\d{4}-Q[1-4]$/.test(period)) {
+      const [year, quarter] = period.split("-");
+      const q = parseInt(quarter.substring(1), 10);
+      const startMonth = (q - 1) * 3 + 1; // Q1=1, Q2=4, Q3=7, Q4=10
+      const endMonth = startMonth + 2; // Q1=3, Q2=6, Q3=9, Q4=12
+
+      // Match periods like "2023-01", "2023-02", "2023-03" for Q1
+      const monthPatterns = [];
+      for (let m = startMonth; m <= endMonth; m++) {
+        monthPatterns.push(`${year}-${m.toString().padStart(2, "0")}`);
+      }
+
+      return {
+        period: {
+          in: monthPatterns,
+        },
+      };
+    }
+
+    // Monthly format: "2023-01" - exact match
+    return {
+      period: period,
+    };
+  }
+
+  /**
+   * Determine if account is retained earnings
+   */
+  private isRetainedEarningsAccount(account: any): boolean {
+    if (!account) return false;
+    const type = (account.accountType || "").toString();
+    return type === "Retained Earnings" || type.toLowerCase() === "retained earnings";
+  }
+
+  /**
+   * Normalize account category similar to company TB
+   */
+  private normalizeAccountCategory(
+    accountType: string | null | undefined,
+    financialStatementCategory?: string | null
+  ): string {
+    const category = (
+      (financialStatementCategory || accountType || "") as string
+    ).toLowerCase();
+
+    if (category.includes("asset")) return "assets";
+    if (category.includes("liabilit")) return "liabilities";
+    if (category.includes("equity") || category.includes("capital")) return "equity";
+    if (
+      category.includes("revenue") ||
+      category.includes("income") ||
+      category.includes("sales")
+    )
+      return "revenue";
+    if (category.includes("expense") || category.includes("cost")) return "expenses";
+
+    if (accountType) {
+      const t = accountType.toLowerCase();
+      if (t === "assets") return "assets";
+      if (t === "liabilities") return "liabilities";
+      if (t === "equity") return "equity";
+      if (t === "revenue") return "revenue";
+      if (t === "expense") return "expenses";
+    }
+    return "assets";
+  }
+
+  /**
+   * Normalize account type for consistent display in TB
+   * Converts normalized categories to proper display names
+   */
+  private normalizeAccountTypeForDisplay(category: string): string {
+    switch (category.toLowerCase()) {
+      case "assets":
+        return "Assets";
+      case "liabilities":
+        return "Liabilities";
+      case "equity":
+        return "Equity";
+      case "revenue":
+        return "Revenue";
+      case "expenses":
+        return "Expenses";
+      default:
+        return "Assets";
+    }
+  }
+
+  /**
+   * Parse input period (YYYY, YYYY-Qn, YYYY-MM) to start/end dates (UTC)
+   */
+  private parsePeriodToDates(period: string): { startDate: Date; endDate: Date } {
+    if (/^\d{4}$/.test(period)) {
+      const year = parseInt(period, 10);
+      return {
+        startDate: new Date(Date.UTC(year, 0, 1)),
+        endDate: new Date(Date.UTC(year, 11, 31)),
+      };
+    }
+    if (/^\d{4}-Q[1-4]$/.test(period)) {
+      const [y, qStr] = period.split("-");
+      const year = parseInt(y, 10);
+      const q = parseInt(qStr.substring(1), 10);
+      const startMonth = (q - 1) * 3;
+      const endMonth = startMonth + 2;
+      const endDate = new Date(Date.UTC(year, endMonth + 1, 0));
+      return { startDate: new Date(Date.UTC(year, startMonth, 1)), endDate };
+    }
+    if (/^\d{4}-\d{2}$/.test(period)) {
+      const [y, m] = period.split("-");
+      const year = parseInt(y, 10);
+      const month = parseInt(m, 10) - 1;
+      const endDate = new Date(Date.UTC(year, month + 1, 0));
+      return { startDate: new Date(Date.UTC(year, month, 1)), endDate };
+    }
+    const now = new Date();
+    return { startDate: now, endDate: now };
+  }
+
+  /**
+   * Compute consolidated retained earnings through prior year-end and push single consolidated row
+   */
+  private async computeConsolidatedRetainedEarnings(
+    companies: any[],
+    periodEndDate: Date,
+    exchangeRates: any[],
+    consolidationCurrency: string,
+    parentCompany: any,
+    period: string
+  ): Promise<ConsolidatedTBEntry | null> {
+    try {
+      const priorYear = periodEndDate.getUTCFullYear() - 1;
+      const priorYearEnd = new Date(Date.UTC(priorYear, 11, 31));
+
+      let totalTranslatedDebit = 0;
+      let totalTranslatedCredit = 0;
+      const companyBreakdown: CompanyAccountBalance[] = [];
+
+      for (const company of companies) {
+        const reRevenueNetResult = await prisma.$queryRaw<Array<{ netAmount: string }>>`
+          SELECT COALESCE(SUM(COALESCE(tl."creditAmountFunctional",0) - COALESCE(tl."debitAmountFunctional",0)), 0) AS "netAmount"
+          FROM "transaction_lines" tl
+          JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
+          JOIN "accounts" a ON tl."accountId" = a.id
+          WHERE ft."companyId" = ${company.id}
+            AND ft."transactionDate" <= ${priorYearEnd}
+            AND a."isActive" = true
+            AND a."accountType" != 'Retained Earnings'
+            AND (
+              LOWER(a."accountType") LIKE '%revenue%'
+              OR LOWER(a."accountType") LIKE '%income%'
+              OR LOWER(a."financialStatementCategory") = 'revenue'
+              OR a."accountCode" LIKE '4%'
+            )
+        `;
+
+        const reExpenseNetResult = await prisma.$queryRaw<Array<{ netAmount: string }>>`
+          SELECT COALESCE(SUM(COALESCE(tl."debitAmountFunctional",0) - COALESCE(tl."creditAmountFunctional",0)), 0) AS "netAmount"
+          FROM "transaction_lines" tl
+          JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
+          JOIN "accounts" a ON tl."accountId" = a.id
+          WHERE ft."companyId" = ${company.id}
+            AND ft."transactionDate" <= ${priorYearEnd}
+            AND a."isActive" = true
+            AND a."accountType" != 'Retained Earnings'
+            AND (
+              LOWER(a."accountType") LIKE '%expense%'
+              OR LOWER(a."accountType") LIKE '%cost%'
+              OR LOWER(a."accountType") LIKE '%cogs%'
+              OR LOWER(a."financialStatementCategory") = 'expenses'
+              OR a."accountCode" LIKE '5%'
+              OR a."accountCode" LIKE '6%'
+              OR a."accountCode" LIKE '7%'
+            )
+        `;
+
+        const revenueNet = Number(reRevenueNetResult[0]?.netAmount || 0);
+        const expenseNet = Number(reExpenseNetResult[0]?.netAmount || 0);
+        const netRetained = revenueNet - expenseNet; // credit-positive
+
+        const balanceForTranslate =
+          netRetained >= 0
+            ? { debit: 0, credit: Math.abs(netRetained) }
+            : { debit: Math.abs(netRetained), credit: 0 };
+
+        const translated = this.translateBalance(
+          balanceForTranslate,
+          company.functionalCurrency,
+          consolidationCurrency,
+          "equity",
+          exchangeRates,
+          period
+        );
+
+        totalTranslatedDebit += translated.debit;
+        totalTranslatedCredit += translated.credit;
+
+        companyBreakdown.push({
+          companyId: company.id,
+          companyName: company.name,
+          originalCurrency: company.functionalCurrency,
+          originalDebit: balanceForTranslate.debit,
+          originalCredit: balanceForTranslate.credit,
+          exchangeRate: translated.exchangeRate,
+          rateType: translated.rateType,
+          translatedDebit: translated.debit,
+          translatedCredit: translated.credit,
+        });
+      }
+
+      const parentRE = await prisma.account.findFirst({
+        where: { companyId: parentCompany.id, isActive: true, accountType: 'Retained Earnings' },
+      });
+
+      const accountCode = parentRE?.accountCode || 'RE';
+      const accountName = parentRE?.accountName || 'Retained Earnings';
+
+      const reNet = totalTranslatedDebit - totalTranslatedCredit;
+      const rePresented = this.presentBalance('credit', reNet); // RE is equity (credit normal)
+
+      return {
+        accountCode,
+        accountName,
+        accountType: 'Equity',
+        debitBalance: rePresented.debit,
+        creditBalance: rePresented.credit,
+        netBalance: reNet,
+        companyBreakdown,
+        isEliminated: false,
+      };
+    } catch (e) {
+      console.warn('Failed to compute consolidated retained earnings', e);
+      return null;
+    }
+  }
+
+  /**
+   * Compute Foreign Exchange Translation Reserve (FX Reserve)
+   *
+   * PHASE 1 (Current): Simple approach - FX Reserve = Variance
+   * This acts as a balancing plug to ensure TB balances
+   *
+   * PHASE 2 (Future): Calculate proper CTA with opening balances:
+   * - Track opening net assets at prior year closing rate
+   * - Retranslate opening at current year closing rate
+   * - Calculate FX impact on opening balance
+   * - Add current period translation differences
+   *
+   * @param variance The current variance (debit - credit)
+   * @param currency The consolidation currency
+   * @param period The consolidation period
+   * @returns ConsolidatedTBEntry for FX Reserve or null if zero
+   */
+  private computeFXTranslationReserve(
+    variance: number,
+    currency: string,
+    period: string
+  ): ConsolidatedTBEntry | null {
+    // If variance is negligible (< 1 cent), no FX reserve needed
+    if (Math.abs(variance) < 0.01) {
+      console.log(`   💱 No FX Translation Reserve needed (variance < 0.01)`);
+      return null;
+    }
+
+    console.log(`\n   💱 Computing FX Translation Reserve:`);
+    console.log(`      Pre-FX Variance: ${variance.toFixed(2)} ${currency}`);
+    console.log(`      Method: Simple plug (Phase 1)`);
+    console.log(`      Future Enhancement: Track opening balances for proper CTA calculation`);
+
+    // The FX Reserve should offset the variance
+    // If variance is positive (more debits), we need a credit (negative net balance)
+    // If variance is negative (more credits), we need a debit (positive net balance)
+    const fxReserveNetBalance = -variance;
+
+    // Present the balance (equity accounts have credit normal balance)
+    const presented = this.presentBalance('credit', fxReserveNetBalance);
+
+    return {
+      accountCode: 'FXTR',
+      accountName: 'Foreign Exchange Translation Reserve',
+      accountType: 'Equity',
+      debitBalance: presented.debit,
+      creditBalance: presented.credit,
+      netBalance: fxReserveNetBalance,
+      companyBreakdown: [
+        {
+          companyId: 'SYSTEM',
+          companyName: 'FX Translation Adjustment',
+          originalCurrency: currency,
+          originalDebit: 0,
+          originalCredit: 0,
+          exchangeRate: 1.0,
+          rateType: 'calculated',
+          translatedDebit: presented.debit,
+          translatedCredit: presented.credit,
+        },
+      ],
+      isEliminated: false,
+    };
+  }
+
+  /**
+   * Get exchange rates for period
+   * For yearly/quarterly periods, returns the most recent rate up to the period end date
+   */
+  private async getExchangeRates(period: string, baseCurrency: string) {
+    // Build period filter
+    const periodFilter = this.buildPeriodFilter(period);
+
+    const rates = await prisma.globalExchangeRate.findMany({
+      where: {
+        ...periodFilter,
+        isActive: true,
+      },
+      orderBy: {
+        period: 'desc', // Get most recent periods first
+      },
+    });
+
+    // For yearly/quarterly consolidations, we need to select the appropriate rate
+    // based on the period end date, not just the first match
+    return rates;
+  }
+
+  /**
+   * Translate balance to consolidation currency
+   */
+  private translateBalance(
+    balance: { debit: number; credit: number },
+    fromCurrency: string,
+    toCurrency: string,
+    accountType: string,
+    exchangeRates: any[],
+    period: string
+  ): {
+    debit: number;
+    credit: number;
+    exchangeRate: number;
+    rateType: string;
+  } {
+    // No translation needed if same currency
+    if (fromCurrency === toCurrency) {
+      return {
+        debit: balance.debit,
+        credit: balance.credit,
+        exchangeRate: 1.0,
+        rateType: "none",
+      };
+    }
+
+    // Determine which rate to use: closing for BS, average for P&L
+    const isBalanceSheet = ["assets", "liabilities", "equity"].includes(
+      accountType.toLowerCase()
+    );
+    const rateType = isBalanceSheet ? "closing" : "average";
+
+    // Find exchange rate - check BOTH directions (bidirectional lookup)
+    // For yearly/quarterly periods, the rates are already ordered by period DESC
+    // so we find the first matching rate type and currency pair, which will be
+    // the most recent one
+    const rate = exchangeRates.find(
+      (r) =>
+        r.rateType === rateType &&
+        ((r.fromCurrency === fromCurrency && r.toCurrency === toCurrency) ||
+         (r.fromCurrency === toCurrency && r.toCurrency === fromCurrency))
+    );
+
+    if (!rate) {
+      console.warn(
+        `   ⚠️  Missing ${rateType} rate for ${fromCurrency}→${toCurrency} in ${period}, using 1.0`
+      );
+      return {
+        debit: balance.debit,
+        credit: balance.credit,
+        exchangeRate: 1.0,
+        rateType,
+      };
+    }
+
+    // Determine the actual rate to apply
+    // If the rate is stored in the same direction (fromCurrency → toCurrency), use it as-is
+    // If the rate is stored in reverse direction (toCurrency → fromCurrency), invert it (1/rate)
+    const exchangeRate = rate.fromCurrency === fromCurrency
+      ? Number(rate.exchangeRate)
+      : 1 / Number(rate.exchangeRate);
+
+    // Log the rate being used for transparency
+    console.log(
+      `   📊 Using ${rate.period} ${rateType} rate: ${rate.fromCurrency}→${rate.toCurrency} = ${Number(rate.exchangeRate).toFixed(4)} (effective: ${exchangeRate.toFixed(6)})`
+    );
+
+    return {
+      debit: balance.debit * exchangeRate,
+      credit: balance.credit * exchangeRate,
+      exchangeRate,
+      rateType,
+    };
+  }
+
+  /**
+   * Determine normal balance for a category
+   */
+  private getAccountNormalBalance(category: string): 'debit' | 'credit' {
+    switch ((category || '').toLowerCase()) {
+      case 'assets':
+      case 'expenses':
+        return 'debit';
+      case 'liabilities':
+      case 'equity':
+      case 'revenue':
+        return 'credit';
+      default:
+        return 'debit';
+    }
+  }
+
+  /**
+   * Present a net balance into TB debit/credit columns based on normal balance
+   */
+  private presentBalance(normal: 'debit' | 'credit', net: number): { debit: number; credit: number } {
+    if (normal === 'debit') {
+      // Assets/Expenses: positive -> debit, negative -> credit
+      return net >= 0
+        ? { debit: Math.abs(net), credit: 0 }
+        : { debit: 0, credit: Math.abs(net) };
+    } else {
+      // Liabilities/Equity/Revenue: negative/zero -> credit, positive -> debit
+      return net <= 0
+        ? { debit: 0, credit: Math.abs(net) }
+        : { debit: Math.abs(net), credit: 0 };
+    }
+  }
+
+  /**
+   * Calculate summary statistics
+   */
+  private calculateSummary(
+    trialBalance: ConsolidatedTBEntry[],
+    companyCount: number,
+    eliminatedCount: number
+  ) {
+    const totalDebits = trialBalance.reduce(
+      (sum, entry) => sum + entry.debitBalance,
+      0
+    );
+    const totalCredits = trialBalance.reduce(
+      (sum, entry) => sum + entry.creditBalance,
+      0
+    );
+    const outOfBalance = totalDebits - totalCredits;
+
+    return {
+      totalDebits,
+      totalCredits,
+      outOfBalance,
+      isBalanced: Math.abs(outOfBalance) < 0.01,
+      totalAccounts: trialBalance.length,
+      eliminatedAccounts: eliminatedCount,
+      companiesConsolidated: companyCount,
+    };
+  }
+
+  /**
+   * Validate trial balance
+   */
+  private validateTrialBalance(trialBalance: ConsolidatedTBEntry[]) {
+    const errors: string[] = [];
+    const warnings: string[] = [];
+
+    const totalDebits = trialBalance.reduce(
+      (sum, entry) => sum + entry.debitBalance,
+      0
+    );
+    const totalCredits = trialBalance.reduce(
+      (sum, entry) => sum + entry.creditBalance,
+      0
+    );
+    const variance = totalDebits - totalCredits;
+
+    // Check if balanced
+    if (Math.abs(variance) > 0.01) {
+      errors.push(
+        `Trial balance is out of balance by ${variance.toFixed(2)}`
+      );
+    }
+
+    // Check for negative balances in wrong direction
+    trialBalance.forEach((entry) => {
+      if (entry.netBalance < 0 && entry.accountType === "Assets") {
+        warnings.push(
+          `${entry.accountCode} ${entry.accountName}: Asset with credit balance`
+        );
+      }
+      if (entry.netBalance > 0 && entry.accountType === "Liabilities") {
+        warnings.push(
+          `${entry.accountCode} ${entry.accountName}: Liability with debit balance`
+        );
+      }
+    });
+
+    return {
+      isBalanced: Math.abs(variance) < 0.01,
+      variance,
+      errors,
+      warnings,
+    };
+  }
+}

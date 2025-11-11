@@ -4,8 +4,13 @@
 import express from "express";
 import prisma from "../config/database";
 import { ConsolidationEngine } from "../services/consolidationEngine";
+import xlsx from "xlsx";
+import multer from "multer";
 
 const router = express.Router();
+
+// Configure multer for file uploads (memory storage)
+const upload = multer({ storage: multer.memoryStorage() });
 
 // DEBUG: Log all requests
 router.use((req, res, next) => {
@@ -471,6 +476,550 @@ router.put("/exchange-rates/:id", async (req, res) => {
   }
 });
 
+// AUTO-CALCULATE AVERAGE RATES from closing rates
+router.post("/exchange-rates/auto-calculate-average", async (req, res) => {
+  console.log("🔍 POST /exchange-rates/auto-calculate-average called");
+  try {
+    const { periods } = req.body; // Optional: specific periods to calculate
+
+    // Get all closing rates, ordered by period
+    const closingRates = await prisma.globalExchangeRate.findMany({
+      where: {
+        rateType: "closing",
+        isActive: true,
+      },
+      orderBy: [
+        { fromCurrency: "asc" },
+        { toCurrency: "asc" },
+        { period: "asc" },
+      ],
+    });
+
+    // Group by currency pair
+    const ratesByCurrencyPair = new Map<string, any[]>();
+    for (const rate of closingRates) {
+      const pairKey = `${rate.fromCurrency}/${rate.toCurrency}`;
+      if (!ratesByCurrencyPair.has(pairKey)) {
+        ratesByCurrencyPair.set(pairKey, []);
+      }
+      ratesByCurrencyPair.get(pairKey)!.push(rate);
+    }
+
+    const createdAverageRates = [];
+    const skippedRates = [];
+
+    // For each currency pair, calculate average rates
+    for (const [pairKey, rates] of ratesByCurrencyPair.entries()) {
+      // Sort by period to ensure chronological order
+      rates.sort((a, b) => a.period.localeCompare(b.period));
+
+      // Calculate average for each period (except first)
+      for (let i = 1; i < rates.length; i++) {
+        const currentPeriod = rates[i];
+        const previousPeriod = rates[i - 1];
+
+        // Check if average already exists for this period
+        const existingAverage = await prisma.globalExchangeRate.findFirst({
+          where: {
+            fromCurrency: currentPeriod.fromCurrency,
+            toCurrency: currentPeriod.toCurrency,
+            period: currentPeriod.period,
+            rateType: "average",
+          },
+        });
+
+        if (existingAverage) {
+          skippedRates.push({
+            pair: pairKey,
+            period: currentPeriod.period,
+            reason: "Average rate already exists",
+          });
+          continue;
+        }
+
+        // Calculate simple average: (Previous Closing + Current Closing) / 2
+        const averageRate =
+          (Number(previousPeriod.exchangeRate) + Number(currentPeriod.exchangeRate)) / 2;
+
+        // Create the average rate
+        const newAverageRate = await prisma.globalExchangeRate.create({
+          data: {
+            fromCurrency: currentPeriod.fromCurrency,
+            toCurrency: currentPeriod.toCurrency,
+            period: currentPeriod.period,
+            rateDate: currentPeriod.rateDate, // Use same date as closing rate
+            rateType: "average",
+            exchangeRate: averageRate,
+            rateSource: `auto-calculated from closing rates (${previousPeriod.rateSource})`,
+            confidenceLevel: "high",
+            isActive: true,
+            isOfficial: false,
+          },
+        });
+
+        createdAverageRates.push({
+          pair: pairKey,
+          period: currentPeriod.period,
+          rate: averageRate,
+          calculation: `(${previousPeriod.exchangeRate} + ${currentPeriod.exchangeRate}) / 2`,
+        });
+      }
+    }
+
+    console.log(`✅ Auto-calculated ${createdAverageRates.length} average rates`);
+    res.json({
+      success: true,
+      message: `Successfully auto-calculated ${createdAverageRates.length} average rates`,
+      createdRates: createdAverageRates,
+      skippedRates: skippedRates,
+      summary: {
+        created: createdAverageRates.length,
+        skipped: skippedRates.length,
+        currencyPairs: ratesByCurrencyPair.size,
+      },
+    });
+  } catch (error: any) {
+    console.error("❌ POST /exchange-rates/auto-calculate-average error:", error);
+    res.status(500).json({
+      success: false,
+      error: "Failed to auto-calculate average rates",
+      details: error.message,
+    });
+  }
+});
+
+// DOWNLOAD EXCEL TEMPLATE for bulk upload
+router.get("/exchange-rates/template", async (req, res) => {
+  console.log("📥 GET /exchange-rates/template called");
+  try {
+    // Create workbook
+    const workbook = xlsx.utils.book_new();
+
+    // Sheet 1: Exchange Rates (with example data)
+    const exampleData = [
+      {
+        "From Currency": "KES",
+        "To Currency": "USD",
+        "Rate Type": "closing",
+        "Period": "2024-01",
+        "Rate Date": "2024-01-31",
+        "Exchange Rate": 0.0076,
+        "Rate Source": "CBK",
+        "Confidence": "high",
+      },
+      {
+        "From Currency": "KES",
+        "To Currency": "USD",
+        "Rate Type": "closing",
+        "Period": "2024-02",
+        "Rate Date": "2024-02-29",
+        "Exchange Rate": 0.0075,
+        "Rate Source": "CBK",
+        "Confidence": "high",
+      },
+      {
+        "From Currency": "EUR",
+        "To Currency": "USD",
+        "Rate Type": "closing",
+        "Period": "2024-01",
+        "Rate Date": "2024-01-31",
+        "Exchange Rate": 1.085,
+        "Rate Source": "ECB",
+        "Confidence": "high",
+      },
+    ];
+
+    const worksheet = xlsx.utils.json_to_sheet(exampleData);
+
+    // Set column widths
+    worksheet["!cols"] = [
+      { wch: 15 }, // From Currency
+      { wch: 15 }, // To Currency
+      { wch: 12 }, // Rate Type
+      { wch: 10 }, // Period
+      { wch: 12 }, // Rate Date
+      { wch: 15 }, // Exchange Rate
+      { wch: 15 }, // Rate Source
+      { wch: 12 }, // Confidence
+    ];
+
+    xlsx.utils.book_append_sheet(workbook, worksheet, "Exchange Rates");
+
+    // Sheet 2: Instructions
+    const instructions = [
+      ["Exchange Rate Bulk Upload - Instructions"],
+      [""],
+      ["Column Definitions:"],
+      ["From Currency", "3-letter currency code (e.g., KES, USD, EUR) - ISO 4217"],
+      ["To Currency", "3-letter currency code (e.g., USD, EUR, GBP) - ISO 4217"],
+      ["Rate Type", "Must be one of: closing, average, spot"],
+      ["Period", "Format: YYYY-MM (e.g., 2024-01 for January 2024)"],
+      ["Rate Date", "Format: YYYY-MM-DD (e.g., 2024-01-31)"],
+      ["Exchange Rate", "Decimal number (e.g., 0.0076 means 1 FROM = 0.0076 TO)"],
+      ["Rate Source", "Optional: Source of rate (e.g., CBK, ECB, manual)"],
+      ["Confidence", "Optional: high, medium, or low"],
+      [""],
+      ["Important Notes:"],
+      ["1. Delete the example rows before uploading your data"],
+      ["2. Period is automatically derived from Rate Date if not provided"],
+      ["3. Duplicate rates (same FROM/TO/Period/Type) will be skipped"],
+      ["4. All dates must be in YYYY-MM-DD format"],
+      ["5. Exchange rates must be positive decimals"],
+      ["6. Currency codes must be valid ISO 4217 codes"],
+      [""],
+      ["Tips:"],
+      ["- Upload only closing rates, then use Auto-Calculate for averages"],
+      ["- One row per exchange rate"],
+      ["- No empty rows between data"],
+      ["- Save file as .xlsx or .xls before uploading"],
+    ];
+
+    const instructionsSheet = xlsx.utils.aoa_to_sheet(instructions);
+    instructionsSheet["!cols"] = [{ wch: 20 }, { wch: 60 }];
+    xlsx.utils.book_append_sheet(workbook, instructionsSheet, "Instructions");
+
+    // Generate buffer
+    const buffer = xlsx.write(workbook, { type: "buffer", bookType: "xlsx" });
+
+    // Send file
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", "attachment; filename=exchange_rates_template.xlsx");
+    res.send(buffer);
+
+    console.log("✅ Template downloaded successfully");
+  } catch (error: any) {
+    console.error("❌ GET /exchange-rates/template error:", error);
+    res.status(500).json({
+      success: false,
+      error: "Failed to generate template",
+      details: error.message,
+    });
+  }
+});
+
+// VALIDATE BULK UPLOAD (preview before import)
+router.post("/exchange-rates/validate-upload", upload.single("file"), async (req, res) => {
+  console.log("🔍 POST /exchange-rates/validate-upload called");
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        error: "No file uploaded",
+      });
+    }
+
+    // Get overwrite mode flag
+    const overwriteMode = req.body.overwriteMode === 'true';
+    console.log(`📝 Overwrite mode: ${overwriteMode}`);
+
+    // Parse Excel file
+    const workbook = xlsx.read(req.file.buffer, { type: "buffer" });
+    const sheetName = workbook.SheetNames[0];
+    const worksheet = workbook.Sheets[sheetName];
+    const data = xlsx.utils.sheet_to_json(worksheet);
+
+    if (data.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: "Excel file is empty",
+      });
+    }
+
+    const validRows: any[] = [];
+    const invalidRows: any[] = [];
+    const duplicates: any[] = [];
+
+    // Validate each row
+    for (let i = 0; i < data.length; i++) {
+      const row: any = data[i];
+      const rowNumber = i + 2; // Excel row number (1-indexed + header)
+
+      const errors: string[] = [];
+
+      // Required fields validation
+      if (!row["From Currency"]) errors.push("From Currency is required");
+      if (!row["To Currency"]) errors.push("To Currency is required");
+      if (!row["Rate Type"]) errors.push("Rate Type is required");
+      if (!row["Rate Date"]) errors.push("Rate Date is required");
+      if (!row["Exchange Rate"]) errors.push("Exchange Rate is required");
+
+      // Rate type validation
+      const validRateTypes = ["closing", "average", "spot"];
+      if (row["Rate Type"] && !validRateTypes.includes(row["Rate Type"].toLowerCase())) {
+        errors.push(`Invalid Rate Type. Must be one of: ${validRateTypes.join(", ")}`);
+      }
+
+      // Exchange rate validation
+      const rate = parseFloat(row["Exchange Rate"]);
+      if (isNaN(rate) || rate <= 0) {
+        errors.push("Exchange Rate must be a positive number");
+      }
+
+      // Date validation
+      if (row["Rate Date"]) {
+        const dateStr = row["Rate Date"].toString();
+        const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+        if (!dateRegex.test(dateStr)) {
+          errors.push("Rate Date must be in YYYY-MM-DD format");
+        }
+      }
+
+      // Period validation (if provided)
+      let period = row["Period"];
+      if (!period && row["Rate Date"]) {
+        // Auto-derive period from rate date
+        const dateStr = row["Rate Date"].toString();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+          period = dateStr.substring(0, 7); // Extract YYYY-MM
+        }
+      }
+
+      if (period) {
+        const periodRegex = /^\d{4}-\d{2}$/;
+        if (!periodRegex.test(period)) {
+          errors.push("Period must be in YYYY-MM format");
+        }
+      }
+
+      // Check for duplicates in database
+      if (errors.length === 0) {
+        const existingRate = await prisma.globalExchangeRate.findFirst({
+          where: {
+            fromCurrency: row["From Currency"].toUpperCase(),
+            toCurrency: row["To Currency"].toUpperCase(),
+            period: period,
+            rateType: row["Rate Type"].toLowerCase(),
+          },
+        });
+
+        if (existingRate) {
+          duplicates.push({
+            row: rowNumber,
+            pair: `${row["From Currency"]}/${row["To Currency"]}`,
+            period,
+            rateType: row["Rate Type"],
+            reason: "Rate already exists",
+          });
+        }
+      }
+
+      if (errors.length > 0) {
+        invalidRows.push({
+          row: rowNumber,
+          data: row,
+          errors,
+        });
+      } else {
+        validRows.push({
+          row: rowNumber,
+          fromCurrency: row["From Currency"].toUpperCase(),
+          toCurrency: row["To Currency"].toUpperCase(),
+          rateType: row["Rate Type"].toLowerCase(),
+          period,
+          rateDate: row["Rate Date"],
+          exchangeRate: rate,
+          rateSource: row["Rate Source"] || "manual",
+          confidence: row["Confidence"] || "high",
+        });
+      }
+    }
+
+    // Generate preview
+    const currencyPairs = new Set(validRows.map((r) => `${r.fromCurrency}/${r.toCurrency}`));
+    const periods = new Set(validRows.map((r) => r.period));
+
+    res.json({
+      success: true,
+      validation: {
+        totalRows: data.length,
+        validRows: validRows.length,
+        invalidRows: invalidRows.length,
+        duplicates: duplicates.length,
+      },
+      preview: {
+        currencyPairs: Array.from(currencyPairs),
+        periods: Array.from(periods).sort(),
+        validRates: validRows.slice(0, 10), // First 10 for preview
+      },
+      invalidRows,
+      duplicates,
+      canImport: invalidRows.length === 0,
+    });
+  } catch (error: any) {
+    console.error("❌ POST /exchange-rates/validate-upload error:", error);
+    res.status(500).json({
+      success: false,
+      error: "Failed to validate upload",
+      details: error.message,
+    });
+  }
+});
+
+// BULK UPLOAD exchange rates
+router.post("/exchange-rates/bulk-upload", upload.single("file"), async (req, res) => {
+  console.log("📤 POST /exchange-rates/bulk-upload called");
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        error: "No file uploaded",
+      });
+    }
+
+    // Get overwrite mode flag
+    const overwriteMode = req.body.overwriteMode === 'true';
+    console.log(`📝 Overwrite mode: ${overwriteMode}`);
+
+    // Parse Excel file
+    const workbook = xlsx.read(req.file.buffer, { type: "buffer" });
+    const sheetName = workbook.SheetNames[0];
+    const worksheet = workbook.Sheets[sheetName];
+    const data = xlsx.utils.sheet_to_json(worksheet);
+
+    if (data.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: "Excel file is empty",
+      });
+    }
+
+    const created: any[] = [];
+    const updated: any[] = [];
+    const skipped: any[] = [];
+    const errors: any[] = [];
+
+    // Process each row
+    for (let i = 0; i < data.length; i++) {
+      const row: any = data[i];
+      const rowNumber = i + 2;
+
+      try {
+        // Validate required fields
+        if (!row["From Currency"] || !row["To Currency"] || !row["Rate Type"] || !row["Rate Date"] || !row["Exchange Rate"]) {
+          errors.push({
+            row: rowNumber,
+            error: "Missing required fields",
+          });
+          continue;
+        }
+
+        // Derive period from rate date
+        const dateStr = row["Rate Date"].toString();
+        let period = row["Period"];
+        if (!period && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+          period = dateStr.substring(0, 7);
+        }
+
+        const fromCurrency = row["From Currency"].toUpperCase();
+        const toCurrency = row["To Currency"].toUpperCase();
+        const rateType = row["Rate Type"].toLowerCase();
+        const exchangeRate = parseFloat(row["Exchange Rate"]);
+
+        // Check if rate already exists
+        const existingRate = await prisma.globalExchangeRate.findFirst({
+          where: {
+            fromCurrency,
+            toCurrency,
+            period,
+            rateType,
+          },
+        });
+
+        if (existingRate) {
+          if (overwriteMode) {
+            // Update existing rate
+            const updatedRate = await prisma.globalExchangeRate.update({
+              where: {
+                id: existingRate.id,
+              },
+              data: {
+                rateDate: new Date(dateStr),
+                exchangeRate,
+                rateSource: row["Rate Source"] || existingRate.rateSource,
+                confidenceLevel: row["Confidence"] || existingRate.confidenceLevel,
+                isActive: true,
+              },
+            });
+
+            updated.push({
+              row: rowNumber,
+              pair: `${fromCurrency}/${toCurrency}`,
+              period,
+              rateType,
+              rate: exchangeRate,
+              oldRate: existingRate.exchangeRate,
+            });
+          } else {
+            // Skip if not in overwrite mode
+            skipped.push({
+              row: rowNumber,
+              pair: `${fromCurrency}/${toCurrency}`,
+              period,
+              rateType,
+              reason: "Already exists",
+            });
+          }
+          continue;
+        }
+
+        // Create new rate (doesn't exist yet)
+        const newRate = await prisma.globalExchangeRate.create({
+          data: {
+            fromCurrency,
+            toCurrency,
+            period,
+            rateDate: new Date(dateStr),
+            rateType,
+            exchangeRate,
+            rateSource: row["Rate Source"] || "bulk upload",
+            confidenceLevel: row["Confidence"] || "high",
+            isActive: true,
+            isOfficial: false,
+          },
+        });
+
+        created.push({
+          row: rowNumber,
+          pair: `${fromCurrency}/${toCurrency}`,
+          period,
+          rateType,
+          rate: exchangeRate,
+        });
+      } catch (rowError: any) {
+        errors.push({
+          row: rowNumber,
+          error: rowError.message,
+        });
+      }
+    }
+
+    console.log(`✅ Bulk upload complete: ${created.length} created, ${updated.length} updated, ${skipped.length} skipped, ${errors.length} errors`);
+
+    res.json({
+      success: true,
+      message: `Successfully processed ${created.length + updated.length} exchange rates`,
+      summary: {
+        created: created.length,
+        updated: updated.length,
+        skipped: skipped.length,
+        errors: errors.length,
+        total: data.length,
+      },
+      created,
+      updated,
+      skipped,
+      errors,
+    });
+  } catch (error: any) {
+    console.error("❌ POST /exchange-rates/bulk-upload error:", error);
+    res.status(500).json({
+      success: false,
+      error: "Failed to bulk upload rates",
+      details: error.message,
+    });
+  }
+});
+
 // DELETE exchange rate
 router.delete("/exchange-rates/:id", async (req, res) => {
   console.log("🔍 DELETE /exchange-rates/:id called");
@@ -536,12 +1085,43 @@ router.get("/hierarchy", async (req, res) => {
   }
 });
 
+// VALIDATE EXCHANGE RATES - MUST come before /:companyId
+router.post("/consolidation-groups/:groupId/validate-exchange-rates", async (req, res) => {
+  console.log("🔍 POST /consolidation-groups/:groupId/validate-exchange-rates called");
+  try {
+    const { groupId } = req.params;
+    const { period } = req.body;
+
+    if (!period) {
+      return res.status(400).json({ error: "Period is required" });
+    }
+
+    const consolidationEngine = new ConsolidationEngine();
+    const validation = await consolidationEngine.validateExchangeRates(groupId, period);
+
+    res.json({
+      success: true,
+      validation,
+    });
+  } catch (error) {
+    console.error("❌ Exchange rate validation error:", error);
+    res.status(500).json({
+      error: "Failed to validate exchange rates",
+      details: error instanceof Error ? error.message : "Unknown error"
+    });
+  }
+});
+
 // CONSOLIDATION - MUST come before /:companyId
 router.post("/consolidation-groups/:groupId/consolidate", async (req, res) => {
   console.log("🔍 POST /consolidation-groups/:groupId/consolidate called");
   try {
     const { groupId } = req.params;
     const { period } = req.body;
+
+    if (!period) {
+      return res.status(400).json({ error: "Period is required" });
+    }
 
     const consolidationEngine = new ConsolidationEngine();
     const result = await consolidationEngine.consolidateGroup(groupId, period);
@@ -553,7 +1133,183 @@ router.post("/consolidation-groups/:groupId/consolidate", async (req, res) => {
     });
   } catch (error) {
     console.error("❌ Consolidation error:", error);
-    res.status(500).json({ error: "Consolidation failed" });
+    res.status(500).json({
+      error: "Consolidation failed",
+      details: error instanceof Error ? error.message : "Unknown error"
+    });
+  }
+});
+
+// Get consolidated trial balance for a group
+router.get("/consolidation-groups/:groupId/trial-balance", async (req, res) => {
+  console.log("🔍 GET /consolidation-groups/:groupId/trial-balance called");
+  try {
+    const { groupId } = req.params;
+    const { period } = req.query;
+
+    if (!period) {
+      return res.status(400).json({ error: "Period is required" });
+    }
+
+    const { ConsolidatedTrialBalanceService } = await import("../services/ConsolidatedTrialBalanceService");
+    const tbService = new ConsolidatedTrialBalanceService();
+    const result = await tbService.generateConsolidatedTB(groupId, period as string);
+
+    res.json({
+      success: true,
+      trialBalance: result,
+    });
+  } catch (error) {
+    console.error("❌ Consolidated TB error:", error);
+    res.status(500).json({
+      error: "Failed to generate consolidated trial balance",
+      details: error instanceof Error ? error.message : "Unknown error"
+    });
+  }
+});
+
+// ===================================================================
+// GROUP CHART OF ACCOUNTS (GROUP COA) ROUTES
+// ===================================================================
+
+// Get Group COA for a consolidation group
+router.get("/consolidation-groups/:groupId/chart-of-accounts", async (req, res) => {
+  console.log("🔍 GET /consolidation-groups/:groupId/chart-of-accounts called");
+  try {
+    const { groupId } = req.params;
+
+    const { GroupCOAService } = await import("../services/GroupCOAService");
+    const coaService = new GroupCOAService();
+    const accounts = await coaService.getGroupCOA(groupId);
+
+    res.json({
+      success: true,
+      accounts,
+      count: accounts.length,
+    });
+  } catch (error) {
+    console.error("❌ Get Group COA error:", error);
+    res.status(500).json({
+      error: "Failed to get Group COA",
+      details: error instanceof Error ? error.message : "Unknown error"
+    });
+  }
+});
+
+// Sync Group COA from member companies
+router.post("/consolidation-groups/:groupId/chart-of-accounts/sync", async (req, res) => {
+  console.log("🔄 POST /consolidation-groups/:groupId/chart-of-accounts/sync called");
+  try {
+    const { groupId } = req.params;
+
+    const { GroupCOAService } = await import("../services/GroupCOAService");
+    const coaService = new GroupCOAService();
+    const result = await coaService.syncGroupCOAFromMembers(groupId);
+
+    res.json({
+      success: result.success,
+      syncResult: result,
+    });
+  } catch (error) {
+    console.error("❌ Sync Group COA error:", error);
+    res.status(500).json({
+      error: "Failed to sync Group COA",
+      details: error instanceof Error ? error.message : "Unknown error"
+    });
+  }
+});
+
+// Get Group COA statistics
+router.get("/consolidation-groups/:groupId/chart-of-accounts/stats", async (req, res) => {
+  console.log("📊 GET /consolidation-groups/:groupId/chart-of-accounts/stats called");
+  try {
+    const { groupId } = req.params;
+
+    const { GroupCOAService } = await import("../services/GroupCOAService");
+    const coaService = new GroupCOAService();
+    const stats = await coaService.getGroupCOAStats(groupId);
+
+    res.json({
+      success: true,
+      stats,
+    });
+  } catch (error) {
+    console.error("❌ Get Group COA stats error:", error);
+    res.status(500).json({
+      error: "Failed to get Group COA statistics",
+      details: error instanceof Error ? error.message : "Unknown error"
+    });
+  }
+});
+
+// Create new account in Group COA
+router.post("/consolidation-groups/:groupId/chart-of-accounts", async (req, res) => {
+  console.log("➕ POST /consolidation-groups/:groupId/chart-of-accounts called");
+  try {
+    const { groupId } = req.params;
+    const accountData = req.body;
+
+    const { GroupCOAService } = await import("../services/GroupCOAService");
+    const coaService = new GroupCOAService();
+    const account = await coaService.createGroupCOAAccount(groupId, accountData);
+
+    res.json({
+      success: true,
+      account,
+    });
+  } catch (error) {
+    console.error("❌ Create Group COA account error:", error);
+    res.status(500).json({
+      error: "Failed to create Group COA account",
+      details: error instanceof Error ? error.message : "Unknown error"
+    });
+  }
+});
+
+// Update Group COA account
+router.put("/consolidation-groups/:groupId/chart-of-accounts/:accountId", async (req, res) => {
+  console.log("✏️ PUT /consolidation-groups/:groupId/chart-of-accounts/:accountId called");
+  try {
+    const { accountId } = req.params;
+    const updateData = req.body;
+
+    const { GroupCOAService } = await import("../services/GroupCOAService");
+    const coaService = new GroupCOAService();
+    const account = await coaService.updateGroupCOAAccount(accountId, updateData);
+
+    res.json({
+      success: true,
+      account,
+    });
+  } catch (error) {
+    console.error("❌ Update Group COA account error:", error);
+    res.status(500).json({
+      error: "Failed to update Group COA account",
+      details: error instanceof Error ? error.message : "Unknown error"
+    });
+  }
+});
+
+// Delete (deactivate) Group COA account
+router.delete("/consolidation-groups/:groupId/chart-of-accounts/:accountId", async (req, res) => {
+  console.log("🗑️ DELETE /consolidation-groups/:groupId/chart-of-accounts/:accountId called");
+  try {
+    const { accountId } = req.params;
+
+    const { GroupCOAService } = await import("../services/GroupCOAService");
+    const coaService = new GroupCOAService();
+    await coaService.deleteGroupCOAAccount(accountId);
+
+    res.json({
+      success: true,
+      message: "Account deactivated successfully",
+    });
+  } catch (error) {
+    console.error("❌ Delete Group COA account error:", error);
+    res.status(500).json({
+      error: "Failed to delete Group COA account",
+      details: error instanceof Error ? error.message : "Unknown error"
+    });
   }
 });
 
@@ -659,6 +1415,118 @@ router.put("/:companyId", async (req, res) => {
   } catch (error) {
     console.error("❌ PUT /:companyId error:", error);
     res.status(500).json({ error: "Failed to update company" });
+  }
+});
+
+// Clear company data (transactions and optionally COA)
+router.post("/:companyId/clear-data", async (req, res) => {
+  console.log("🔍 POST /:companyId/clear-data called");
+  try {
+    const { companyId } = req.params;
+    const { clearTransactions = true, clearAccounts = false, confirm = false } = req.body;
+
+    // Safety check - require explicit confirmation
+    if (!confirm) {
+      return res.status(400).json({
+        success: false,
+        error: "Data clearing requires explicit confirmation. Set 'confirm: true' in request body.",
+      });
+    }
+
+    // Verify company exists
+    const company = await prisma.company.findUnique({
+      where: { id: companyId },
+      select: { id: true, name: true },
+    });
+
+    if (!company) {
+      return res.status(404).json({
+        success: false,
+        error: `Company with ID '${companyId}' not found.`,
+      });
+    }
+
+    const deletedData: any = {
+      companyId,
+      companyName: company.name,
+      transactionsDeleted: 0,
+      accountsDeleted: 0,
+    };
+
+    // Use transaction to ensure atomicity
+    await prisma.$transaction(async (tx) => {
+      if (clearTransactions) {
+        console.log(`🗑️  Deleting transactions for company ${company.name}...`);
+
+        // Delete transaction lines first (foreign key constraint)
+        const deletedLines = await tx.transactionLine.deleteMany({
+          where: {
+            transaction: {
+              companyId,
+            },
+          },
+        });
+        console.log(`   Deleted ${deletedLines.count} transaction lines`);
+
+        // Delete financial transactions
+        const deletedTransactions = await tx.financialTransaction.deleteMany({
+          where: { companyId },
+        });
+        console.log(`   Deleted ${deletedTransactions.count} transactions`);
+
+        // Delete invalid transaction records
+        const deletedInvalid = await tx.invalidTransactionRecord.deleteMany({
+          where: {
+            uploadBatch: {
+              companyId,
+            },
+          },
+        });
+        console.log(`   Deleted ${deletedInvalid.count} invalid records`);
+
+        // Delete upload batches
+        const deletedBatches = await tx.uploadBatch.deleteMany({
+          where: { companyId },
+        });
+        console.log(`   Deleted ${deletedBatches.count} upload batches`);
+
+        deletedData.transactionsDeleted = deletedTransactions.count;
+        deletedData.transactionLinesDeleted = deletedLines.count;
+        deletedData.uploadBatchesDeleted = deletedBatches.count;
+      }
+
+      if (clearAccounts) {
+        console.log(`🗑️  Deleting accounts for company ${company.name}...`);
+
+        // Only delete accounts if transactions have been cleared first
+        if (!clearTransactions) {
+          throw new Error(
+            "Cannot delete accounts while transactions exist. Set 'clearTransactions: true' to delete both."
+          );
+        }
+
+        const deletedAccounts = await tx.account.deleteMany({
+          where: { companyId },
+        });
+        console.log(`   Deleted ${deletedAccounts.count} accounts`);
+
+        deletedData.accountsDeleted = deletedAccounts.count;
+      }
+    });
+
+    console.log(`✅ Data cleared for company ${company.name}`);
+
+    res.json({
+      success: true,
+      message: `Data cleared successfully for company '${company.name}'`,
+      details: deletedData,
+    });
+  } catch (error: any) {
+    console.error("❌ POST /:companyId/clear-data error:", error);
+    res.status(500).json({
+      success: false,
+      error: error.message || "Failed to clear company data",
+    });
   }
 });
 
@@ -807,6 +1675,41 @@ router.post("/:parentId/subsidiaries", async (req, res) => {
       },
     });
 
+    // IMPORTANT: Also add to consolidation_group_members if parent is in a consolidation group
+    const consolidationGroup = await prisma.consolidationGroup.findFirst({
+      where: {
+        parentCompanyId: parentId,
+        isActive: true,
+      },
+    });
+
+    if (consolidationGroup) {
+      console.log(`✅ Parent company is in consolidation group ${consolidationGroup.id}, adding subsidiary to group members...`);
+
+      // Check if member already exists
+      const existingMember = await prisma.consolidationGroupMember.findFirst({
+        where: {
+          consolidationGroupId: consolidationGroup.id,
+          companyId: subId,
+        },
+      });
+
+      if (!existingMember) {
+        await prisma.consolidationGroupMember.create({
+          data: {
+            consolidationGroupId: consolidationGroup.id,
+            companyId: subId,
+            consolidationPercentage: ownership,
+            memberStatus: "active",
+            inclusionDate: new Date(),
+          },
+        });
+        console.log(`✅ Added subsidiary to consolidation group members`);
+      } else {
+        console.log(`⚠️  Subsidiary already exists in consolidation group members`);
+      }
+    }
+
     res.json({
       success: true,
       message: "Parent-subsidiary relationship created successfully",
@@ -843,18 +1746,145 @@ router.get("/:companyId/accounts", async (req, res) => {
   }
 });
 
+// Create a new account manually
+router.post("/:companyId/accounts", async (req, res) => {
+  console.log("🔧 POST /:companyId/accounts called");
+  try {
+    const { companyId } = req.params;
+    const {
+      accountCode,
+      accountName,
+      accountType,
+      normalBalance,
+      defaultExpenseFunction,
+      defaultRevenueType,
+      defaultBusinessSegment,
+      defaultDepartment,
+    } = req.body;
+
+    // Validate required fields
+    if (!accountCode || !accountName || !accountType) {
+      return res.status(400).json({
+        success: false,
+        message: "Account code, account name, and account type are required",
+      });
+    }
+
+    // Validate account type
+    const validAccountTypes = [
+      "Asset",
+      "Liability",
+      "Equity",
+      "Revenue",
+      "Expense",
+      "COGS",
+      "Retained Earnings",
+    ];
+    if (!validAccountTypes.includes(accountType)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid account type. Must be one of: ${validAccountTypes.join(", ")}`,
+      });
+    }
+
+    // SINGLETON VALIDATION: Only one Retained Earnings account per company
+    if (accountType === "Retained Earnings") {
+      const existingRE = await prisma.account.findFirst({
+        where: {
+          companyId,
+          accountType: "Retained Earnings",
+          isActive: true,
+        },
+      });
+
+      if (existingRE) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "Only one Retained Earnings account is allowed per company. An active Retained Earnings account already exists.",
+          existingAccount: {
+            id: existingRE.id,
+            accountCode: existingRE.accountCode,
+            accountName: existingRE.accountName,
+          },
+        });
+      }
+    }
+
+    // Check if account code already exists for this company
+    const existingAccount = await prisma.account.findFirst({
+      where: {
+        companyId,
+        accountCode,
+      },
+    });
+
+    if (existingAccount) {
+      return res.status(400).json({
+        success: false,
+        message: `Account code ${accountCode} already exists for this company`,
+      });
+    }
+
+    // Determine normal balance if not provided
+    let finalNormalBalance = normalBalance;
+    if (!finalNormalBalance) {
+      if (["Asset", "Expense", "COGS"].includes(accountType)) {
+        finalNormalBalance = "debit";
+      } else {
+        finalNormalBalance = "credit";
+      }
+    }
+
+    // Create the account
+    const newAccount = await prisma.account.create({
+      data: {
+        companyId,
+        accountCode,
+        accountName,
+        accountType,
+        normalBalance: finalNormalBalance,
+        isActive: true,
+        defaultExpenseFunction: defaultExpenseFunction || null,
+        defaultRevenueType: defaultRevenueType || null,
+        defaultBusinessSegment: defaultBusinessSegment || null,
+        defaultDepartment: defaultDepartment || null,
+        approvalStatus: "approved",
+      },
+    });
+
+    res.json({
+      success: true,
+      message: "Account created successfully",
+      account: newAccount,
+    });
+  } catch (error: any) {
+    console.error("❌ POST /:companyId/accounts error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to create account",
+      error: error.message,
+    });
+  }
+});
+
 // Update a specific account
 router.patch("/:companyId/accounts/:accountId", async (req, res) => {
   console.log("🔧 PATCH /:companyId/accounts/:accountId called");
   try {
     const { companyId, accountId } = req.params;
     const {
+      accountName,
       accountType,
       defaultExpenseFunction,
       defaultRevenueType,
       defaultBusinessSegment,
       defaultDepartment,
       isActive,
+      isIntercompany,
+      intercompanyType,
+      intercompanyCounterparty,
+      eliminateOnConsolidation,
     } = req.body;
 
     // Verify the account belongs to the company
@@ -872,10 +1902,36 @@ router.patch("/:companyId/accounts/:accountId", async (req, res) => {
       });
     }
 
+    // If changing account type to Retained Earnings, validate singleton rule
+    if (accountType === "Retained Earnings" && existingAccount.accountType !== "Retained Earnings") {
+      const existingRE = await prisma.account.findFirst({
+        where: {
+          companyId,
+          accountType: "Retained Earnings",
+          isActive: true,
+          id: { not: accountId }, // Exclude current account
+        },
+      });
+
+      if (existingRE) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "Only one Retained Earnings account is allowed per company. An active Retained Earnings account already exists.",
+          existingAccount: {
+            id: existingRE.id,
+            accountCode: existingRE.accountCode,
+            accountName: existingRE.accountName,
+          },
+        });
+      }
+    }
+
     // Update the account
     const updatedAccount = await prisma.account.update({
       where: { id: accountId },
       data: {
+        ...(accountName && { accountName }),
         ...(accountType && { accountType }),
         ...(defaultExpenseFunction !== undefined && {
           defaultExpenseFunction: defaultExpenseFunction || null,
@@ -890,6 +1946,14 @@ router.patch("/:companyId/accounts/:accountId", async (req, res) => {
           defaultDepartment: defaultDepartment || null,
         }),
         ...(isActive !== undefined && { isActive }),
+        ...(isIntercompany !== undefined && { isIntercompany }),
+        ...(intercompanyType !== undefined && {
+          intercompanyType: intercompanyType || null,
+        }),
+        ...(intercompanyCounterparty !== undefined && {
+          intercompanyCounterparty: intercompanyCounterparty || null,
+        }),
+        ...(eliminateOnConsolidation !== undefined && { eliminateOnConsolidation }),
         updatedAt: new Date(),
       },
     });

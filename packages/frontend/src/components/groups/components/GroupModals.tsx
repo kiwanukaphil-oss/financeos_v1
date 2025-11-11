@@ -924,6 +924,8 @@ export const RunConsolidationModal: React.FC<RunConsolidationModalProps> = ({
   isSubmitting = false,
 }) => {
   const [period, setPeriod] = useState("");
+  const [customPeriod, setCustomPeriod] = useState("");
+  const [useCustomPeriod, setUseCustomPeriod] = useState(false);
   const [asOfDate, setAsOfDate] = useState(
     new Date().toISOString().split("T")[0]
   );
@@ -931,15 +933,97 @@ export const RunConsolidationModal: React.FC<RunConsolidationModalProps> = ({
     useState(true);
   const [includeEliminations, setIncludeEliminations] = useState(true);
 
+  // Compute and auto-fill As Of Date from selected period
+  const getPeriodEndDate = (p: string): string => {
+    if (!p) return new Date().toISOString().split("T")[0];
+    if (/^\d{4}$/.test(p)) {
+      const y = parseInt(p, 10);
+      return new Date(y, 11, 31).toISOString().split("T")[0];
+    }
+    if (/^\d{4}-\d{2}$/.test(p)) {
+      const [ys, ms] = p.split("-");
+      const y = parseInt(ys, 10);
+      const m = parseInt(ms, 10) - 1;
+      const end = new Date(y, m + 1, 0);
+      return end.toISOString().split("T")[0];
+    }
+    if (/^\d{4}-Q[1-4]$/.test(p)) {
+      const [ys, qStr] = p.split("-");
+      const y = parseInt(ys, 10);
+      const q = parseInt(qStr.substring(1), 10);
+      const endMonth = q * 3 - 1; // Q1=2, Q2=5, Q3=8, Q4=11
+      const end = new Date(y, endMonth + 1, 0);
+      return end.toISOString().split("T")[0];
+    }
+    return new Date().toISOString().split("T")[0];
+  };
+
+  useEffect(() => {
+    const selected = useCustomPeriod ? customPeriod : period;
+    if (selected) {
+      setAsOfDate(getPeriodEndDate(selected));
+    }
+  }, [period, customPeriod, useCustomPeriod]);
+
+  // Generate dynamic period options
+  const generatePeriodOptions = () => {
+    const options = [];
+    const currentDate = new Date();
+    const currentYear = currentDate.getFullYear();
+    const currentMonth = currentDate.getMonth(); // 0-indexed
+
+    // Add monthly periods for last 12 months
+    for (let i = 0; i < 12; i++) {
+      const date = new Date(currentYear, currentMonth - i, 1);
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, "0");
+      const periodValue = `${year}-${month}`;
+      const monthName = date.toLocaleDateString("en-US", { month: "long" });
+      options.push({
+        value: periodValue,
+        label: `${monthName} ${year}`,
+        type: "month",
+      });
+    }
+
+    // Add quarterly periods for current and last year
+    const quarters = ["Q1", "Q2", "Q3", "Q4"];
+    for (let y = 0; y < 2; y++) {
+      const year = currentYear - y;
+      quarters.forEach((q) => {
+        options.push({
+          value: `${year}-${q}`,
+          label: `${q} ${year}`,
+          type: "quarter",
+        });
+      });
+    }
+
+    // Add yearly periods
+    for (let y = 0; y < 3; y++) {
+      const year = currentYear - y;
+      options.push({
+        value: `${year}`,
+        label: `Year ${year}`,
+        type: "year",
+      });
+    }
+
+    return options;
+  };
+
+  const periodOptions = generatePeriodOptions();
+
   const handleSubmit = () => {
-    if (period && asOfDate) {
+    const selectedPeriod = useCustomPeriod ? customPeriod : period;
+    if (selectedPeriod && asOfDate) {
       const options: ConsolidationOptions = {
         includeCurrencyTranslation,
         includeEliminations,
         asOfDate,
         reportingCurrency: group?.consolidationCurrency,
       };
-      onRunConsolidation(period, options);
+      onRunConsolidation(selectedPeriod, options);
     }
   };
 
@@ -981,26 +1065,81 @@ export const RunConsolidationModal: React.FC<RunConsolidationModalProps> = ({
         <div className="space-y-4">
           {/* Period Selection */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Consolidation Period *
-            </label>
-            <select
-              value={period}
-              onChange={(e) => setPeriod(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-              disabled={isSubmitting}
-            >
-              <option value="">Select period</option>
-              <option value="2024-08">August 2024</option>
-              <option value="2024-07">July 2024</option>
-              <option value="2024-06">June 2024</option>
-              <option value="2024-Q2">Q2 2024</option>
-              <option value="2024-Q1">Q1 2024</option>
-              <option value="2024">Year 2024</option>
-            </select>
+            <div className="flex items-center justify-between mb-2">
+              <label className="block text-sm font-medium text-gray-700">
+                Consolidation Period *
+              </label>
+              <label className="flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={useCustomPeriod}
+                  onChange={(e) => setUseCustomPeriod(e.target.checked)}
+                  className="rounded border-gray-300 text-blue-600 focus:ring-blue-500 mr-2"
+                  disabled={isSubmitting}
+                />
+                <span className="text-xs text-gray-600">Custom period</span>
+              </label>
+            </div>
+
+            {useCustomPeriod ? (
+              <div>
+                <input
+                  type="text"
+                  value={customPeriod}
+                  onChange={(e) => setCustomPeriod(e.target.value)}
+                  placeholder="e.g., 2023, 2023-11, 2023-Q1"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  disabled={isSubmitting}
+                />
+                <p className="mt-1 text-xs text-gray-500">
+                  Enter period in format: YYYY (yearly), YYYY-MM (monthly), or YYYY-Q1 (quarterly)
+                </p>
+              </div>
+            ) : (
+              <div>
+                <select
+                  value={period}
+                  onChange={(e) => setPeriod(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  disabled={isSubmitting}
+                >
+                  <option value="">Select period</option>
+                  <optgroup label="Monthly">
+                    {periodOptions
+                      .filter((opt) => opt.type === "month")
+                      .map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                  </optgroup>
+                  <optgroup label="Quarterly">
+                    {periodOptions
+                      .filter((opt) => opt.type === "quarter")
+                      .map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                  </optgroup>
+                  <optgroup label="Yearly">
+                    {periodOptions
+                      .filter((opt) => opt.type === "year")
+                      .map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                  </optgroup>
+                </select>
+                <p className="mt-1 text-xs text-gray-500">
+                  Select the period for which to run consolidation
+                </p>
+              </div>
+            )}
           </div>
 
-          {/* As Of Date */}
+          {/* As Of Date (auto-set to closing date of selected period; editable) */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
               As Of Date *
@@ -1012,6 +1151,9 @@ export const RunConsolidationModal: React.FC<RunConsolidationModalProps> = ({
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
               disabled={isSubmitting}
             />
+            <p className="text-xs text-gray-500 mt-1">
+              Auto-filled from the selected period; you can override.
+            </p>
           </div>
 
           {/* Consolidation Options */}
@@ -1060,7 +1202,12 @@ export const RunConsolidationModal: React.FC<RunConsolidationModalProps> = ({
           </button>
           <button
             onClick={handleSubmit}
-            disabled={!period || !asOfDate || isSubmitting}
+            disabled={
+              (!useCustomPeriod && !period) ||
+              (useCustomPeriod && !customPeriod) ||
+              !asOfDate ||
+              isSubmitting
+            }
             className="px-4 py-2 text-sm font-medium text-white bg-green-600 border border-transparent rounded-md hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center"
           >
             <TrendingUp className="h-4 w-4 mr-2" />
