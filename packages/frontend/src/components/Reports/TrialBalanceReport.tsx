@@ -6,6 +6,7 @@ import {
   AlertCircle,
   FileText,
   BarChartHorizontal,
+  Download,
 } from "lucide-react";
 
 const API_BASE = "http://localhost:3001/api";
@@ -30,9 +31,12 @@ const TrialBalanceReport = () => {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [selectedCompany, setSelectedCompany] = useState("");
   const [reportPeriod, setReportPeriod] = useState("");
+  const [periodMode, setPeriodMode] = useState<"month" | "ytdEnd">("month");
+  const [ytdEnd, setYtdEnd] = useState<string>("");
   const [reportData, setReportData] = useState<TrialBalanceRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showZero, setShowZero] = useState<boolean>(false);
 
   // --- Data Fetching ---
   useEffect(() => {
@@ -58,6 +62,7 @@ const TrialBalanceReport = () => {
     const month = (today.getMonth() + 1).toString().padStart(2, "0");
     const year = today.getFullYear();
     setReportPeriod(`${year}-${month}`);
+    setPeriodMode("month");
   }, []);
 
   const generateReport = async () => {
@@ -70,8 +75,19 @@ const TrialBalanceReport = () => {
     setReportData([]);
 
     try {
+      // Build period param based on mode
+      const periodParam = (() => {
+        if (periodMode === "ytdEnd" && ytdEnd) {
+          const d = new Date(ytdEnd);
+          const year = d.getFullYear();
+          const start = `${year}-01-01`;
+          return `${start}:${ytdEnd}`;
+        }
+        return reportPeriod;
+      })();
+
       const response = await fetch(
-        `${API_BASE}/gl-upload/reports/trial-balance?period=${reportPeriod}&companyId=${selectedCompany}`
+        `${API_BASE}/gl-upload/reports/trial-balance?period=${periodParam}&companyId=${selectedCompany}&includeZero=${showZero}`
       );
       if (!response.ok) {
         const errorData = await response.json();
@@ -122,6 +138,64 @@ const TrialBalanceReport = () => {
     reportData.length > 0 ? calculateTotals() : { debits: 0, credits: 0 };
   const isBalanced = Math.abs(totals.debits - totals.credits) < 0.01;
 
+  const exportToExcel = () => {
+    if (reportData.length === 0) return;
+
+    const selectedCompanyName =
+      companies.find((c) => c.id === selectedCompany)?.name || "Unknown";
+
+    // Format period for filename
+    const periodLabel = periodMode === "ytdEnd" && ytdEnd
+      ? `YTD_${ytdEnd}`
+      : reportPeriod.replace("-", "_");
+
+    // Build CSV content
+    const headers = ["Account Code", "Account Name", "Debits", "Credits"];
+    const csvRows = [headers.join(",")];
+
+    // Add data rows
+    reportData.forEach((row) => {
+      const debit = typeof row.debitBalance === 'string' ? parseFloat(row.debitBalance) : row.debitBalance;
+      const credit = typeof row.creditBalance === 'string' ? parseFloat(row.creditBalance) : row.creditBalance;
+
+      csvRows.push([
+        row.accountCode,
+        `"${row.accountName.replace(/"/g, '""')}"`, // Escape quotes in account names
+        debit.toFixed(2),
+        credit.toFixed(2),
+      ].join(","));
+    });
+
+    // Add totals row
+    csvRows.push([
+      "",
+      '"TOTALS"',
+      totals.debits.toFixed(2),
+      totals.credits.toFixed(2),
+    ].join(","));
+
+    // Add balance check row if out of balance
+    if (!isBalanced) {
+      const difference = Math.abs(totals.debits - totals.credits);
+      csvRows.push([
+        "",
+        '"OUT OF BALANCE"',
+        "",
+        difference.toFixed(2),
+      ].join(","));
+    }
+
+    // Create blob and download
+    const csvContent = csvRows.join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `TrialBalance_${selectedCompanyName}_${periodLabel}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   // --- Render Logic ---
   return (
     <div className="p-6 bg-gray-50 min-h-screen">
@@ -162,26 +236,61 @@ const TrialBalanceReport = () => {
               </select>
             </div>
 
-            {/* Period Input */}
-            <div className="flex-1 min-w-[150px]">
-              <label
-                htmlFor="period-input"
-                className="block text-sm font-medium text-gray-700 mb-1"
-              >
-                Period (YYYY-MM)
+            {/* Period Picker */}
+            <div className="flex-1 min-w-[260px]">
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Period
               </label>
-              <input
-                id="period-input"
-                type="text"
-                value={reportPeriod}
-                onChange={(e) => setReportPeriod(e.target.value)}
-                placeholder="YYYY-MM"
-                className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
+              <div className="flex items-center gap-2">
+                <select
+                  aria-label="Period mode"
+                  value={periodMode}
+                  onChange={(e) => setPeriodMode(e.target.value as any)}
+                  className="px-2 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="month">Month</option>
+                  <option value="ytdEnd">End Date (YTD)</option>
+                </select>
+                {periodMode === "month" ? (
+                  <input
+                    type="month"
+                    value={reportPeriod}
+                    onChange={(e) => setReportPeriod(e.target.value)}
+                    className="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                ) : (
+                  <div className="flex items-center gap-2 flex-1">
+                    <input
+                      type="date"
+                      value={ytdEnd}
+                      onChange={(e) => setYtdEnd(e.target.value)}
+                      className="px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 w-full"
+                    />
+                  </div>
+                )}
+              </div>
+              <p className="text-xs text-gray-500 mt-1">
+                {periodMode === "month"
+                  ? "Select a month (YYYY-MM)."
+                  : "Select an end date; start defaults to Jan 1 (YTD)."}
+              </p>
+            </div>
+
+            {/* Show zero-balance toggle */}
+            <div className="mt-auto flex items-center">
+              <label className="flex items-center text-sm text-gray-700">
+                <input
+                  type="checkbox"
+                  checked={showZero}
+                  onChange={(e) => setShowZero(e.target.checked)}
+                  className="rounded border-gray-300 text-blue-600 focus:ring-blue-500 mr-2"
+                />
+                Show zero-balance accounts
+              </label>
             </div>
 
             {/* Generate Button */}
-            <div className="mt-auto">
+            <div className="mt-auto flex gap-2">
               <button
                 onClick={generateReport}
                 disabled={loading}
@@ -193,6 +302,15 @@ const TrialBalanceReport = () => {
                   <RefreshCw className="h-4 w-4 mr-2" />
                 )}
                 Generate Report
+              </button>
+              <button
+                onClick={exportToExcel}
+                disabled={reportData.length === 0}
+                className="flex items-center justify-center px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                title={reportData.length === 0 ? "Generate a report first to export" : "Export to Excel"}
+              >
+                <Download className="h-4 w-4 mr-2" />
+                Export to Excel
               </button>
             </div>
           </div>

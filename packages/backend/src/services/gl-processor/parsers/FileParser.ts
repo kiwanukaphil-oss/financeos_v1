@@ -22,6 +22,8 @@ export class FileParser {
     const fileExtension = path.extname(fileName).toLowerCase();
 
     console.log(`📄 Parsing file: ${fileName} (${fileExtension})`);
+    console.log(`📁 File path: ${filePath}`);
+    console.log(`📏 File size: ${fs.existsSync(filePath) ? fs.statSync(filePath).size : 'FILE NOT FOUND'} bytes`);
 
     if (!fs.existsSync(filePath)) {
       throw new Error(`File not found: ${filePath}`);

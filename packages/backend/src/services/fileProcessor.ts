@@ -368,9 +368,9 @@ export class FileProcessor {
     const code = accountCode.charAt(0);
     switch (code) {
       case "1":
-        return "Assets";
+        return "Asset";
       case "2":
-        return "Liabilities";
+        return "Liability";
       case "3":
         return "Equity";
       case "4":
@@ -386,10 +386,10 @@ export class FileProcessor {
 
   private determineNormalBalance(accountType: string): string {
     switch (accountType) {
-      case "Assets":
+      case "Asset":
       case "Expense":
         return "debit";
-      case "Liabilities":
+      case "Liability":
       case "Equity":
       case "Revenue":
         return "credit";

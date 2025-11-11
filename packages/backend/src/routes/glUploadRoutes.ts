@@ -212,6 +212,74 @@ router.post(
         });
       }
 
+      // Auto-cancel any in-progress batches for this company before creating a new one
+      try {
+        const activeStatuses = [
+          "queued",
+          "parsing",
+          "processing",
+          "waiting_for_approval",
+        ];
+
+        const openBatches = await prisma.uploadBatch.findMany({
+          where: {
+            companyId,
+            processingStatus: { in: activeStatuses },
+          },
+          select: { id: true, filePath: true, fileName: true },
+        });
+
+        if (openBatches.length > 0) {
+          const openIds = openBatches.map((b) => b.id);
+          console.log(
+            `Auto-canceling ${openIds.length} in-progress batch(es) for company ${companyId}: ${openIds.join(",")}`
+          );
+
+          // Delete old temporary files to prevent confusion
+          for (const batch of openBatches) {
+            if (batch.filePath && fs.existsSync(batch.filePath)) {
+              try {
+                fs.unlinkSync(batch.filePath);
+                console.log(`🗑️  Deleted old temp file: ${batch.fileName} (${batch.filePath})`);
+              } catch (fileErr) {
+                console.warn(`Could not delete old temp file ${batch.filePath}:`, fileErr);
+              }
+            }
+          }
+
+          await prisma.uploadBatch.updateMany({
+            where: { id: { in: openIds } },
+            data: { processingStatus: "canceled" },
+          });
+
+          // Best-effort purge of queue jobs for those batches
+          try {
+            const states = [
+              "waiting",
+              "active",
+              "delayed",
+              "completed",
+              "failed",
+            ] as const;
+            const jobs = await glProcessingQueue.getJobs(states as any);
+            let removed = 0;
+            for (const job of jobs) {
+              const data: any = job.data || {};
+              if (data.uploadBatchId && openIds.includes(data.uploadBatchId)) {
+                try { await job.remove(); removed++; } catch {}
+              }
+            }
+            if (removed > 0) {
+              console.log(`🗑️  Removed ${removed} queued job(s) for canceled prior batch(es).`);
+            }
+          } catch (qe) {
+            console.warn("Queue purge during auto-cancel failed (non-fatal):", qe);
+          }
+        }
+      } catch (autoCancelErr) {
+        console.warn("Auto-cancel of prior batches failed (non-fatal):", autoCancelErr);
+      }
+
       console.log(
         `Received upload request for ${fileName} from company ${company.name} (${companyId}). Enqueuing for processing.`
       );
@@ -704,6 +772,132 @@ router.get(
 );
 
 /**
+ * GET /api/gl-upload/queue/status
+ * Returns BullMQ job counts and small samples of waiting/active/delayed jobs.
+ */
+router.get(
+  "/queue/status",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    try {
+      // Counts across common states
+      const counts = await (glProcessingQueue as any).getJobCounts(
+        "waiting",
+        "active",
+        "delayed",
+        "completed",
+        "failed",
+        "paused"
+      );
+
+      // Helper to shape job samples
+      const shape = async (jobs: any[]) =>
+        Promise.all(
+          jobs.map(async (job: any) => ({
+            id: job.id,
+            name: job.name,
+            batchId: (job.data || {}).uploadBatchId,
+            fileName: (job.data || {}).fileName,
+            timestamp: job.timestamp
+              ? new Date(job.timestamp).toISOString()
+              : undefined,
+          }))
+        );
+
+      // Small samples (up to 10 each) for quick visibility
+      const [waitingJobs, activeJobs, delayedJobs] = await Promise.all([
+        (glProcessingQueue as any).getJobs(["waiting"], 0, 9),
+        (glProcessingQueue as any).getJobs(["active"], 0, 9),
+        (glProcessingQueue as any).getJobs(["delayed"], 0, 9),
+      ]);
+
+      const [waiting, active, delayed] = await Promise.all([
+        shape(waitingJobs || []),
+        shape(activeJobs || []),
+        shape(delayedJobs || []),
+      ]);
+
+      return res.status(200).json({ success: true, counts, waiting, active, delayed });
+    } catch (error: any) {
+      console.error("Error fetching queue status:", error);
+      return res.status(503).json({
+        success: false,
+        message:
+          error?.message ||
+          "Queue not reachable or not running. Ensure Redis and worker are running.",
+      });
+    }
+  }
+);
+
+/**
+ * POST /api/gl-upload/batches/:batchId/cancel
+ * Idempotently mark an upload batch as canceled and remove any queued jobs.
+ * Useful when a user stops during review and wants to prevent stale processing.
+ */
+router.post(
+  "/batches/:batchId/cancel",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    const { batchId } = req.params;
+
+    try {
+      const batch = await prisma.uploadBatch.findUnique({ where: { id: batchId } });
+      if (!batch) {
+        return res.status(404).json({ success: false, message: "Upload batch not found." });
+      }
+
+      // Mark as canceled (idempotent)
+      try {
+        await prisma.uploadBatch.update({
+          where: { id: batchId },
+          data: { processingStatus: "canceled" },
+        });
+      } catch (e) {
+        // non-fatal
+      }
+
+      // Best-effort: remove any jobs for this batch across common states
+      try {
+        const states = ["waiting", "active", "delayed", "completed", "failed"] as const;
+        const jobs = await glProcessingQueue.getJobs(states as any);
+        let removedCount = 0;
+        for (const job of jobs) {
+          const data: any = job.data || {};
+          if (data.uploadBatchId === batchId) {
+            try {
+              await job.remove();
+              removedCount++;
+            } catch (remErr) {
+              // ignore per-job errors
+            }
+          }
+        }
+        if (removedCount > 0) {
+          console.log(`🗑️  Canceled batch ${batchId}: removed ${removedCount} job(s) from queue.`);
+        }
+      } catch (queueError) {
+        console.warn("Could not remove jobs from queue during cancel:", queueError);
+      }
+
+      // Return current summary to the client
+      try {
+        const summary = await uploadBatchManager.getUploadBatchSummary(batchId);
+        return res.status(200).json({ success: true, message: "Batch canceled.", summary });
+      } catch (sumErr: any) {
+        return res.status(200).json({ success: true, message: "Batch canceled." });
+      }
+    } catch (error: any) {
+      console.error(`Error canceling batch ${batchId}:`, error);
+      return res.status(500).json({
+        success: false,
+        message: error.message || "Failed to cancel upload batch.",
+      });
+    }
+  }
+);
+
+/**
  * POST /api/gl-upload/batches/:batchId/approve-accounts
  * Approves the detected new accounts and resumes GL file processing.
  * Now triggers background processing for resumption with detailed error handling.
@@ -859,7 +1053,7 @@ router.get(
   authenticateUser,
   async (req: Request, res: Response) => {
     try {
-      const { companyId, period } = req.query;
+      const { companyId, period, includeZero } = req.query;
 
       // Validate required parameters
       if (!companyId || typeof companyId !== "string") {
@@ -910,8 +1104,11 @@ router.get(
       );
 
       // Generate the IFRS-compliant trial balance
-      const trialBalanceReport =
-        await financialReportingService.getTrialBalance(companyId, period);
+      const trialBalanceReport = await financialReportingService.getTrialBalance(
+        companyId,
+        period,
+        includeZero === 'true'
+      );
 
       console.log(
         `✅ Trial Balance generated: ${trialBalanceReport.rows.length} accounts, balanced: ${trialBalanceReport.summary.isBalanced}`
@@ -1272,6 +1469,16 @@ router.delete(
         });
       }
 
+      // Mark as canceled to signal any in-flight workers to abort
+      try {
+        await prisma.uploadBatch.update({
+          where: { id: batchId },
+          data: { processingStatus: 'canceled' },
+        });
+      } catch (e) {
+        // ignore
+      }
+
       // Delete in transaction to ensure data consistency
       await prisma.$transaction(async (tx) => {
         // Delete transaction lines first (foreign key constraint)
@@ -1299,10 +1506,46 @@ router.delete(
         });
       });
 
+      // Remove any jobs from the BullMQ queue (pending, active, completed, failed)
+      try {
+        const { glProcessingQueue } = await import("../services/queue");
+        const jobs = await glProcessingQueue.getJobs([
+          "waiting",
+          "active",
+          "delayed",
+          "completed",
+          "failed",
+        ]);
+
+        let removedCount = 0;
+        for (const job of jobs) {
+          if (job.data.uploadBatchId === batchId) {
+            console.log(
+              `🗑️ Removing queued job for batch ${batchId}, job ID: ${job.id}, state: ${await job.getState()}`
+            );
+            await job.remove();
+            removedCount++;
+          }
+        }
+
+        if (removedCount > 0) {
+          console.log(
+            `✅ Removed ${removedCount} job(s) from queue for batch ${batchId}`
+          );
+        }
+      } catch (queueError) {
+        console.warn(
+          "Could not remove jobs from queue (queue might not be running):",
+          queueError
+        );
+        // Don't fail the request if queue cleanup fails
+      }
+
       // Try to delete the physical file if it exists
       if (batch.filePath && fs.existsSync(batch.filePath)) {
         try {
           fs.unlinkSync(batch.filePath);
+          console.log(`🗑️ Deleted physical file: ${batch.filePath}`);
         } catch (fileError) {
           console.warn("Could not delete physical file:", fileError);
           // Don't fail the request if file deletion fails
@@ -1322,5 +1565,167 @@ router.delete(
     }
   }
 );
+
+/**
+ * GET /api/gl-upload/admin/overview
+ * Basic admin overview with in-progress batches grouped by company and queue counts.
+ */
+router.get(
+  "/admin/overview",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    try {
+      const activeStatuses = [
+        "queued",
+        "parsing",
+        "processing",
+        "waiting_for_approval",
+      ];
+
+      const batches = await prisma.uploadBatch.findMany({
+        where: { processingStatus: { in: activeStatuses } },
+        select: {
+          id: true,
+          companyId: true,
+          fileName: true,
+          processingStatus: true,
+          uploadedAt: true,
+          company: { select: { id: true, name: true } },
+        },
+        orderBy: { uploadedAt: "desc" },
+      });
+
+      const counts = await (glProcessingQueue as any).getJobCounts(
+        "waiting",
+        "active",
+        "delayed",
+        "completed",
+        "failed",
+        "paused"
+      );
+
+      return res.status(200).json({ success: true, counts, inProgress: batches });
+    } catch (error: any) {
+      console.error("Error fetching admin overview:", error);
+      return res.status(500).json({ success: false, message: error.message });
+    }
+  }
+);
+
+/**
+ * POST /api/gl-upload/admin/companies/:companyId/cancel-in-progress
+ * Cancel all in-progress batches for a company and purge queue jobs.
+ */
+router.post(
+  "/admin/companies/:companyId/cancel-in-progress",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    const { companyId } = req.params;
+    try {
+      const activeStatuses = [
+        "queued",
+        "parsing",
+        "processing",
+        "waiting_for_approval",
+      ];
+      const open = await prisma.uploadBatch.findMany({
+        where: { companyId, processingStatus: { in: activeStatuses } },
+        select: { id: true, fileName: true },
+      });
+      const ids = open.map((b) => b.id);
+      if (ids.length === 0) {
+        return res.status(200).json({ success: true, message: "No in-progress batches.", canceled: [] });
+      }
+
+      await prisma.uploadBatch.updateMany({
+        where: { id: { in: ids } },
+        data: { processingStatus: "canceled" },
+      });
+
+      // Purge queue jobs for those batch IDs (best-effort)
+      let removed = 0;
+      try {
+        const states = ["waiting", "active", "delayed", "completed", "failed"] as const;
+        const jobs = await (glProcessingQueue as any).getJobs(states as any);
+        for (const job of jobs) {
+          const data: any = job.data || {};
+          if (data.uploadBatchId && ids.includes(data.uploadBatchId)) {
+            try { await job.remove(); removed++; } catch {}
+          }
+        }
+      } catch (qe) {
+        console.warn("Queue purge failed (non-fatal):", qe);
+      }
+
+      const overview = await prisma.uploadBatch.findMany({
+        where: { companyId },
+        orderBy: { uploadedAt: "desc" },
+        select: { id: true, fileName: true, processingStatus: true, uploadedAt: true },
+      });
+      return res.status(200).json({ success: true, message: `Canceled ${ids.length} batch(es); removed ${removed} job(s).`, overview });
+    } catch (error: any) {
+      console.error("Error canceling in-progress for company:", error);
+      return res.status(500).json({ success: false, message: error.message || "Failed to cancel in-progress." });
+    }
+  }
+);
+
+/**
+ * GET /api/gl-upload/admin
+ * Minimal admin UI page for queue status and cancel-in-progress action.
+ */
+router.get("/admin", async (_req: Request, res: Response) => {
+  const html = `<!doctype html>
+<html><head><meta charset="utf-8"/><title>GL Upload Admin</title>
+<style>body{font-family:system-ui,Segoe UI,Arial;margin:24px} .row{margin:8px 0} table{border-collapse:collapse} th,td{border:1px solid #ddd;padding:6px 8px}</style>
+</head><body>
+<h2>GL Upload Admin</h2>
+<div class="row">
+  <button id="refresh">Refresh</button>
+  <label>Company ID: <input id="companyId" /></label>
+  <button id="cancelCompany">Cancel In-Progress for Company</button>
+  <span id="msg"></span>
+</div>
+<h3>Queue Counts</h3>
+<pre id="counts">Loading...</pre>
+<h3>Waiting</h3>
+<pre id="waiting"></pre>
+<h3>Active</h3>
+<pre id="active"></pre>
+<h3>Delayed</h3>
+<pre id="delayed"></pre>
+<h3>In-Progress Batches</h3>
+<div id="batches">Loading...</div>
+<script>
+async function load(){
+  const qs = await fetch('/api/gl-upload/queue/status').then(r=>r.json()).catch(()=>({success:false}));
+  if(qs.success){
+    counts.textContent = JSON.stringify(qs.counts, null, 2);
+    waiting.textContent = JSON.stringify(qs.waiting, null, 2);
+    active.textContent = JSON.stringify(qs.active, null, 2);
+    delayed.textContent = JSON.stringify(qs.delayed, null, 2);
+  } else { counts.textContent = 'Queue unavailable'; }
+  const ov = await fetch('/api/gl-upload/admin/overview').then(r=>r.json()).catch(()=>({success:false}));
+  if(ov.success){
+    const rows = ov.inProgress.map(b=>'<tr><td>'+(b.company?.name||b.companyId)+'</td><td>'+b.id+'</td><td>'+(b.fileName||'')+'</td><td>'+b.processingStatus+'</td><td>'+new Date(b.uploadedAt).toLocaleString()+'</td></tr>').join('');
+    batches.innerHTML = '<table><thead><tr><th>Company</th><th>Batch</th><th>File</th><th>Status</th><th>Uploaded</th></tr></thead><tbody>'+(rows||'<tr><td colspan=5>None</td></tr>')+'</tbody></table>';
+  } else { batches.textContent = 'Failed to load'; }
+}
+refresh.onclick = load;
+cancelCompany.onclick = async ()=>{
+  const id = companyId.value.trim();
+  if(!id){ msg.textContent=' Enter a company ID'; return; }
+  msg.textContent=' Canceling...';
+  const r = await fetch('/api/gl-upload/admin/companies/'+encodeURIComponent(id)+'/cancel-in-progress', { method:'POST' });
+  const j = await r.json().catch(()=>({}));
+  msg.textContent = j.message || (r.ok ? 'Done' : 'Failed');
+  load();
+}
+load();
+</script>
+</body></html>`;
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.send(html);
+});
 
 export default router;

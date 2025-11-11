@@ -12,10 +12,12 @@ export class AccountDetector {
     transactions: GLTransactionRow[],
     companyId: string
   ): Promise<NewAccountInfo[]> {
-    console.log("🔍 Detecting new accounts...");
+    console.log(`🔍 Detecting new accounts for company: ${companyId}`);
+    console.log(`📊 Total transactions to analyze: ${transactions.length}`);
 
     // Get unique account codes from transactions
     const accountCodes = [...new Set(transactions.map((t) => t.accountCode))];
+    console.log(`🔢 Unique account codes in file: ${accountCodes.length}`, accountCodes.slice(0, 5));
 
     // Check which ones exist in database
     const existingAccounts = await this.prisma.account.findMany({
@@ -25,11 +27,13 @@ export class AccountDetector {
       },
       select: { accountCode: true },
     });
+    console.log(`💾 Existing accounts in database: ${existingAccounts.length}`);
 
     const existingCodes = new Set(existingAccounts.map((a) => a.accountCode));
     const newAccountCodes = accountCodes.filter(
       (code) => !existingCodes.has(code)
     );
+    console.log(`🆕 New accounts to create: ${newAccountCodes.length}`, newAccountCodes);
 
     // Generate new account information
     const newAccountsInfo: NewAccountInfo[] = [];
@@ -120,9 +124,9 @@ export class AccountDetector {
     const firstDigit = accountCode.charAt(0);
     switch (firstDigit) {
       case "1":
-        return { accountType: "Assets", normalBalance: "debit" };
+        return { accountType: "Asset", normalBalance: "debit" };
       case "2":
-        return { accountType: "Liabilities", normalBalance: "credit" };
+        return { accountType: "Liability", normalBalance: "credit" };
       case "3":
         return { accountType: "Equity", normalBalance: "credit" };
       case "4":

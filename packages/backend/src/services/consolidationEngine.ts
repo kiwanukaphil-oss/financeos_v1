@@ -64,6 +64,84 @@ export interface ExchangeRateInfo {
 
 export class ConsolidationEngine {
   /**
+   * Validate exchange rate completeness before consolidation
+   * Returns list of missing exchange rates
+   */
+  async validateExchangeRates(
+    consolidationGroupId: string,
+    period: string
+  ): Promise<{ valid: boolean; missingRates: string[]; message: string }> {
+    try {
+      // Get consolidation group details
+      const consolidationGroup = await this.getConsolidationGroup(consolidationGroupId);
+
+      // Get all companies in the group
+      const groupCompanies = await this.getGroupCompanies(consolidationGroupId);
+
+      // Get exchange rates for the period
+      const exchangeRates = await this.getExchangeRates(
+        period,
+        consolidationGroup.consolidationCurrency
+      );
+
+      const baseCurrency = consolidationGroup.consolidationCurrency;
+      const missingRates: string[] = [];
+
+      // Check each company
+      for (const company of groupCompanies) {
+        if (company.functionalCurrency === baseCurrency) {
+          continue; // No rate needed
+        }
+
+        const pair = `${company.functionalCurrency}/${baseCurrency}`;
+
+        // Check closing rate
+        const hasClosing = exchangeRates.some(
+          (r) =>
+            r.rateType === 'closing' &&
+            ((r.fromCurrency === company.functionalCurrency && r.toCurrency === baseCurrency) ||
+              (r.fromCurrency === baseCurrency && r.toCurrency === company.functionalCurrency))
+        );
+
+        // Check average rate
+        const hasAverage = exchangeRates.some(
+          (r) =>
+            r.rateType === 'average' &&
+            ((r.fromCurrency === company.functionalCurrency && r.toCurrency === baseCurrency) ||
+              (r.fromCurrency === baseCurrency && r.toCurrency === company.functionalCurrency))
+        );
+
+        if (!hasClosing) {
+          missingRates.push(`${pair} (closing) for ${company.name} - Period: ${period}`);
+        }
+        if (!hasAverage) {
+          missingRates.push(`${pair} (average) for ${company.name} - Period: ${period}`);
+        }
+      }
+
+      if (missingRates.length > 0) {
+        return {
+          valid: false,
+          missingRates,
+          message: `Missing ${missingRates.length} exchange rate(s) required for consolidation. Please add them before proceeding.`
+        };
+      }
+
+      return {
+        valid: true,
+        missingRates: [],
+        message: 'All required exchange rates are available for consolidation.'
+      };
+    } catch (error) {
+      return {
+        valid: false,
+        missingRates: [],
+        message: `Validation error: ${error instanceof Error ? error.message : 'Unknown error'}`
+      };
+    }
+  }
+
+  /**
    * Main consolidation method - consolidates all companies in a group for a specific period
    */
   async consolidateGroup(
@@ -174,8 +252,27 @@ export class ConsolidationEngine {
 
   /**
    * Get all companies in the consolidation group
+   * IMPORTANT: Always includes parent company + all member companies
    */
   private async getGroupCompanies(consolidationGroupId: string) {
+    // Get the consolidation group to access parent company
+    const group = await prisma.consolidationGroup.findUnique({
+      where: { id: consolidationGroupId },
+      include: {
+        parentCompany: {
+          include: {
+            parentRelationships: true,
+            subsidiaryRelationships: true,
+          },
+        },
+      },
+    });
+
+    if (!group) {
+      throw new Error(`Consolidation group ${consolidationGroupId} not found`);
+    }
+
+    // Get all member companies
     const members = await prisma.consolidationGroupMember.findMany({
       where: {
         consolidationGroupId,
@@ -191,11 +288,30 @@ export class ConsolidationEngine {
       },
     });
 
-    return members.map((member: any) => ({
+    const memberCompanies = members.map((member: any) => ({
       ...member.company,
       consolidationPercentage: member.consolidationPercentage,
       inclusionDate: member.inclusionDate,
     }));
+
+    // Check if parent is already in members
+    const parentAlreadyMember = memberCompanies.some(
+      (c: any) => c.id === group.parentCompanyId
+    );
+
+    // Always include parent company (with 100% consolidation)
+    if (parentAlreadyMember) {
+      return memberCompanies;
+    } else {
+      return [
+        {
+          ...group.parentCompany,
+          consolidationPercentage: 100.0,
+          inclusionDate: group.createdAt,
+        },
+        ...memberCompanies,
+      ];
+    }
   }
 
   /**
@@ -204,11 +320,13 @@ export class ConsolidationEngine {
   private async getExchangeRates(
     period: string,
     baseCurrency: string
-  ): Promise<ExchangeRateInfo[]> {
+  ): Promise<(ExchangeRateInfo & { rateType: string })[]> {
+    // Build period filter
+    const periodFilter = this.buildPeriodFilter(period);
+
     const rates = await prisma.globalExchangeRate.findMany({
       where: {
-        period,
-        rateType: "closing",
+        ...periodFilter,
         isActive: true,
       },
     });
@@ -219,6 +337,7 @@ export class ConsolidationEngine {
       rate: Number(rate.exchangeRate),
       period: rate.period,
       source: rate.rateSource,
+      rateType: rate.rateType,
     }));
   }
 
@@ -232,11 +351,14 @@ export class ConsolidationEngine {
     const financials: CompanyFinancials[] = [];
 
     for (const company of companies) {
-      // Get transactions for the company in the period
+      // Build date range for correct BS cumulative vs P&L period-only logic
+      const { startDate, endDate } = this.parsePeriodDates(period);
+
+      // Get transactions up to period end (we'll filter P&L inside)
       const transactions = await prisma.financialTransaction.findMany({
         where: {
           companyId: company.id,
-          period: period,
+          transactionDate: { lte: endDate },
         },
         include: {
           lines: {
@@ -250,7 +372,9 @@ export class ConsolidationEngine {
       // Calculate financial totals
       const companyFinancials = this.calculateCompanyTotals(
         company,
-        transactions
+        transactions,
+        startDate,
+        endDate
       );
       financials.push(companyFinancials);
     }
@@ -259,11 +383,66 @@ export class ConsolidationEngine {
   }
 
   /**
+   * Build period filter for transaction queries
+   * Supports exact match (monthly) or startsWith pattern (yearly/quarterly)
+   */
+  private buildPeriodFilter(period: string): any {
+    // Yearly format: "2023" - match all periods starting with "2023"
+    if (/^\d{4}$/.test(period)) {
+      return {
+        period: {
+          startsWith: period,
+        },
+      };
+    }
+
+    // Quarterly format: "2023-Q1" - match months from Jan through end of that quarter (YTD)
+    if (/^\d{4}-Q[1-4]$/.test(period)) {
+      const [year, quarter] = period.split("-");
+      const q = parseInt(quarter.substring(1), 10);
+      const startMonth = 1; // YTD from January
+      const endMonth = q * 3; // Q1=3, Q2=6, Q3=9, Q4=12
+
+      // Match periods from January up to the end of the quarter
+      const monthPatterns = [];
+      for (let m = startMonth; m <= endMonth; m++) {
+        monthPatterns.push(`${year}-${m.toString().padStart(2, "0")}`);
+      }
+
+      return {
+        period: {
+          in: monthPatterns,
+        },
+      };
+    }
+
+    // Monthly format: "2023-01" - match months from Jan..MM (YTD)
+    if (/^\d{4}-\d{2}$/.test(period)) {
+      const [year, monthStr] = period.split("-");
+      const endMonth = parseInt(monthStr, 10);
+      const monthPatterns = [];
+      for (let m = 1; m <= endMonth; m++) {
+        monthPatterns.push(`${year}-${m.toString().padStart(2, "0")}`);
+      }
+      return {
+        period: {
+          in: monthPatterns,
+        },
+      };
+    }
+
+    // Default: exact match
+    return { period };
+  }
+
+  /**
    * Calculate totals for a single company
    */
   private calculateCompanyTotals(
     company: any,
-    transactions: any[]
+    transactions: any[],
+    periodStart: Date,
+    periodEnd: Date
   ): CompanyFinancials {
     let revenue = 0,
       expenses = 0,
@@ -276,24 +455,37 @@ export class ConsolidationEngine {
         const debit = Number(line.debitAmountFunctional);
         const credit = Number(line.creditAmountFunctional);
         const netAmount = debit - credit;
+        const tDate = new Date(transaction.transactionDate);
 
-        // Classify based on account type
-        switch (line.account.accountType?.toLowerCase()) {
-          case "revenue":
-            revenue += credit - debit; // Revenue increases with credits
-            break;
-          case "expense":
-            expenses += debit - credit; // Expenses increase with debits
-            break;
-          case "assets":
-            assets += netAmount;
-            break;
-          case "liabilities":
-            liabilities += credit - debit; // Liabilities increase with credits
-            break;
-          case "equity":
-            equity += credit - debit; // Equity increases with credits
-            break;
+        // Normalize category
+        const rawType = (line.account.accountType || '').toLowerCase();
+        const fsc = (line.account.financialStatementCategory || '').toLowerCase();
+        const category = fsc || rawType;
+
+        if (category.includes('revenue') || rawType.includes('revenue') || rawType.includes('income')) {
+          if (tDate >= periodStart && tDate <= periodEnd) {
+            revenue += credit - debit; // credits increase revenue
+          }
+          return;
+        }
+        if (category.includes('expense') || rawType.includes('expense') || rawType.includes('cost') || rawType.includes('cogs')) {
+          if (tDate >= periodStart && tDate <= periodEnd) {
+            expenses += debit - credit; // debits increase expenses
+          }
+          return;
+        }
+        if (category.includes('asset')) {
+          // BS cumulative up to period end
+          assets += netAmount;
+          return;
+        }
+        if (category.includes('liabilit')) {
+          liabilities += credit - debit;
+          return;
+        }
+        if (category.includes('equity') || rawType === 'retained earnings') {
+          equity += credit - debit;
+          return;
         }
       });
     });
@@ -322,50 +514,106 @@ export class ConsolidationEngine {
 
   /**
    * Apply currency translation
+   * CRITICAL: Validates that required exchange rates exist before proceeding
    */
   private applyCurrencyTranslation(
     companyFinancials: CompanyFinancials[],
-    exchangeRates: ExchangeRateInfo[],
+    exchangeRates: (ExchangeRateInfo & { rateType: string })[],
     baseCurrency: string
   ): CompanyFinancials[] {
+    // STEP 1: Validate all required exchange rates exist
+    const missingRates: string[] = [];
+
+    for (const company of companyFinancials) {
+      if (company.functionalCurrency === baseCurrency) {
+        continue; // No translation needed
+      }
+
+      const pair = `${company.functionalCurrency}/${baseCurrency}`;
+
+      // Check for closing rate
+      const hasClosing = exchangeRates.some(
+        (r) =>
+          r.rateType === 'closing' &&
+          ((r.fromCurrency === company.functionalCurrency && r.toCurrency === baseCurrency) ||
+            (r.fromCurrency === baseCurrency && r.toCurrency === company.functionalCurrency))
+      );
+
+      // Check for average rate
+      const hasAverage = exchangeRates.some(
+        (r) =>
+          r.rateType === 'average' &&
+          ((r.fromCurrency === company.functionalCurrency && r.toCurrency === baseCurrency) ||
+            (r.fromCurrency === baseCurrency && r.toCurrency === company.functionalCurrency))
+      );
+
+      if (!hasClosing) {
+        missingRates.push(`${pair} (closing rate) for ${company.companyName}`);
+      }
+      if (!hasAverage) {
+        missingRates.push(`${pair} (average rate) for ${company.companyName}`);
+      }
+    }
+
+    // STEP 2: Throw error if any rates are missing
+    if (missingRates.length > 0) {
+      throw new Error(
+        `Cannot consolidate: Missing exchange rates for consolidation:\n` +
+        missingRates.map(r => `  - ${r}`).join('\n') +
+        `\n\nPlease add these exchange rates via the Currency Management page before running consolidation.`
+      );
+    }
+
+    // STEP 3: Apply translation (only if validation passed)
     return companyFinancials.map((company) => {
       if (company.functionalCurrency === baseCurrency) {
         return company; // No translation needed
       }
 
-      // Find exchange rate
-      const rate =
-        exchangeRates.find(
-          (r) =>
-            r.fromCurrency === company.functionalCurrency &&
-            r.toCurrency === baseCurrency
-        ) ||
-        exchangeRates.find(
-          (r) =>
-            r.fromCurrency === baseCurrency &&
-            r.toCurrency === company.functionalCurrency
-        );
+      // Find closing and average rates for this currency pair
+      const closing = exchangeRates.find(
+        (r) =>
+          r.rateType === 'closing' &&
+          ((r.fromCurrency === company.functionalCurrency && r.toCurrency === baseCurrency) ||
+            (r.fromCurrency === baseCurrency && r.toCurrency === company.functionalCurrency))
+      );
+      const average = exchangeRates.find(
+        (r) =>
+          r.rateType === 'average' &&
+          ((r.fromCurrency === company.functionalCurrency && r.toCurrency === baseCurrency) ||
+            (r.fromCurrency === baseCurrency && r.toCurrency === company.functionalCurrency))
+      );
 
-      const exchangeRate = rate
-        ? rate.fromCurrency === company.functionalCurrency
-          ? rate.rate
-          : 1 / rate.rate
-        : 1.0;
+      // Resolve rate (we know these exist because of validation above)
+      const resolveRate = (rec: any | undefined) => {
+        if (!rec) {
+          throw new Error(`Exchange rate not found (should not happen after validation)`);
+        }
+        return rec.fromCurrency === company.functionalCurrency
+          ? Number(rec.rate)
+          : 1 / Number(rec.rate);
+      };
+
+      const closingRate = resolveRate(closing);
+      const averageRate = resolveRate(average);
 
       return {
         ...company,
-        exchangeRate,
+        exchangeRate: closingRate,
         financials: {
-          revenue: company.financials.revenue * exchangeRate,
-          expenses: company.financials.expenses * exchangeRate,
-          netIncome: company.financials.netIncome * exchangeRate,
-          assets: company.financials.assets * exchangeRate,
-          liabilities: company.financials.liabilities * exchangeRate,
-          equity: company.financials.equity * exchangeRate,
+          // P&L by average rate, BS by closing rate (IFRS compliant)
+          revenue: company.financials.revenue * averageRate,
+          expenses: company.financials.expenses * averageRate,
+          netIncome: company.financials.netIncome * averageRate,
+          assets: company.financials.assets * closingRate,
+          liabilities: company.financials.liabilities * closingRate,
+          equity: company.financials.equity * closingRate,
         },
       };
     });
   }
+
+  
 
   /**
    * Apply ownership percentages for partial ownership
@@ -399,11 +647,14 @@ export class ConsolidationEngine {
   ): Promise<EliminationEntry[]> {
     const eliminations: EliminationEntry[] = [];
 
+    // Build period filter
+    const periodFilter = this.buildPeriodFilter(period);
+
     // Find inter-company transactions
     const intercompanyTransactions =
       await prisma.intercompanyTransaction.findMany({
         where: {
-          period,
+          ...periodFilter,
           eliminationRequired: true,
           eliminationStatus: "pending",
         },
@@ -475,6 +726,9 @@ export class ConsolidationEngine {
     period: string,
     consolidatedTotals: any
   ) {
+    // Parse period to get start and end dates
+    const { startDate, endDate } = this.parsePeriodDates(period);
+
     // Try to update existing record first
     const existingPeriod = await prisma.consolidationPeriod.findUnique({
       where: {
@@ -495,6 +749,8 @@ export class ConsolidationEngine {
           },
         },
         data: {
+          periodStartDate: startDate,
+          periodEndDate: endDate,
           consolidationStatus: "completed",
           totalCompanies: 1,
           companiesConsolidated: 1,
@@ -507,8 +763,8 @@ export class ConsolidationEngine {
         data: {
           consolidationGroupId,
           period,
-          periodStartDate: new Date(`${period}-01`),
-          periodEndDate: new Date(`${period}-31`),
+          periodStartDate: startDate,
+          periodEndDate: endDate,
           consolidationStatus: "completed",
           totalCompanies: 1,
           companiesConsolidated: 1,
@@ -517,4 +773,62 @@ export class ConsolidationEngine {
       });
     }
   }
+
+  /**
+   * Parse period string to get start and end dates
+   * Supports formats: "2025-01" (monthly), "2025-Q1" (quarterly), "2025" (yearly)
+   */
+  private parsePeriodDates(period: string): {
+    startDate: Date;
+    endDate: Date;
+  } {
+    // Yearly format: "2025"
+    if (/^\d{4}$/.test(period)) {
+      const year = parseInt(period, 10);
+      return {
+        startDate: new Date(year, 0, 1), // January 1st
+        endDate: new Date(year, 11, 31), // December 31st
+      };
+    }
+
+    // Quarterly format: "2025-Q1", "2025-Q2", etc.
+    if (/^\d{4}-Q[1-4]$/.test(period)) {
+      const [yearStr, quarter] = period.split("-");
+      const year = parseInt(yearStr, 10);
+      const q = parseInt(quarter.substring(1), 10);
+
+      // YTD: from Jan 1 to the last day of the quarter
+      const endMonth = q * 3 - 1; // Q1=2, Q2=5, Q3=8, Q4=11 (0-indexed)
+      const endDate = new Date(year, endMonth + 1, 0);
+
+      return {
+        startDate: new Date(year, 0, 1),
+        endDate,
+      };
+    }
+
+    // Monthly format: "2025-01", "2025-12", etc.
+    if (/^\d{4}-\d{2}$/.test(period)) {
+      const [yearStr, monthStr] = period.split("-");
+      const year = parseInt(yearStr, 10);
+      const month = parseInt(monthStr, 10) - 1; // 0-indexed
+
+      // YTD: start from January 1st to last day of the selected month
+      const endDate = new Date(year, month + 1, 0);
+
+      return {
+        startDate: new Date(year, 0, 1),
+        endDate,
+      };
+    }
+
+    // Default fallback (should not happen with valid input)
+    console.warn(`⚠️  Unknown period format: ${period}, using current date`);
+    const now = new Date();
+    return {
+      startDate: now,
+      endDate: now,
+    };
+  }
 }
+ 

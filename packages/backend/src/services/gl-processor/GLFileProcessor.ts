@@ -41,8 +41,41 @@ export class GLFileProcessor {
     const startTime = Date.now();
 
     console.log(`🚀 Processing GL file: ${fileName} for company: ${companyId}`);
+    console.log(`📁 Batch ID: ${uploadBatchId}, File Path: ${filePath}`);
 
     try {
+      // Early cancellation check to prevent processing of rolled-back batches
+      const canceledEarly = await (async () => {
+        try {
+          const b = await prisma.uploadBatch.findUnique({ where: { id: uploadBatchId } });
+          if (!b) return true;
+          const st = (b.processingStatus || '').toLowerCase();
+          return st === 'canceled' || st === 'cancelled';
+        } catch {
+          return true;
+        }
+      })();
+      if (canceledEarly) {
+        console.warn(`Batch ${uploadBatchId} is canceled or missing. Aborting processing.`);
+        return {
+          success: false,
+          uploadBatchId,
+          fileName,
+          totalRows: 0,
+          validRows: 0,
+          invalidRows: 0,
+          totalDebits: 0,
+          totalCredits: 0,
+          trialBalanceVariance: 0,
+          isBalanced: false,
+          newAccountsDetected: 0,
+          newAccountsReport: [],
+          errors: [],
+          warnings: [],
+          period: "N/A",
+          processingTimeMs: Date.now() - startTime,
+        };
+      }
       // Step 1: Parse file and extract data
       const transactions = await this.fileParser.parseFile(filePath, fileName);
 
@@ -125,6 +158,35 @@ export class GLFileProcessor {
       }
 
       // Step 5: If no new accounts, proceed to final processing
+      const canceledBeforeFinalize = await (async () => {
+        try {
+          const b = await prisma.uploadBatch.findUnique({ where: { id: uploadBatchId } });
+          if (!b) return true;
+          const st = (b.processingStatus || '').toLowerCase();
+          return st === 'canceled' || st === 'cancelled';
+        } catch { return true; }
+      })();
+      if (canceledBeforeFinalize) {
+        console.warn(`Batch ${uploadBatchId} canceled before finalize. Aborting.`);
+        return {
+          success: false,
+          uploadBatchId,
+          fileName,
+          totalRows: transactions.length,
+          validRows: validationResult.validTransactions.length,
+          invalidRows: validationResult.invalidTransactions.length,
+          totalDebits: 0,
+          totalCredits: 0,
+          trialBalanceVariance: 0,
+          isBalanced: false,
+          newAccountsDetected: 0,
+          newAccountsReport: [],
+          errors: [],
+          warnings: validationResult.warnings,
+          period: validationResult.period || "N/A",
+          processingTimeMs: Date.now() - startTime,
+        };
+      }
       return await this.finalizeProcessing(
         uploadBatchId,
         companyId,
@@ -167,10 +229,35 @@ export class GLFileProcessor {
     if (!batch) {
       throw new Error("Upload batch not found");
     }
+    // Cancellation check prior to any work
+    const st = ((batch as any).processingStatus || '').toLowerCase();
+    if (st === 'canceled' || st === 'cancelled') {
+      console.warn(`Batch ${uploadBatchId} is canceled. Skipping resume.`);
+      return {
+        success: false,
+        uploadBatchId,
+        fileName: (batch as any).fileName || "",
+        totalRows: 0,
+        validRows: 0,
+        invalidRows: 0,
+        totalDebits: 0,
+        totalCredits: 0,
+        trialBalanceVariance: 0,
+        isBalanced: false,
+        newAccountsDetected: 0,
+        newAccountsReport: [],
+        errors: [],
+        warnings: [],
+        period: ((batch as any).metadata as any)?.period || "N/A",
+        processingTimeMs: Date.now() - startTime,
+      };
+    }
 
     if (batch.newAccountsStatus !== "approved") {
       throw new Error("New accounts are not yet approved for this batch.");
     }
+
+    console.log(`📋 Resuming batch ${uploadBatchId}: File=${batch.fileName}, Path=${batch.filePath}`);
 
     // Step 1: Create new accounts from the report
     const newAccountsInfo =
@@ -182,10 +269,12 @@ export class GLFileProcessor {
     );
 
     // Step 2: Re-parse and validate the file to get the latest data
+    console.log(`🔍 Re-parsing file: ${batch.filePath}`);
     const transactions = await this.fileParser.parseFile(
       batch.filePath!,
       batch.fileName!
     );
+    console.log(`✅ Parsed ${transactions.length} transactions from file`);
     const validationResult = await this.validationEngine.validateTransactions(
       transactions,
       batch.companyId

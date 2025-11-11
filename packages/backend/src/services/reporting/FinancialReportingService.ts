@@ -68,7 +68,8 @@ export class FinancialReportingService {
    */
   async getTrialBalance(
     companyId: string,
-    periodRange: string
+    periodRange: string,
+    includeZeroBalances: boolean = false
   ): Promise<TrialBalanceReport> {
     console.log(
       `🏦 Generating IFRS Trial Balance for company ${companyId}, period ${periodRange}`
@@ -114,11 +115,26 @@ export class FinancialReportingService {
 
     console.log(`📊 Found ${accounts.length} accounts`);
 
-    // First, calculate retained earnings properly
+    // First, calculate retained earnings as at prior year-end
     const retainedEarningsData = await this.calculateRetainedEarnings(
       companyId,
-      periodStart
+      periodEnd
     );
+
+    // Validate Retained Earnings account presence and uniqueness
+    const retainedEarningsAccounts = accounts.filter(
+      (a) => a.accountType === "Retained Earnings"
+    );
+    if (retainedEarningsAccounts.length === 0) {
+      throw new Error(
+        "Missing Retained Earnings account. Please create one account with type 'Retained Earnings' before running the Trial Balance."
+      );
+    }
+    if (retainedEarningsAccounts.length > 1) {
+      throw new Error(
+        "Multiple Retained Earnings accounts detected. Only one active 'Retained Earnings' account is allowed per company."
+      );
+    }
 
     // Calculate balances for each account according to IFRS rules
     const trialBalanceRows: TrialBalanceRow[] = [];
@@ -145,7 +161,11 @@ export class FinancialReportingService {
         );
       }
 
-      if (balanceData.debitBalance.gt(0) || balanceData.creditBalance.gt(0)) {
+      if (
+        includeZeroBalances ||
+        balanceData.debitBalance.gt(0) ||
+        balanceData.creditBalance.gt(0)
+      ) {
         trialBalanceRows.push(balanceData);
       }
     }
@@ -181,13 +201,14 @@ export class FinancialReportingService {
    */
   private async calculateRetainedEarnings(
     companyId: string,
-    periodStart: string
+    periodEnd: string
   ): Promise<{
     priorPeriodRevenue: Decimal;
     priorPeriodExpenses: Decimal;
     priorPeriodNetIncome: Decimal;
     calculatedRetainedEarnings: Decimal;
   }> {
+    const periodStart = periodEnd;
     console.log(
       `💰 Calculating Retained Earnings for prior periods (before ${periodStart})`
     );
@@ -305,11 +326,67 @@ export class FinancialReportingService {
       `🎯 Final Calculated Retained Earnings: ${calculatedRetainedEarnings}`
     );
 
+    // New postings-based RE calculation through prior year-end
+    const endForRE = new Date(periodEnd);
+    const rePriorYear = endForRE.getUTCFullYear() - 1;
+    const rePriorYearEnd = new Date(Date.UTC(rePriorYear, 11, 31));
+
+    const reRevenueNetResult = await prisma.$queryRaw<
+      Array<{ netAmount: string }>
+    >`
+    SELECT COALESCE(SUM(COALESCE(tl."creditAmountFunctional",0) - COALESCE(tl."debitAmountFunctional",0)), 0) AS "netAmount"
+    FROM "transaction_lines" tl
+    JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
+    JOIN "accounts" a ON tl."accountId" = a.id
+    WHERE ft."companyId" = ${companyId}
+      AND ft."transactionDate" <= ${rePriorYearEnd}
+      AND a."isActive" = true
+      AND a."accountType" != 'Retained Earnings'
+      AND (
+        LOWER(a."accountType") LIKE '%revenue%'
+        OR LOWER(a."accountType") LIKE '%income%'
+        OR LOWER(a."financialStatementCategory") = 'revenue'
+        OR a."accountCode" LIKE '4%'
+      )
+    `;
+
+    const reExpenseNetResult = await prisma.$queryRaw<
+      Array<{ netAmount: string }>
+    >`
+    SELECT COALESCE(SUM(COALESCE(tl."debitAmountFunctional",0) - COALESCE(tl."creditAmountFunctional",0)), 0) AS "netAmount"
+    FROM "transaction_lines" tl
+    JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
+    JOIN "accounts" a ON tl."accountId" = a.id
+    WHERE ft."companyId" = ${companyId}
+      AND ft."transactionDate" <= ${rePriorYearEnd}
+      AND a."isActive" = true
+      AND a."accountType" != 'Retained Earnings'
+      AND (
+        LOWER(a."accountType") LIKE '%expense%'
+        OR LOWER(a."accountType") LIKE '%cost%'
+        OR LOWER(a."accountType") LIKE '%cogs%'
+        OR LOWER(a."financialStatementCategory") = 'expenses'
+        OR a."accountCode" LIKE '5%'
+        OR a."accountCode" LIKE '6%'
+        OR a."accountCode" LIKE '7%'
+      )
+    `;
+
+    const rePriorPeriodRevenue = new Decimal(
+      reRevenueNetResult[0]?.netAmount || 0
+    );
+    const rePriorPeriodExpenses = new Decimal(
+      reExpenseNetResult[0]?.netAmount || 0
+    );
+    const reCalculatedRetainedEarnings = rePriorPeriodRevenue.minus(
+      rePriorPeriodExpenses
+    );
+
     return {
-      priorPeriodRevenue,
-      priorPeriodExpenses: grossExpenses, // Return gross expenses for display
-      priorPeriodNetIncome: netPeriodChange, // The net change
-      calculatedRetainedEarnings,
+      priorPeriodRevenue: rePriorPeriodRevenue,
+      priorPeriodExpenses: rePriorPeriodExpenses,
+      priorPeriodNetIncome: reCalculatedRetainedEarnings,
+      calculatedRetainedEarnings: reCalculatedRetainedEarnings,
     };
   }
 
@@ -362,42 +439,7 @@ export class FinancialReportingService {
    * Replace this method in your FinancialReportingService.ts
    */
   private isRetainedEarningsAccount(account: any): boolean {
-    const name = account.accountName.toLowerCase();
-    const code = account.accountCode.toLowerCase();
-
-    // Specific match for your retained earnings account
-    if (code === "30400") {
-      return true;
-    }
-
-    // More specific pattern matching - avoid false positives
-    if (
-      name.includes("retained earnings") ||
-      name.includes("retained earning")
-    ) {
-      return true;
-    }
-
-    // Be more specific about "accumulated" - must be in equity context
-    if (
-      name.includes("accumulated") &&
-      (account.accountType.toLowerCase().includes("equity") ||
-        code.startsWith("3"))
-    ) {
-      return true;
-    }
-
-    // Additional equity account patterns
-    if (
-      code.startsWith("3") &&
-      (name.includes("retained") ||
-        name.includes("earning") ||
-        name.includes("deficit"))
-    ) {
-      return true;
-    }
-
-    return false;
+    return account.accountType === "Retained Earnings";
   }
 
   /**
@@ -664,17 +706,18 @@ export class FinancialReportingService {
     isYearEnd: boolean;
   } {
     if (periodRange.includes(":")) {
-      // Date range format: "2024-01-01:2024-12-31"
+      // Date range format: "YYYY-MM-DD:YYYY-MM-DD" -> Force YTD from Jan 1 of end year
       const [start, end] = periodRange.split(":");
+      const endYear = end.split("-")[0];
       return {
-        periodStart: start,
+        periodStart: `${endYear}-01-01`,
         periodEnd: end,
         isYearEnd: end.endsWith("12-31"),
       };
     } else if (periodRange.match(/^\d{4}-\d{2}$/)) {
       // Monthly format: "2024-01"
       const [year, month] = periodRange.split("-");
-      const startDate = `${year}-${month}-01`;
+      const startDate = `${year}-01-01`;
       const endDate = new Date(parseInt(year), parseInt(month), 0)
         .toISOString()
         .split("T")[0];
@@ -696,9 +739,8 @@ export class FinancialReportingService {
       // Quarterly format: "2024-Q1", "2024-Q2", etc.
       const [year, quarter] = periodRange.split("-Q");
       const quarterNum = parseInt(quarter);
-      const startMonth = ((quarterNum - 1) * 3 + 1).toString().padStart(2, "0");
       const endMonth = (quarterNum * 3).toString().padStart(2, "0");
-      const startDate = `${year}-${startMonth}-01`;
+      const startDate = `${year}-01-01`;
       const endDate = new Date(parseInt(year), parseInt(endMonth), 0)
         .toISOString()
         .split("T")[0];

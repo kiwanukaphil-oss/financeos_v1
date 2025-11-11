@@ -13,6 +13,8 @@ import {
   Loader2,
   RefreshCw,
   BarChart2,
+  Undo2,
+  Building2,
 } from "lucide-react";
 import {
   Dialog,
@@ -102,6 +104,12 @@ const GLUpload = () => {
   >(null);
   const [reportPeriod, setReportPeriod] = useState<string>("");
   const [reportLoading, setReportLoading] = useState(false);
+  const [rollbackConfirm, setRollbackConfirm] = useState<{
+    batchId: string;
+    fileName: string;
+    companyName: string;
+    recordCount: number;
+  } | null>(null);
 
   useEffect(() => {
     fetchCompanies();
@@ -168,11 +176,15 @@ const GLUpload = () => {
           clearInterval(intervalId);
           setProcessingBatchId(null);
           // Fetch the new accounts report and open the modal
+          console.log(`🔍 Fetching new accounts for batch: ${processingBatchId}`);
           const newAccountsResponse = await fetch(
             `${API_BASE}/gl-upload/batches/${processingBatchId}/new-accounts`
           );
           if (newAccountsResponse.ok) {
             const newAccountsData = await newAccountsResponse.json();
+            console.log(`📋 Received new accounts data:`, newAccountsData);
+            console.log(`📦 Batch ID from response: ${newAccountsData.uploadBatchId}`);
+            console.log(`📝 Number of new accounts: ${newAccountsData.newAccountsReport?.length || 0}`);
             setNewAccountApproval({
               isOpen: true,
               batchId: newAccountsData.uploadBatchId,
@@ -407,6 +419,30 @@ const GLUpload = () => {
     }
   };
 
+  const handleRollbackUpload = async () => {
+    if (!rollbackConfirm) return;
+
+    try {
+      const response = await fetch(
+        `${API_BASE}/gl-upload/batches/${rollbackConfirm.batchId}`,
+        {
+          method: "DELETE",
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("Failed to rollback upload");
+      }
+
+      setRollbackConfirm(null);
+      await fetchUploads();
+      alert("Upload rolled back successfully. All transactions from this batch have been removed.");
+    } catch (error) {
+      console.error("Error rolling back upload:", error);
+      alert("Failed to rollback upload. Please try again.");
+    }
+  };
+
   const getStatusIcon = (status: string) => {
     switch (status) {
       case "completed":
@@ -473,6 +509,12 @@ const GLUpload = () => {
       }))
     );
 
+    // State for company confirmation checkbox
+    const [companyConfirmed, setCompanyConfirmed] = React.useState(false);
+
+    // Get the selected company details
+    const selectedCompanyDetails = companies.find(c => c.id === selectedCompany);
+
     // Account type options
     const accountTypes = [
       'Asset',
@@ -522,8 +564,24 @@ const GLUpload = () => {
       handleNewAccountDecision("approved");
     };
 
+    const handleModalClose = async () => {
+      // Cancel the batch on the backend when the modal is closed without approval
+      if (newAccountApproval?.batchId) {
+        try {
+          await fetch(
+            `${API_BASE}/gl-upload/batches/${newAccountApproval.batchId}/cancel`,
+            { method: "POST" }
+          );
+          console.log(`Batch ${newAccountApproval.batchId} cancelled due to modal close`);
+        } catch (error) {
+          console.error("Failed to cancel batch on modal close:", error);
+        }
+      }
+      setNewAccountApproval(null);
+    };
+
     return (
-      <Dialog open={isOpen} onOpenChange={() => setNewAccountApproval(null)}>
+      <Dialog open={isOpen} onOpenChange={handleModalClose}>
         <DialogContent className="sm:max-w-[1000px] w-full max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>New Accounts Detected</DialogTitle>
@@ -531,9 +589,46 @@ const GLUpload = () => {
               We found new accounts in <strong>{fileName}</strong>. Review and modify the suggested account types and functions before approving.
             </DialogDescription>
           </DialogHeader>
-          <div className="py-4">
+          <div className="py-4 space-y-4">
+            {/* Company Confirmation Banner */}
+            <div className="bg-gradient-to-r from-orange-50 to-red-50 border-2 border-orange-400 rounded-lg p-4">
+              <div className="flex items-start space-x-3">
+                <AlertCircle className="h-6 w-6 text-orange-600 flex-shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <p className="text-sm font-semibold text-orange-900 mb-2">
+                    Confirm Upload Target Company
+                  </p>
+                  <div className="bg-white rounded-md p-3 mb-3 border border-orange-200">
+                    <div className="flex items-center space-x-2">
+                      <Building2 className="h-5 w-5 text-orange-600" />
+                      <div>
+                        <p className="text-xs text-gray-600">Uploading to:</p>
+                        <p className="text-base font-bold text-gray-900">
+                          {selectedCompanyDetails?.name || 'Unknown Company'}
+                        </p>
+                        <p className="text-xs text-gray-600">
+                          {selectedCompanyDetails?.functionalCurrency} | {newAccounts.length} new accounts
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  <label className="flex items-start cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={companyConfirmed}
+                      onChange={(e) => setCompanyConfirmed(e.target.checked)}
+                      className="mt-1 h-4 w-4 text-orange-600 border-gray-300 rounded focus:ring-orange-500"
+                    />
+                    <span className="ml-3 text-sm text-orange-900">
+                      <strong>I confirm</strong> that I want to upload this file and create these accounts for <strong>{selectedCompanyDetails?.name}</strong>. I have verified this is the correct company.
+                    </span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
             {warnings.length > 0 && (
-              <div className="bg-yellow-50 border-l-4 border-yellow-400 p-4 mb-4">
+              <div className="bg-yellow-50 border-l-4 border-yellow-400 p-4">
                 <div className="flex items-center">
                   <AlertCircle className="h-5 w-5 text-yellow-400" />
                   <p className="ml-3 text-sm text-yellow-800">
@@ -622,19 +717,35 @@ const GLUpload = () => {
               </table>
             </ScrollArea>
           </div>
-          <div className="flex justify-end gap-2 pt-4 border-t">
-            <button
-              onClick={() => handleNewAccountDecision("rejected")}
-              className="px-4 py-2 text-sm font-medium text-red-700 bg-red-100 rounded-lg hover:bg-red-200"
-            >
-              Reject & Abort
-            </button>
-            <button
-              onClick={handleApproveWithEdits}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700"
-            >
-              Approve & Continue
-            </button>
+          <div className="flex justify-between items-center pt-4 border-t">
+            <div className="text-sm text-gray-600">
+              {!companyConfirmed && (
+                <p className="flex items-center text-orange-600">
+                  <AlertCircle className="h-4 w-4 mr-1" />
+                  Please confirm the company before approving
+                </p>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={() => handleNewAccountDecision("rejected")}
+                className="px-4 py-2 text-sm font-medium text-red-700 bg-red-100 rounded-lg hover:bg-red-200"
+              >
+                Reject & Abort
+              </button>
+              <button
+                onClick={handleApproveWithEdits}
+                disabled={!companyConfirmed}
+                className={`px-4 py-2 text-sm font-medium text-white rounded-lg transition-colors ${
+                  companyConfirmed
+                    ? 'bg-blue-600 hover:bg-blue-700'
+                    : 'bg-gray-400 cursor-not-allowed'
+                }`}
+                title={!companyConfirmed ? 'Please confirm the company first' : 'Approve and continue'}
+              >
+                Approve & Continue
+              </button>
+            </div>
           </div>
         </DialogContent>
       </Dialog>
@@ -734,6 +845,59 @@ const GLUpload = () => {
     );
   };
 
+  const RollbackConfirmModal = () => {
+    if (!rollbackConfirm) return null;
+
+    const { fileName, companyName, recordCount } = rollbackConfirm;
+
+    return (
+      <Dialog open={!!rollbackConfirm} onOpenChange={() => setRollbackConfirm(null)}>
+        <DialogContent className="sm:max-w-[500px] w-full">
+          <DialogHeader>
+            <DialogTitle className="text-red-600">Rollback Upload?</DialogTitle>
+            <DialogDescription>
+              This will permanently delete all transactions from this upload batch.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-4 space-y-3">
+            <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+              <div className="flex items-start">
+                <AlertCircle className="h-5 w-5 text-red-600 mt-0.5 mr-3 flex-shrink-0" />
+                <div className="text-sm text-red-800">
+                  <p className="font-semibold mb-2">Warning: This action cannot be undone!</p>
+                  <p>You are about to delete:</p>
+                  <ul className="mt-2 space-y-1 list-disc list-inside">
+                    <li><strong>{recordCount || 0}</strong> transaction records</li>
+                    <li>From company: <strong>{companyName}</strong></li>
+                    <li>File: <strong>{fileName}</strong></li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+            <p className="text-sm text-gray-600">
+              Are you sure you want to proceed with rolling back this upload?
+            </p>
+          </div>
+          <div className="flex justify-end gap-3 pt-4 border-t">
+            <button
+              onClick={() => setRollbackConfirm(null)}
+              className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleRollbackUpload}
+              className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 flex items-center"
+            >
+              <Undo2 className="h-4 w-4 mr-2" />
+              Yes, Rollback Upload
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    );
+  };
+
   if (companies.length === 0) {
     return (
       <div className="p-6 text-center text-gray-500">
@@ -758,6 +922,43 @@ const GLUpload = () => {
           Upload and process General Ledger files from any accounting system
         </p>
       </div>
+
+      {/* Company Confirmation Banner */}
+      {selectedCompany && (
+        <div className="mb-6 bg-gradient-to-r from-blue-50 to-indigo-50 border-2 border-blue-300 rounded-lg p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-3">
+              <div className="bg-blue-600 rounded-full p-2">
+                <Building2 className="h-6 w-6 text-white" />
+              </div>
+              <div>
+                <p className="text-sm font-medium text-gray-600">
+                  Currently uploading to:
+                </p>
+                <p className="text-xl font-bold text-blue-900">
+                  {companies.find((c) => c.id === selectedCompany)?.name || "Unknown Company"}
+                </p>
+                <p className="text-sm text-blue-700">
+                  {companies.find((c) => c.id === selectedCompany)?.functionalCurrency} | All uploads will be associated with this company
+                </p>
+              </div>
+            </div>
+            <div className="text-right">
+              <button
+                onClick={() => {
+                  const newCompany = window.confirm("Change company?\n\nMake sure you're switching to the correct company before uploading files.");
+                  if (newCompany) {
+                    // User can change via the dropdown below
+                  }
+                }}
+                className="px-4 py-2 text-sm font-medium text-blue-700 bg-white border border-blue-300 rounded-lg hover:bg-blue-50 transition-colors"
+              >
+                Change Company
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Upload Section */}
       <div className="bg-white rounded-lg shadow border border-gray-200 p-6 mb-6">
@@ -1028,6 +1229,22 @@ const GLUpload = () => {
                             <Download className="h-4 w-4" />
                           </button>
                         )}
+                        {upload.processingStatus === "completed" && (
+                          <button
+                            onClick={() =>
+                              setRollbackConfirm({
+                                batchId: upload.id,
+                                fileName: upload.fileName,
+                                companyName: upload.company?.name || "Unknown",
+                                recordCount: upload.processedRecords || 0,
+                              })
+                            }
+                            className="text-orange-600 hover:text-orange-900 p-1 rounded"
+                            title="Rollback Upload (Delete all transactions from this batch)"
+                          >
+                            <Undo2 className="h-4 w-4" />
+                          </button>
+                        )}
                         <button
                           onClick={() => handleDeleteUpload(upload.id, upload.fileName)}
                           className="text-red-600 hover:text-red-900 p-1 rounded"
@@ -1125,6 +1342,7 @@ const GLUpload = () => {
 
       <NewAccountApprovalModal />
       <ErrorsAndWarningsModal />
+      <RollbackConfirmModal />
     </div>
   );
 };
