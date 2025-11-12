@@ -14,6 +14,7 @@ import {
   Eye,
   Printer,
 } from "lucide-react";
+import html2pdf from "html2pdf.js";
 import Payslip from "./Payslip";
 
 interface PayrollRecord {
@@ -94,6 +95,7 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
   const [selectedPayslip, setSelectedPayslip] = useState<PayrollRecord | null>(null);
   const [company, setCompany] = useState<Company | null>(null);
   const [loadingCompany, setLoadingCompany] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
@@ -341,6 +343,42 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
       printWindow.print();
       printWindow.close();
     }, 250);
+  };
+
+  const handleExportPdf = async () => {
+    if (!selectedPayslip) return;
+
+    setExportingPdf(true);
+    try {
+      const element = document.getElementById("payslip-content");
+      if (!element) {
+        console.error("Payslip content not found");
+        return;
+      }
+
+      const opt = {
+        margin: [10, 10, 10, 10],
+        filename: `Payslip_${selectedPayslip.employee.firstName}_${selectedPayslip.employee.lastName}_${selectedPayslip.period}.pdf`,
+        image: { type: "jpeg", quality: 0.98 },
+        html2canvas: {
+          scale: 2,
+          useCORS: true,
+          letterRendering: true
+        },
+        jsPDF: {
+          unit: "mm",
+          format: "a4",
+          orientation: "portrait"
+        },
+      };
+
+      await html2pdf().set(opt).from(element).save();
+    } catch (error) {
+      console.error("Failed to export PDF:", error);
+      alert("Failed to export PDF. Please try again.");
+    } finally {
+      setExportingPdf(false);
+    }
   };
 
   return (
@@ -762,8 +800,26 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
               <h3 className="text-lg font-semibold text-gray-900">Employee Payslip</h3>
               <div className="flex items-center gap-2">
                 <button
+                  onClick={handleExportPdf}
+                  disabled={exportingPdf}
+                  className="flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {exportingPdf ? (
+                    <>
+                      <div className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full mr-2"></div>
+                      Exporting...
+                    </>
+                  ) : (
+                    <>
+                      <Download className="h-4 w-4 mr-2" />
+                      Download PDF
+                    </>
+                  )}
+                </button>
+                <button
                   onClick={handlePrintPayslip}
-                  className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                  disabled={exportingPdf}
+                  className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
                 >
                   <Printer className="h-4 w-4 mr-2" />
                   Print
@@ -771,6 +827,7 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
                 <button
                   onClick={() => setSelectedPayslip(null)}
                   className="text-gray-400 hover:text-gray-600"
+                  disabled={exportingPdf}
                 >
                   <X className="h-5 w-5" />
                 </button>
