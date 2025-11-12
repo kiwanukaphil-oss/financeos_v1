@@ -19,6 +19,7 @@ import { Button } from "../../ui/button";
 import { Badge } from "../../ui/badge";
 import { Input } from "../../ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui/select";
+import SalaryAdvanceForm from "./SalaryAdvanceForm";
 
 interface SalaryAdvancesProps {
   companyId: string;
@@ -440,24 +441,17 @@ const SalaryAdvances: React.FC<SalaryAdvancesProps> = ({ companyId }) => {
         </div>
       )}
 
-      {/* Create Modal Placeholder */}
+      {/* Create Form */}
       {showCreateModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <Card className="max-w-2xl w-full">
-            <CardHeader>
-              <CardTitle>Create New Salary Advance</CardTitle>
-              <CardDescription>
-                This form will be implemented in the next step
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <p className="text-gray-600 mb-4">
-                The salary advance creation form is being built and will be available shortly.
-              </p>
-              <Button onClick={() => setShowCreateModal(false)}>Close</Button>
-            </CardContent>
-          </Card>
-        </div>
+        <SalaryAdvanceForm
+          companyId={companyId}
+          onClose={() => setShowCreateModal(false)}
+          onSuccess={() => {
+            setShowCreateModal(false);
+            loadAdvances();
+            loadStats();
+          }}
+        />
       )}
 
       {/* Detail Modal Placeholder */}
