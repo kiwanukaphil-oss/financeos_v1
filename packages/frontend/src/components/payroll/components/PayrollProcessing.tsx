@@ -11,7 +11,10 @@ import {
   TrendingUp,
   Trash2,
   X,
+  Eye,
+  Printer,
 } from "lucide-react";
+import Payslip from "./Payslip";
 
 interface PayrollRecord {
   id: string;
@@ -32,6 +35,30 @@ interface PayrollRecord {
   advanceRepayment: number;
   otherDeductions: number;
   netPay: number;
+  employeeSnapshot?: {
+    employeeId: string;
+    firstName: string;
+    lastName: string;
+    jobTitle?: string;
+    department?: string;
+    employmentType: string;
+  };
+  taxRatesSnapshot?: {
+    jurisdiction: string;
+    nssfRate?: number;
+    payeTaxConfig?: string;
+  };
+}
+
+interface Company {
+  id: string;
+  name: string;
+  code?: string;
+  address?: string;
+  city?: string;
+  country?: string;
+  phone?: string;
+  email?: string;
 }
 
 interface PayrollSummary {
@@ -64,6 +91,9 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
   const [showBulkImport, setShowBulkImport] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [selectedPayslip, setSelectedPayslip] = useState<PayrollRecord | null>(null);
+  const [company, setCompany] = useState<Company | null>(null);
+  const [loadingCompany, setLoadingCompany] = useState(false);
 
   const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
@@ -118,10 +148,33 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
     }
   };
 
+  // Load company information
+  const loadCompany = async () => {
+    if (!selectedCompanyId) return;
+
+    setLoadingCompany(true);
+    try {
+      const response = await fetch(`${API_URL}/api/companies/${selectedCompanyId}`);
+      const data = await response.json();
+
+      if (data.success) {
+        setCompany(data.company);
+      }
+    } catch (error) {
+      console.error("Failed to load company:", error);
+    } finally {
+      setLoadingCompany(false);
+    }
+  };
+
   useEffect(() => {
     loadPayroll();
     loadSummary();
   }, [selectedCompanyId, selectedPeriod]);
+
+  useEffect(() => {
+    loadCompany();
+  }, [selectedCompanyId]);
 
   const handleBulkImport = async () => {
     if (!bulkImportFile || !selectedCompanyId || !selectedPeriod) {
@@ -246,6 +299,48 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
 
   const formatCurrency = (amount: number) => {
     return `UGX ${amount.toLocaleString()}`;
+  };
+
+  const handleViewPayslip = (record: PayrollRecord) => {
+    setSelectedPayslip(record);
+  };
+
+  const handlePrintPayslip = () => {
+    const printContent = document.getElementById("payslip-content");
+    if (!printContent) return;
+
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) return;
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Payslip - ${selectedPayslip?.employee.firstName} ${selectedPayslip?.employee.lastName}</title>
+          <style>
+            body {
+              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+              margin: 0;
+              padding: 20px;
+            }
+            @media print {
+              body { margin: 0; }
+              @page { margin: 1cm; }
+            }
+          </style>
+        </head>
+        <body>
+          ${printContent.outerHTML}
+        </body>
+      </html>
+    `);
+
+    printWindow.document.close();
+    printWindow.focus();
+    setTimeout(() => {
+      printWindow.print();
+      printWindow.close();
+    }, 250);
   };
 
   return (
@@ -499,13 +594,22 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
                         {formatCurrency(Number(record.netPay))}
                       </td>
                       <td className="px-4 py-4 whitespace-nowrap text-center">
-                        <button
-                          onClick={() => handleDeleteRecord(record)}
-                          className="text-red-600 hover:text-red-900"
-                          title="Delete this record"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        <div className="flex items-center justify-center gap-2">
+                          <button
+                            onClick={() => handleViewPayslip(record)}
+                            className="text-blue-600 hover:text-blue-900"
+                            title="View payslip"
+                          >
+                            <Eye className="h-4 w-4" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteRecord(record)}
+                            className="text-red-600 hover:text-red-900"
+                            title="Delete this record"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -645,6 +749,35 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
                   </>
                 )}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Payslip Modal */}
+      {selectedPayslip && company && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 overflow-y-auto">
+          <div className="bg-white rounded-lg shadow-xl max-w-5xl w-full my-8">
+            <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-gray-900">Employee Payslip</h3>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handlePrintPayslip}
+                  className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                >
+                  <Printer className="h-4 w-4 mr-2" />
+                  Print
+                </button>
+                <button
+                  onClick={() => setSelectedPayslip(null)}
+                  className="text-gray-400 hover:text-gray-600"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+            <div className="overflow-y-auto" style={{ maxHeight: "calc(100vh - 200px)" }}>
+              <Payslip payrollRecord={selectedPayslip} company={company} />
             </div>
           </div>
         </div>
