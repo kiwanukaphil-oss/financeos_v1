@@ -5,9 +5,8 @@
  * Handles salary advances given to employees with automatic repayment tracking
  */
 
-import { PrismaClient, SalaryAdvance, Prisma } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import { SalaryAdvance, Prisma } from '@prisma/client';
+import prisma from '../../config/prisma';
 
 export interface CreateSalaryAdvanceData {
   employeeId: string;

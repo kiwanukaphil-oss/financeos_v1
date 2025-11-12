@@ -6,11 +6,12 @@
  * Integrates with PAYECalculator for automatic tax calculations
  */
 
-import { PrismaClient, PayrollRecord, Employee, Prisma } from '@prisma/client';
+import { PayrollRecord, Employee, Prisma } from '@prisma/client';
 import { PAYECalculator } from './PAYECalculator';
 import { deductionService } from './DeductionService';
-
-const prisma = new PrismaClient();
+import { salaryAdvanceService } from './SalaryAdvanceService';
+import prisma from '../../config/prisma';
+import { recomputeNetPayForUpdate } from './payrollMath';
 
 export interface CreatePayrollRecordData {
   employeeId: string;
@@ -153,6 +154,19 @@ export class PayrollService {
       }
     }
 
+    // Auto-include monthly salary advance repayments when not explicitly provided
+    let advanceRepayment = data.advanceRepayment ?? 0;
+    if (data.advanceRepayment === undefined) {
+      try {
+        const autoRepayment = await salaryAdvanceService.getTotalMonthlyRepayment(
+          data.employeeId
+        );
+        advanceRepayment = autoRepayment;
+      } catch (error) {
+        console.error('Failed to calculate salary advance repayment:', error);
+      }
+    }
+
     // Create employee snapshot for historical accuracy
     const employeeSnapshot = {
       employeeId: employee.employeeId,
@@ -208,7 +222,7 @@ export class PayrollService {
       calculation.paye +
       wht +
       (data.savings ?? 0) +
-      (data.advanceRepayment ?? 0) +
+      advanceRepayment +
       otherDeductions;
     const finalNetPay = calculation.grossSalary - totalDeductions;
 
@@ -225,7 +239,7 @@ export class PayrollService {
         paye: new Prisma.Decimal(data.paye ?? calculation.paye),
         wht: new Prisma.Decimal(wht),
         savings: new Prisma.Decimal(data.savings ?? 0),
-        advanceRepayment: new Prisma.Decimal(data.advanceRepayment ?? 0),
+        advanceRepayment: new Prisma.Decimal(advanceRepayment),
         otherDeductions: new Prisma.Decimal(otherDeductions),
         expenseFunction: calculation.expenseFunction,
         glPeriod: data.period, // For GL reconciliation
@@ -370,11 +384,33 @@ export class PayrollService {
         data
       );
 
+      const recomputed = recomputeNetPayForUpdate({
+        calculation: {
+          grossSalary: calculation.grossSalary,
+          nssf: calculation.nssf,
+          paye: data.paye ?? calculation.paye,
+        },
+        employmentType: existing.employee.employmentType,
+        existing: {
+          wht: Number(existing.wht),
+          savings: Number(existing.savings),
+          advanceRepayment: Number(existing.advanceRepayment),
+          otherDeductions: Number(existing.otherDeductions),
+        },
+        overrides: {
+          wht: data.wht,
+          savings: data.savings,
+          advanceRepayment: data.advanceRepayment,
+          otherDeductions: data.otherDeductions,
+          paye: data.paye,
+        },
+      });
+
       updateData = {
         grossSalary: new Prisma.Decimal(calculation.grossSalary),
-        netPay: new Prisma.Decimal(calculation.netPay),
-        nssf: new Prisma.Decimal(calculation.nssf),
-        paye: new Prisma.Decimal(data.paye ?? calculation.paye),
+        netPay: new Prisma.Decimal(recomputed.netPay),
+        nssf: new Prisma.Decimal(recomputed.nssf),
+        paye: new Prisma.Decimal(recomputed.paye),
       };
     }
 

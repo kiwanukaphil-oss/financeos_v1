@@ -1,4 +1,4 @@
-import app from "./app"; // Import the Express app configuration
+﻿import app from "./app"; // Import the Express app configuration
 import http from "http";
 import { initializeCleanupService } from "./services/cleanup-service";
 import { testDatabaseConnection } from "./config/database"; // Assuming this is the correct path
@@ -20,15 +20,15 @@ async function startServer() {
     const isDbConnected = await testDatabaseConnection();
     if (!isDbConnected) {
       console.error(
-        "❌ Database connection failed. The application cannot start."
+        "Database connection failed. The application cannot start."
       );
       process.exit(1); // Exit the process with a failure code
     }
-    console.log("✅ Database connection successful.");
+    console.log("Database connection successful.");
 
     // 2. Start listening for HTTP requests
     server.listen(PORT, () => {
-      console.log(`🚀 API Server is running on http://localhost:${PORT}`);
+      console.log(`API Server is running on http://localhost:${PORT}`);
       console.log(`   Environment: ${process.env.NODE_ENV || "development"}`);
 
       // 3. Initialize background services now that the server is running
@@ -37,7 +37,7 @@ async function startServer() {
       // --- Important Note on Running the Application ---
       console.log("\n---");
       console.log(
-        "✅ To run the full application, you need to start TWO processes:"
+        "To run the full application, you need to start TWO processes:"
       );
       console.log("   1. The API Server (this process)");
       console.log(
@@ -46,7 +46,7 @@ async function startServer() {
       console.log("---\n");
     });
   } catch (error) {
-    console.error("❌ An error occurred during server startup:", error);
+    console.error("An error occurred during server startup:", error);
     process.exit(1);
   }
 
@@ -62,3 +62,4 @@ async function startServer() {
 
 // Start the application
 startServer();
+

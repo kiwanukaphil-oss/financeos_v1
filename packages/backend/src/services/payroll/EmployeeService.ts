@@ -9,9 +9,8 @@
  * - Contract expiry monitoring
  */
 
-import { PrismaClient, Employee, Prisma } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import { Employee, Prisma } from '@prisma/client';
+import prisma from '../../config/prisma';
 
 export interface CreateEmployeeData {
   companyId: string;

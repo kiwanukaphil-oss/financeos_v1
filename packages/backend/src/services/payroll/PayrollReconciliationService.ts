@@ -1,4 +1,4 @@
-// services/payroll/PayrollReconciliationService.ts
+﻿// services/payroll/PayrollReconciliationService.ts
 /**
  * Payroll to GL Reconciliation Service
  *
@@ -8,9 +8,8 @@
  * Ensures payroll integrity and compliance
  */
 
-import { PrismaClient, Prisma } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import { Prisma } from '@prisma/client';
+import prisma from '../../config/prisma';
 
 export interface ReconciliationResult {
   companyId: string;
@@ -60,7 +59,7 @@ export class PayrollReconciliationService {
     period: string,
     payrollAccountCode?: string
   ): Promise<ReconciliationResult> {
-    console.log(`🔄 Starting payroll reconciliation for ${companyId} period ${period}`);
+    console.log(`Starting payroll reconciliation for ${companyId} period ${period}`);
 
     // Step 1: Get GL payroll total
     const glResult = await this.getGLPayrollTotal(companyId, period, payrollAccountCode);
@@ -98,7 +97,7 @@ export class PayrollReconciliationService {
       status: isReconciled ? 'active' : 'under_review',
     });
 
-    console.log(`✅ Reconciliation complete: ${isReconciled ? 'MATCHED' : 'VARIANCE DETECTED'}`);
+    console.log(`Reconciliation complete: ${isReconciled ? 'MATCHED' : 'VARIANCE DETECTED'}`);
     console.log(`   GL Total: ${glResult.total.toFixed(2)}`);
     console.log(`   Payroll Total: ${payrollTotal.toFixed(2)}`);
     console.log(`   Variance: ${variance.toFixed(2)} (${variancePercent.toFixed(2)}%)`);
@@ -202,9 +201,11 @@ export class PayrollReconciliationService {
       ...new Set(result.map((line) => line.account.accountCode)),
     ];
 
-    console.log(
-      `   📊 GL Payroll: ${total.toFixed(2)} from accounts: ${accountsUsed.join(', ')}`
-    );
+    console.log(`   GL Payroll: ${total.toFixed(2)} from accounts: ${accountsUsed.join(', ')}`);
+
+
+
+
 
     return { total, accountsUsed };
   }
@@ -219,7 +220,8 @@ export class PayrollReconciliationService {
     });
 
     const total = Number(result._sum.grossSalary || 0);
-    console.log(`   📊 Payroll System: ${total.toFixed(2)}`);
+
+    console.log(`   Payroll System: ${total.toFixed(2)}`);
     return total;
   }
 
@@ -261,9 +263,9 @@ export class PayrollReconciliationService {
 
     const total = rd + sm + ga;
 
-    console.log(`   📊 Function Allocation:`);
-    console.log(`      R&D: ${rd.toFixed(2)} (${total > 0 ? ((rd / total) * 100).toFixed(1) : 0}%)`);
-    console.log(`      S&M: ${sm.toFixed(2)} (${total > 0 ? ((sm / total) * 100).toFixed(1) : 0}%)`);
+
+    console.log(`   Function Allocation:`);
+
     console.log(`      G&A: ${ga.toFixed(2)} (${total > 0 ? ((ga / total) * 100).toFixed(1) : 0}%)`);
 
     return { rd, sm, ga, total };
@@ -430,3 +432,5 @@ export class PayrollReconciliationService {
 }
 
 export const payrollReconciliationService = new PayrollReconciliationService();
+
+

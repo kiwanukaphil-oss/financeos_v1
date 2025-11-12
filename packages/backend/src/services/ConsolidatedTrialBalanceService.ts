@@ -288,6 +288,14 @@ export class ConsolidatedTrialBalanceService {
         consolidatedTB.push(reEntry);
       }
 
+      // Add calculated Deferred Revenue from credit balance on A/R (10050)
+      // This also zeros out the A/R credit balance (double-entry adjustment)
+      const deferredRevenueEntry = this.computeDeferredRevenueFromAR(consolidatedTB);
+      if (deferredRevenueEntry) {
+        consolidatedTB.push(deferredRevenueEntry);
+        console.log(`   💰 Added Deferred Revenue: ${deferredRevenueEntry.creditBalance.toFixed(2)}, A/R adjusted to reflect only debit balance`);
+      }
+
       // 7. Filter out zero balance accounts (optional - keep for now but filter in frontend)
       // Note: We keep all accounts here for accurate totals calculation
       const allAccounts = consolidatedTB;
@@ -342,6 +350,85 @@ export class ConsolidatedTrialBalanceService {
       console.error("❌ Consolidated TB generation failed:", error);
       throw error;
     }
+  }
+
+  /**
+   * Compute Deferred Revenue from any credit balance on Accounts Receivable (10050)
+   * When A/R has a credit balance, it represents customer prepayments (unearned revenue)
+   * This should be reclassified as Deferred Revenue (a liability)
+   *
+   * DOUBLE-ENTRY LOGIC:
+   * - Extracts the credit balance from A/R and creates a Deferred Revenue liability
+   * - Adjusts A/R to remove the credit balance, showing only the debit portion
+   */
+  private computeDeferredRevenueFromAR(
+    trialBalance: ConsolidatedTBEntry[]
+  ): ConsolidatedTBEntry | null {
+    // Find A/R account (10050)
+    const arAccount = trialBalance.find(
+      (entry) => entry.accountCode === '10050'
+    );
+
+    if (!arAccount) {
+      console.log(`   ℹ️  Account 10050 (A/R) not found, skipping Deferred Revenue calculation`);
+      return null;
+    }
+
+    // Check if A/R has a credit balance (negative net balance for an asset)
+    // A/R is an asset with debit normal balance, so negative netBalance = credit balance
+    const arCreditBalance = arAccount.netBalance < 0 ? Math.abs(arAccount.netBalance) : 0;
+
+    if (arCreditBalance < 0.01) {
+      console.log(`   ℹ️  No credit balance on A/R (10050), no Deferred Revenue to recognize`);
+      return null;
+    }
+
+    console.log(`   💰 Found credit balance on A/R (10050): ${arCreditBalance.toFixed(2)}`);
+    console.log(`   💰 Original A/R: Debit ${arAccount.debitBalance.toFixed(2)}, Credit ${arAccount.creditBalance.toFixed(2)}, Net ${arAccount.netBalance.toFixed(2)}`);
+
+    // STEP 1: Adjust A/R to remove the credit balance (zero it out)
+    // The original A/R has creditBalance > debitBalance (resulting in negative net)
+    // We want to remove the credit balance, leaving only debit balance if any exists
+    const originalArDebit = arAccount.debitBalance;
+    const originalArCredit = arAccount.creditBalance;
+
+    // After adjustment, A/R should only show the debit portion
+    // If there's any debit remaining after netting, show it; otherwise zero
+    const adjustedArDebit = originalArDebit > 0 ? originalArDebit : 0;
+    const adjustedArCredit = 0; // Remove all credit
+    const adjustedArNet = adjustedArDebit - adjustedArCredit;
+
+    // Update the A/R account in place
+    arAccount.debitBalance = adjustedArDebit;
+    arAccount.creditBalance = adjustedArCredit;
+    arAccount.netBalance = adjustedArNet;
+
+    console.log(`   💰 Adjusted A/R: Debit ${adjustedArDebit.toFixed(2)}, Credit ${adjustedArCredit.toFixed(2)}, Net ${adjustedArNet.toFixed(2)}`);
+
+    // STEP 2: Create Deferred Revenue liability entry
+    // Deferred Revenue is a liability with credit normal balance
+    return {
+      accountCode: '2050',
+      accountName: 'Deferred Revenue (from A/R credit balance)',
+      accountType: 'Liabilities',
+      debitBalance: 0,
+      creditBalance: arCreditBalance,
+      netBalance: -arCreditBalance, // Negative for liability (credit balance)
+      companyBreakdown: [
+        {
+          companyId: 'CALCULATED',
+          companyName: 'Reclassified from A/R credit balance',
+          originalCurrency: 'Consolidated',
+          originalDebit: 0,
+          originalCredit: arCreditBalance,
+          exchangeRate: 1.0,
+          rateType: 'calculated',
+          translatedDebit: 0,
+          translatedCredit: arCreditBalance,
+        },
+      ],
+      isEliminated: false,
+    };
   }
 
   /**

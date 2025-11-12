@@ -37,7 +37,10 @@
       "Bash(npx ts-node:*)",
       "Bash(python:*)",
       "Bash(NUL)",
-      "Bash(del nul packagesbackendnul packagesbackendsrcservicesconsolidationEngine.ts)"
+      "Bash(del nul packagesbackendnul packagesbackendsrcservicesconsolidationEngine.ts)",
+      "Bash(node -e:*)",
+      "Bash(npx prisma generate:*)",
+      "Bash(git restore:*)"
     ],
     "deny": [],
     "ask": []

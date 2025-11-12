@@ -16,8 +16,12 @@ import { payrollService } from '../services/payroll/PayrollService';
 import { payrollReconciliationService } from '../services/payroll/PayrollReconciliationService';
 import { PAYECalculator } from '../services/payroll/PAYECalculator';
 import { salaryAdvanceService } from '../services/payroll/SalaryAdvanceService';
+import { isNonNegNumber, isValidPeriod } from '../utils/validation';
+import { bulkImportSchema, createPayrollRecordSchema, reconcileSchema } from '../validation/payrollSchemas';
 
 const router = Router();
+
+// Validators centralised in utils/validation
 
 // ============================================
 // EMPLOYEE MANAGEMENT ROUTES
@@ -232,7 +236,12 @@ router.get('/contracts/expiring', async (req: Request, res: Response) => {
  */
 router.post('/records', async (req: Request, res: Response) => {
   try {
-    const record = await payrollService.createPayrollRecord(req.body);
+    const parsed = createPayrollRecordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, error: parsed.error.flatten() });
+    }
+
+    const record = await payrollService.createPayrollRecord(parsed.data);
     res.status(201).json({
       success: true,
       record,
@@ -251,21 +260,13 @@ router.post('/records', async (req: Request, res: Response) => {
  */
 router.post('/bulk-import', async (req: Request, res: Response) => {
   try {
-    const { companyId, period, payDate, records } = req.body;
-
-    if (!companyId || !period || !payDate || !records) {
-      return res.status(400).json({
-        success: false,
-        error: 'companyId, period, payDate, and records are required',
-      });
+    const parsed = bulkImportSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, error: parsed.error.flatten() });
     }
 
-    const result = await payrollService.bulkImportPayroll(
-      companyId,
-      period,
-      new Date(payDate),
-      records
-    );
+    const { companyId, period, payDate, records } = parsed.data;
+    const result = await payrollService.bulkImportPayroll(companyId, period, payDate, records);
 
     res.json({
       success: true,
@@ -294,6 +295,10 @@ router.get('/records/:period', async (req: Request, res: Response) => {
       });
     }
 
+    if (!isValidPeriod(req.params.period)) {
+      return res.status(400).json({ success: false, error: 'period must be YYYY-MM' });
+    }
+
     const records = await payrollService.getPayrollByPeriod(
       companyId as string,
       req.params.period
@@ -318,6 +323,9 @@ router.get('/records/:period', async (req: Request, res: Response) => {
  */
 router.get('/records/:employeeId/:period', async (req: Request, res: Response) => {
   try {
+    if (!isValidPeriod(req.params.period)) {
+      return res.status(400).json({ success: false, error: 'period must be YYYY-MM' });
+    }
     const record = await payrollService.getEmployeePayroll(
       req.params.employeeId,
       req.params.period
@@ -400,6 +408,10 @@ router.get('/summary/:period', async (req: Request, res: Response) => {
       });
     }
 
+    if (!isValidPeriod(req.params.period)) {
+      return res.status(400).json({ success: false, error: 'period must be YYYY-MM' });
+    }
+
     const summary = await payrollService.getPayrollSummary(
       companyId as string,
       req.params.period
@@ -424,10 +436,14 @@ router.get('/summary/:period', async (req: Request, res: Response) => {
 router.get('/employee-history/:employeeId', async (req: Request, res: Response) => {
   try {
     const { limit = '12' } = req.query;
+    const parsedLimit = parseInt(limit as string, 10);
+    if (!Number.isFinite(parsedLimit) || parsedLimit <= 0) {
+      return res.status(400).json({ success: false, error: 'limit must be a positive integer' });
+    }
 
     const history = await payrollService.getEmployeePayrollHistory(
       req.params.employeeId,
-      parseInt(limit as string)
+      parsedLimit
     );
 
     res.json({
@@ -453,20 +469,13 @@ router.get('/employee-history/:employeeId', async (req: Request, res: Response) 
  */
 router.post('/reconcile', async (req: Request, res: Response) => {
   try {
-    const { companyId, period, payrollAccountCode } = req.body;
-
-    if (!companyId || !period) {
-      return res.status(400).json({
-        success: false,
-        error: 'companyId and period are required',
-      });
+    const parsed = reconcileSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, error: parsed.error.flatten() });
     }
 
-    const reconciliation = await payrollReconciliationService.reconcilePayrollToGL(
-      companyId,
-      period,
-      payrollAccountCode
-    );
+    const { companyId, period, payrollAccountCode } = parsed.data;
+    const reconciliation = await payrollReconciliationService.reconcilePayrollToGL(companyId, period, payrollAccountCode);
 
     res.json({
       success: true,

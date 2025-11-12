@@ -6,9 +6,8 @@
  * Provides "Other Deductions" management for payroll
  */
 
-import { PrismaClient, DeductionTemplate, EmployeeDeduction } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import { DeductionTemplate, EmployeeDeduction } from '@prisma/client';
+import prisma from '../../config/prisma';
 
 export interface CreateDeductionTemplateData {
   companyId: string;

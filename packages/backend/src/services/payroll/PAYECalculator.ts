@@ -114,7 +114,7 @@ export class PAYECalculator {
 
     return {
       chargeableIncome,
-      taxBracket: this.formatBracketRange(bracket),
+      taxBracket: this.formatBracketRangeClean(bracket),
       taxRate: bracket.rate,
       taxAmount: Math.round(taxAmount),
       netIncome: Math.round(netIncome),
@@ -249,6 +249,13 @@ export class PAYECalculator {
       : null;
 
     return { bracket, nextBracket, distanceToNextBracket };
+  }
+
+  // Clean replacement for display to avoid encoding artifacts
+  private static formatBracketRangeClean(bracket: PAYETaxBracket): string {
+    const min = bracket.min.toLocaleString('en-UG');
+    const max = bracket.max === null ? 'Infinity' : bracket.max.toLocaleString('en-UG');
+    return `UGX ${min} - ${max}`;
   }
 }
 

@@ -37,7 +37,7 @@ async function testFXReserve() {
       throw new Error(`Failed to fetch: ${response.statusText}`);
     }
 
-    const data = await response.json();
+    const data = await response.json() as any;
     const tb = data.trialBalance;
 
     console.log('📊 Analysis:\n');
