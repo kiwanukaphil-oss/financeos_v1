@@ -8,6 +8,7 @@ import {
   TrendingUp,
   Building2,
   MinusCircle,
+  Wallet,
 } from "lucide-react";
 import EmployeeList from "./components/EmployeeList";
 import PayrollProcessing from "./components/PayrollProcessing";
@@ -15,8 +16,9 @@ import PayrollReconciliation from "./components/PayrollReconciliation";
 import PAYECalculator from "./components/PAYECalculator";
 import PayrollReports from "./components/PayrollReports";
 import DeductionsManagement from "./components/DeductionsManagement";
+import SalaryAdvances from "./components/SalaryAdvances";
 
-type PayrollTab = "employees" | "payroll" | "deductions" | "reconciliation" | "calculator" | "reports";
+type PayrollTab = "employees" | "payroll" | "deductions" | "advances" | "reconciliation" | "calculator" | "reports";
 
 interface Company {
   id: string;
@@ -77,6 +79,12 @@ const PayrollManagement = () => {
       description: "Manage other deductions",
     },
     {
+      id: "advances" as PayrollTab,
+      name: "Salary Advances",
+      icon: Wallet,
+      description: "Manage employee advances",
+    },
+    {
       id: "reconciliation" as PayrollTab,
       name: "Reconciliation",
       icon: FileCheck,
@@ -104,12 +112,14 @@ const PayrollManagement = () => {
         return <PayrollProcessing selectedCompanyId={selectedCompanyId} />;
       case "deductions":
         return <DeductionsManagement selectedCompanyId={selectedCompanyId} />;
+      case "advances":
+        return <SalaryAdvances companyId={selectedCompanyId} />;
       case "reconciliation":
         return <PayrollReconciliation selectedCompanyId={selectedCompanyId} />;
       case "calculator":
         return <PAYECalculator />;
       case "reports":
-        return <PayrollReports />;
+        return <PayrollReports companyId={selectedCompanyId} />;
       default:
         return <EmployeeList selectedCompanyId={selectedCompanyId} />;
     }
