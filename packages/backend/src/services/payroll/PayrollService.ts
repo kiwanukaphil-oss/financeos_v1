@@ -321,7 +321,7 @@ export class PayrollService {
     const finalNetPay = calculation.grossSalary - totalDeductions;
 
     // Create record
-    return await prisma.payrollRecord.create({
+    const payrollRecord = await prisma.payrollRecord.create({
       data: {
         employeeId: data.employeeId,
         companyId: data.companyId,
@@ -345,6 +345,32 @@ export class PayrollService {
         adjustmentDetails: adjustmentDetails,
       },
     });
+
+    // Record salary advance repayments against active advances
+    if (advanceRepayment > 0) {
+      try {
+        const activeAdvances = await salaryAdvanceService.getActiveAdvances(data.employeeId);
+
+        // Distribute the total repayment across all active advances
+        let remainingRepayment = advanceRepayment;
+        for (const advance of activeAdvances) {
+          if (remainingRepayment <= 0) break;
+
+          const repaymentForThisAdvance = Math.min(
+            remainingRepayment,
+            Number(advance.monthlyRepayment)
+          );
+
+          await salaryAdvanceService.recordRepayment(advance.id, repaymentForThisAdvance);
+          remainingRepayment -= repaymentForThisAdvance;
+        }
+      } catch (error) {
+        console.error('Failed to record salary advance repayments:', error);
+        // Don't fail the entire payroll creation, just log the error
+      }
+    }
+
+    return payrollRecord;
   }
 
   /**
