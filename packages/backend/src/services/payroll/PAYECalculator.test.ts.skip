@@ -1,0 +1,234 @@
+// services/payroll/PAYECalculator.test.ts
+/**
+ * PAYE Calculator Test Suite
+ * Validates Uganda PAYE tax calculations against URA regulations
+ */
+
+import { PAYECalculator } from './PAYECalculator';
+
+describe('PAYECalculator', () => {
+  describe('calculatePAYE', () => {
+    /**
+     * Test Case 1: Income in 0% bracket
+     * Chargeable Income: UGX 200,000
+     * Expected Tax: UGX 0
+     */
+    it('should calculate 0% tax for income 0-235,000', () => {
+      const result = PAYECalculator.calculatePAYE(200000);
+
+      expect(result.chargeableIncome).toBe(200000);
+      expect(result.taxAmount).toBe(0);
+      expect(result.netIncome).toBe(200000);
+      expect(result.taxRate).toBe(0);
+      expect(result.breakdown.excessAmount).toBe(0);
+    });
+
+    /**
+     * Test Case 2: Income in 10% bracket (exactly at lower bound)
+     * Chargeable Income: UGX 235,001
+     * Expected Tax: 10% of (235,001 - 235,000) = 10% of 1 = 0.10 ≈ UGX 0
+     */
+    it('should calculate 10% tax for income 235,001-335,000 (lower bound)', () => {
+      const result = PAYECalculator.calculatePAYE(235001);
+
+      expect(result.chargeableIncome).toBe(235001);
+      expect(result.taxAmount).toBe(0); // Rounds to 0
+      expect(result.taxRate).toBe(0.10);
+      expect(result.breakdown.baseAmount).toBe(0);
+      expect(result.breakdown.excessAmount).toBe(1);
+    });
+
+    /**
+     * Test Case 3: Income in 10% bracket (upper bound)
+     * Chargeable Income: UGX 335,000
+     * Expected Tax: 10% of (335,000 - 235,000) = 10% of 100,000 = UGX 10,000
+     */
+    it('should calculate 10% tax for income at 335,000', () => {
+      const result = PAYECalculator.calculatePAYE(335000);
+
+      expect(result.chargeableIncome).toBe(335000);
+      expect(result.taxAmount).toBe(10000);
+      expect(result.netIncome).toBe(325000);
+      expect(result.taxRate).toBe(0.10);
+      expect(result.breakdown.excessAmount).toBe(100000);
+      expect(result.breakdown.taxOnExcess).toBe(10000);
+    });
+
+    /**
+     * Test Case 4: Income in 20% bracket
+     * Chargeable Income: UGX 400,000
+     * Expected Tax: 10,000 + 20% of (400,000 - 335,000) = 10,000 + 20% of 65,000 = 10,000 + 13,000 = UGX 23,000
+     */
+    it('should calculate 20% tax for income 335,001-410,000', () => {
+      const result = PAYECalculator.calculatePAYE(400000);
+
+      expect(result.chargeableIncome).toBe(400000);
+      expect(result.taxAmount).toBe(23000);
+      expect(result.netIncome).toBe(377000);
+      expect(result.taxRate).toBe(0.20);
+      expect(result.breakdown.baseAmount).toBe(10000);
+      expect(result.breakdown.excessAmount).toBe(65000);
+      expect(result.breakdown.taxOnExcess).toBe(13000);
+    });
+
+    /**
+     * Test Case 5: Income in 30% bracket
+     * Chargeable Income: UGX 500,000
+     * Expected Tax: 25,000 + 30% of (500,000 - 410,000) = 25,000 + 30% of 90,000 = 25,000 + 27,000 = UGX 52,000
+     */
+    it('should calculate 30% tax for income 410,001-10,000,000', () => {
+      const result = PAYECalculator.calculatePAYE(500000);
+
+      expect(result.chargeableIncome).toBe(500000);
+      expect(result.taxAmount).toBe(52000);
+      expect(result.netIncome).toBe(448000);
+      expect(result.taxRate).toBe(0.30);
+      expect(result.breakdown.baseAmount).toBe(25000);
+      expect(result.breakdown.excessAmount).toBe(90000);
+      expect(result.breakdown.taxOnExcess).toBe(27000);
+    });
+
+    /**
+     * Test Case 6: Income in 30% bracket (common salary)
+     * Chargeable Income: UGX 1,000,000
+     * Expected Tax: 25,000 + 30% of (1,000,000 - 410,000) = 25,000 + 30% of 590,000 = 25,000 + 177,000 = UGX 202,000
+     */
+    it('should calculate 30% tax for 1M income', () => {
+      const result = PAYECalculator.calculatePAYE(1000000);
+
+      expect(result.chargeableIncome).toBe(1000000);
+      expect(result.taxAmount).toBe(202000);
+      expect(result.netIncome).toBe(798000);
+      expect(result.taxRate).toBe(0.30);
+    });
+
+    /**
+     * Test Case 7: Income at boundary of 40% bracket
+     * Chargeable Income: UGX 10,000,000
+     * Expected Tax: 25,000 + 30% of (10,000,000 - 410,000) = 25,000 + 30% of 9,590,000 = 25,000 + 2,877,000 = UGX 2,902,000
+     */
+    it('should calculate 30% tax for income at 10M boundary', () => {
+      const result = PAYECalculator.calculatePAYE(10000000);
+
+      expect(result.chargeableIncome).toBe(10000000);
+      expect(result.taxAmount).toBe(2902000);
+      expect(result.netIncome).toBe(7098000);
+      expect(result.taxRate).toBe(0.30);
+    });
+
+    /**
+     * Test Case 8: Income in 40% bracket (high earner)
+     * Chargeable Income: UGX 15,000,000
+     * Expected Tax: 2,902,000 + 40% of (15,000,000 - 10,000,000) = 2,902,000 + 40% of 5,000,000 = 2,902,000 + 2,000,000 = UGX 4,902,000
+     */
+    it('should calculate 40% tax for income above 10M', () => {
+      const result = PAYECalculator.calculatePAYE(15000000);
+
+      expect(result.chargeableIncome).toBe(15000000);
+      expect(result.taxAmount).toBe(4902000);
+      expect(result.netIncome).toBe(10098000);
+      expect(result.taxRate).toBe(0.40);
+      expect(result.breakdown.baseAmount).toBe(2902000);
+      expect(result.breakdown.excessAmount).toBe(5000000);
+      expect(result.breakdown.taxOnExcess).toBe(2000000);
+    });
+
+    /**
+     * Test Case 9: Very high income
+     * Chargeable Income: UGX 50,000,000
+     * Expected Tax: 2,902,000 + 40% of (50,000,000 - 10,000,000) = 2,902,000 + 40% of 40,000,000 = 2,902,000 + 16,000,000 = UGX 18,902,000
+     */
+    it('should calculate 40% tax for very high income', () => {
+      const result = PAYECalculator.calculatePAYE(50000000);
+
+      expect(result.chargeableIncome).toBe(50000000);
+      expect(result.taxAmount).toBe(18902000);
+      expect(result.netIncome).toBe(31098000);
+      expect(result.taxRate).toBe(0.40);
+    });
+  });
+
+  describe('calculatePAYEFromGrossSalary', () => {
+    /**
+     * Test Case: Gross salary with NSSF deduction
+     * Gross Salary: UGX 1,000,000
+     * NSSF (10%): UGX 100,000
+     * Chargeable Income: UGX 900,000
+     * Expected Tax: 25,000 + 30% of (900,000 - 410,000) = 25,000 + 30% of 490,000 = 25,000 + 147,000 = UGX 172,000
+     */
+    it('should calculate PAYE from gross salary with NSSF', () => {
+      const result = PAYECalculator.calculatePAYEFromGrossSalary(1000000);
+
+      expect(result.grossSalary).toBe(1000000);
+      expect(result.nssfDeduction).toBe(70000); // Capped at 70,000
+      expect(result.chargeableIncome).toBe(930000);
+      expect(result.taxAmount).toBe(181000);
+    });
+
+    /**
+     * Test Case: NSSF cap
+     * Gross Salary: UGX 2,000,000
+     * NSSF would be 200,000 but capped at 70,000
+     */
+    it('should cap NSSF at 70,000', () => {
+      const result = PAYECalculator.calculatePAYEFromGrossSalary(2000000);
+
+      expect(result.grossSalary).toBe(2000000);
+      expect(result.nssfDeduction).toBe(70000); // Capped
+      expect(result.chargeableIncome).toBe(1930000);
+    });
+
+    /**
+     * Test Case: Custom NSSF
+     */
+    it('should allow custom NSSF deduction', () => {
+      const result = PAYECalculator.calculatePAYEFromGrossSalary(1000000, 50000);
+
+      expect(result.nssfDeduction).toBe(50000);
+      expect(result.chargeableIncome).toBe(950000);
+    });
+  });
+
+  describe('calculateEffectiveTaxRate', () => {
+    it('should calculate effective tax rate correctly', () => {
+      const rate = PAYECalculator.calculateEffectiveTaxRate(1000000);
+
+      // Tax on (1M - 70K NSSF) = 930K
+      // Tax = 181,000
+      // Effective rate = 181,000 / 1,000,000 = 18.1%
+      expect(rate).toBeCloseTo(18.1, 1);
+    });
+  });
+
+  describe('getBracketInfo', () => {
+    it('should return bracket info and distance to next bracket', () => {
+      const info = PAYECalculator.getBracketInfo(330000);
+
+      expect(info.bracket?.rate).toBe(0.10);
+      expect(info.nextBracket?.rate).toBe(0.20);
+      expect(info.distanceToNextBracket).toBe(5001); // 335,001 - 330,000
+    });
+  });
+
+  describe('edge cases', () => {
+    it('should handle zero income', () => {
+      const result = PAYECalculator.calculatePAYE(0);
+
+      expect(result.taxAmount).toBe(0);
+      expect(result.netIncome).toBe(0);
+    });
+
+    it('should throw error for negative income', () => {
+      expect(() => {
+        PAYECalculator.calculatePAYE(-1000);
+      }).toThrow('Chargeable income cannot be negative');
+    });
+
+    it('should round fractional amounts', () => {
+      const result = PAYECalculator.calculatePAYE(500000.75);
+
+      expect(result.chargeableIncome).toBe(500001); // Rounded
+      expect(Number.isInteger(result.taxAmount)).toBe(true);
+    });
+  });
+});

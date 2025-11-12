@@ -312,11 +312,14 @@ model Employee {
   companyId String
 
   // Employee identification
-  employeeId String  @unique // EMP-001
-  firstName  String
-  lastName   String
-  email      String?
-  phone      String?
+  employeeId  String  @unique // EMP-001
+  firstName   String
+  lastName    String
+  email       String?
+  phone       String?
+  tin         String? // Tax Identification Number
+  nssfNumber  String? // NSSF Number
+  gender      String? // Male or Female
 
   // Employment details
   hireDate   DateTime @db.Date
@@ -332,6 +335,22 @@ model Employee {
   baseSalary Decimal? @db.Decimal(12, 2)
   currency   String   @default("USD")
 
+  // Voluntary Savings (NEW)
+  hasSavings         Boolean  @default(false) // Whether employee opted for savings
+  savingsAmount      Decimal? @db.Decimal(12, 2) // Fixed amount per month
+  savingsRate        Decimal? @db.Decimal(5, 2) // Percentage of gross (alternative)
+  savingsType        String?  @default("fixed") // fixed or percentage
+  unitTrustFund      String? // Name of unit trust fund
+  unitTrustAccountNo String? // Account number at unit trust
+
+  // Bank Details (NEW)
+  bankName          String? // Name of employee's bank
+  bankBranch        String? // Branch name/code
+  bankAccountNumber String? // Account number for salary payments
+  bankAccountName   String? // Account name (may differ from employee name)
+  mobileMoneyNumber String? // Mobile money number (for countries like Uganda)
+  mobileMoneyName   String? // Mobile money provider (e.g., MTN, Airtel)
+
   // Contract management
   contractStartDate   DateTime? @db.Date
   contractEndDate     DateTime? @db.Date // NULL for permanent staff
@@ -346,8 +365,10 @@ model Employee {
   updatedAt DateTime @updatedAt
 
   // Relations
-  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  payrollRecords PayrollRecord[]
+  company            Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  payrollRecords     PayrollRecord[]
+  salaryAdvances     SalaryAdvance[]
+  employeeDeductions EmployeeDeduction[]
 
   @@index([companyId])
   @@index([status])
@@ -384,8 +405,21 @@ model PayrollRecord {
   // GL reconciliation
   glPeriod String? // Links to GL period for reconciliation
 
+  // Historical accuracy - Employee snapshot at time of processing
+  employeeSnapshot Json? // Captures employee state: employmentType, expenseClassification, jobTitle, department, etc.
+
+  // Calculation metadata for audit trail
+  calculationVersion String  @default("1.0") // Version of calculation engine used
+  taxRatesSnapshot   Json? // PAYE rates, NSSF rates, WHT rate at time of processing
+
+  // Manual adjustments tracking
+  hasManualAdjustments Boolean @default(false)
+  adjustmentReason     String?
+  adjustmentDetails    Json? // Details of what was manually adjusted
+
   // Audit
   createdAt DateTime @default(now())
+  createdBy String? // Who processed this payroll
 
   // Relations
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
@@ -397,6 +431,121 @@ model PayrollRecord {
   @@index([expenseFunction])
   @@index([companyId, period])
   @@map("payroll_records")
+}
+
+// NEW - Salary Advances (Track advances given to employees)
+model SalaryAdvance {
+  id         String @id @default(cuid())
+  employeeId String
+  companyId  String
+
+  // Advance details
+  advanceAmount    Decimal @db.Decimal(12, 2) // Total amount given
+  amountRepaid     Decimal @default(0) @db.Decimal(12, 2) // Amount repaid so far
+  balanceRemaining Decimal @db.Decimal(12, 2) // Balance still owed
+
+  // Repayment terms
+  repaymentMonths    Int // Number of months to repay
+  monthlyRepayment   Decimal  @db.Decimal(12, 2) // Fixed monthly repayment amount
+  interestRate       Decimal  @default(0) @db.Decimal(5, 2) // Annual interest rate (%)
+  startRepaymentDate DateTime @db.Date // When repayment starts
+
+  // Status tracking
+  status         String    @default("active") // active, completed, written_off
+  advanceDate    DateTime  @db.Date // Date advance was given
+  completionDate DateTime? @db.Date // Date when fully repaid
+
+  // Reason and approval
+  reason      String? // Why advance was requested
+  approvedBy  String? // Who approved the advance
+  approvalRef String? // Approval reference number
+
+  // Audit trail
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@index([companyId])
+  @@index([status])
+  @@index([employeeId, status])
+  @@index([companyId, status])
+  @@map("salary_advances")
+}
+
+// NEW - Deduction Templates (Manage recurring deduction types)
+model DeductionTemplate {
+  id        String @id @default(cuid())
+  companyId String
+
+  // Template details
+  deductionCode String // UNION_DUES, LOAN_REPAY, INSURANCE, etc.
+  deductionName String // "Union Membership Dues", "Staff Loan Repayment", etc.
+  description   String?
+
+  // Default values
+  defaultAmount Decimal? @db.Decimal(12, 2) // Fixed amount if applicable
+  defaultRate   Decimal? @db.Decimal(5, 2) // Percentage if applicable
+  calculationType String @default("fixed") // fixed, percentage
+
+  // GL Account mapping
+  glAccountCode String? // Which GL account this deduction posts to
+  glAccountName String?
+
+  // Status
+  isActive Boolean @default(true)
+
+  // Audit trail
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+
+  // Relations
+  employeeDeductions EmployeeDeduction[]
+
+  @@unique([companyId, deductionCode])
+  @@index([companyId])
+  @@index([isActive])
+  @@map("deduction_templates")
+}
+
+// NEW - Employee-specific deductions (Assign deductions to employees)
+model EmployeeDeduction {
+  id         String @id @default(cuid())
+  employeeId String
+  templateId String
+
+  // Deduction details (can override template defaults)
+  deductionAmount Decimal? @db.Decimal(12, 2) // Override fixed amount
+  deductionRate   Decimal? @db.Decimal(5, 2) // Override percentage
+
+  // Validity period
+  startDate DateTime  @db.Date
+  endDate   DateTime? @db.Date // NULL means ongoing
+
+  // Status
+  isActive Boolean @default(true)
+  status   String  @default("active") // active, paused, completed
+
+  // Notes
+  notes String? // Why this deduction was assigned
+
+  // Audit trail
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+
+  // Relations
+  employee Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  template DeductionTemplate @relation(fields: [templateId], references: [id])
+
+  @@index([employeeId])
+  @@index([templateId])
+  @@index([employeeId, isActive])
+  @@index([status])
+  @@map("employee_deductions")
 }
 
 // NEW - GL Upload Templates (Template Specification System)

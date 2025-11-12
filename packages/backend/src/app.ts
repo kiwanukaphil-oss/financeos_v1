@@ -5,6 +5,8 @@ import dotenv from "dotenv";
 import uploadRoutes from "./routes/upload";
 import companyRoutes from "./routes/company";
 import glUploadRoutes from "./routes/glUploadRoutes";
+import payrollRoutes from "./routes/payrollRoutes";
+import deductionRoutes from "./routes/deductionRoutes";
 
 // Load environment variables
 dotenv.config({ path: "../../.env" });
@@ -54,5 +56,11 @@ app.use("/api/companies", companyRoutes);
 
 // GL Upload routes - mount at /api/gl-upload
 app.use("/api/gl-upload", glUploadRoutes);
+
+// Payroll routes - mount at /api/payroll
+app.use("/api/payroll", payrollRoutes);
+
+// Deduction management routes - mount at /api/deductions
+app.use("/api/deductions", deductionRoutes);
 
 export default app;

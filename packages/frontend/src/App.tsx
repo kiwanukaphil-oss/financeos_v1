@@ -12,6 +12,7 @@ import {
   Home,
   Eye,
   BookOpen,
+  Briefcase,
 } from "lucide-react";
 
 // Import all modules
@@ -23,6 +24,7 @@ import ReportsDashboard from "./components/ReportsDashboard";
 import GroupManagement from "./components/groups/GroupManagement";
 import GLViewer from "./components/GLViewer";
 import ChartOfAccounts from "./components/ChartOfAccounts";
+import PayrollManagement from "./components/payroll/PayrollManagement";
 
 const App = () => {
   const [activeModule, setActiveModule] = useState("dashboard");
@@ -66,6 +68,12 @@ const App = () => {
       description: "Manage account classifications",
     },
     {
+      id: "payroll",
+      name: "Payroll",
+      icon: Briefcase,
+      description: "Payroll management and reconciliation",
+    },
+    {
       id: "currency",
       name: "Currency",
       icon: DollarSign,
@@ -93,6 +101,8 @@ const App = () => {
         return <GLViewer />;
       case "accounts":
         return <ChartOfAccounts />;
+      case "payroll":
+        return <PayrollManagement />;
       case "currency":
         return <CurrencyManagement />;
       case "reports":

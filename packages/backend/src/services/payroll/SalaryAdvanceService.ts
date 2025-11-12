@@ -1,0 +1,319 @@
+// services/payroll/SalaryAdvanceService.ts
+/**
+ * Salary Advance Management Service
+ *
+ * Handles salary advances given to employees with automatic repayment tracking
+ */
+
+import { PrismaClient, SalaryAdvance, Prisma } from '@prisma/client';
+
+const prisma = new PrismaClient();
+
+export interface CreateSalaryAdvanceData {
+  employeeId: string;
+  companyId: string;
+  advanceAmount: number;
+  repaymentMonths: number;
+  interestRate?: number;
+  startRepaymentDate: Date;
+  advanceDate: Date;
+  reason?: string;
+  approvedBy?: string;
+  approvalRef?: string;
+}
+
+export interface AdvanceRepaymentSchedule {
+  month: number;
+  date: Date;
+  repaymentAmount: number;
+  principalAmount: number;
+  interestAmount: number;
+  balanceAfter: number;
+}
+
+export class SalaryAdvanceService {
+  /**
+   * Calculate monthly repayment amount (with simple interest)
+   */
+  private calculateMonthlyRepayment(
+    advanceAmount: number,
+    repaymentMonths: number,
+    annualInterestRate: number
+  ): { monthlyRepayment: number; totalInterest: number; totalRepayment: number } {
+    // Simple interest: Interest = Principal × Rate × Time
+    const monthlyInterestRate = annualInterestRate / 100 / 12;
+    const totalInterest = advanceAmount * (annualInterestRate / 100) * (repaymentMonths / 12);
+    const totalRepayment = advanceAmount + totalInterest;
+    const monthlyRepayment = Math.round(totalRepayment / repaymentMonths);
+
+    return {
+      monthlyRepayment,
+      totalInterest,
+      totalRepayment,
+    };
+  }
+
+  /**
+   * Create a new salary advance
+   */
+  async createSalaryAdvance(data: CreateSalaryAdvanceData): Promise<SalaryAdvance> {
+    const employee = await prisma.employee.findUnique({
+      where: { id: data.employeeId },
+    });
+
+    if (!employee) {
+      throw new Error(`Employee ${data.employeeId} not found`);
+    }
+
+    if (employee.companyId !== data.companyId) {
+      throw new Error(`Employee does not belong to company ${data.companyId}`);
+    }
+
+    // Check for existing active advances
+    const activeAdvances = await prisma.salaryAdvance.findMany({
+      where: {
+        employeeId: data.employeeId,
+        status: 'active',
+      },
+    });
+
+    if (activeAdvances.length > 0) {
+      throw new Error(
+        `Employee has ${activeAdvances.length} active advance(s). Please clear existing advances before creating new one.`
+      );
+    }
+
+    // Calculate repayment
+    const interestRate = data.interestRate ?? 0;
+    const { monthlyRepayment } = this.calculateMonthlyRepayment(
+      data.advanceAmount,
+      data.repaymentMonths,
+      interestRate
+    );
+
+    // Create advance
+    return await prisma.salaryAdvance.create({
+      data: {
+        employeeId: data.employeeId,
+        companyId: data.companyId,
+        advanceAmount: new Prisma.Decimal(data.advanceAmount),
+        amountRepaid: new Prisma.Decimal(0),
+        balanceRemaining: new Prisma.Decimal(data.advanceAmount),
+        repaymentMonths: data.repaymentMonths,
+        monthlyRepayment: new Prisma.Decimal(monthlyRepayment),
+        interestRate: new Prisma.Decimal(interestRate),
+        startRepaymentDate: data.startRepaymentDate,
+        advanceDate: data.advanceDate,
+        status: 'active',
+        reason: data.reason,
+        approvedBy: data.approvedBy,
+        approvalRef: data.approvalRef,
+      },
+    });
+  }
+
+  /**
+   * Record a repayment (called when processing payroll)
+   */
+  async recordRepayment(
+    advanceId: string,
+    repaymentAmount: number
+  ): Promise<SalaryAdvance> {
+    const advance = await prisma.salaryAdvance.findUnique({
+      where: { id: advanceId },
+    });
+
+    if (!advance) {
+      throw new Error(`Salary advance ${advanceId} not found`);
+    }
+
+    if (advance.status !== 'active') {
+      throw new Error(`Salary advance ${advanceId} is not active`);
+    }
+
+    const newAmountRepaid = Number(advance.amountRepaid) + repaymentAmount;
+    const newBalance = Number(advance.advanceAmount) - newAmountRepaid;
+
+    // Check if fully repaid
+    const isFullyRepaid = newBalance <= 0;
+
+    return await prisma.salaryAdvance.update({
+      where: { id: advanceId },
+      data: {
+        amountRepaid: new Prisma.Decimal(newAmountRepaid),
+        balanceRemaining: new Prisma.Decimal(Math.max(0, newBalance)),
+        status: isFullyRepaid ? 'completed' : 'active',
+        completionDate: isFullyRepaid ? new Date() : null,
+      },
+    });
+  }
+
+  /**
+   * Get active advances for an employee
+   */
+  async getActiveAdvances(employeeId: string): Promise<SalaryAdvance[]> {
+    return await prisma.salaryAdvance.findMany({
+      where: {
+        employeeId,
+        status: 'active',
+      },
+      orderBy: { advanceDate: 'desc' },
+    });
+  }
+
+  /**
+   * Get total monthly repayment due for an employee
+   */
+  async getTotalMonthlyRepayment(employeeId: string): Promise<number> {
+    const activeAdvances = await this.getActiveAdvances(employeeId);
+    return activeAdvances.reduce((total, advance) => {
+      return total + Number(advance.monthlyRepayment);
+    }, 0);
+  }
+
+  /**
+   * Get advance history for an employee
+   */
+  async getEmployeeAdvanceHistory(
+    employeeId: string,
+    limit: number = 10
+  ): Promise<SalaryAdvance[]> {
+    return await prisma.salaryAdvance.findMany({
+      where: { employeeId },
+      orderBy: { advanceDate: 'desc' },
+      take: limit,
+    });
+  }
+
+  /**
+   * Get advance by ID
+   */
+  async getAdvanceById(advanceId: string): Promise<SalaryAdvance | null> {
+    return await prisma.salaryAdvance.findUnique({
+      where: { id: advanceId },
+      include: {
+        employee: true,
+      },
+    });
+  }
+
+  /**
+   * Get all advances for a company
+   */
+  async getCompanyAdvances(
+    companyId: string,
+    status?: 'active' | 'completed' | 'written_off'
+  ): Promise<SalaryAdvance[]> {
+    const where: any = { companyId };
+    if (status) {
+      where.status = status;
+    }
+
+    return await prisma.salaryAdvance.findMany({
+      where,
+      include: {
+        employee: {
+          select: {
+            employeeId: true,
+            firstName: true,
+            lastName: true,
+            department: true,
+          },
+        },
+      },
+      orderBy: { advanceDate: 'desc' },
+    });
+  }
+
+  /**
+   * Write off an advance (mark as uncollectible)
+   */
+  async writeOffAdvance(advanceId: string, reason?: string): Promise<SalaryAdvance> {
+    return await prisma.salaryAdvance.update({
+      where: { id: advanceId },
+      data: {
+        status: 'written_off',
+        completionDate: new Date(),
+      },
+    });
+  }
+
+  /**
+   * Get repayment schedule for an advance
+   */
+  getRepaymentSchedule(advance: SalaryAdvance): AdvanceRepaymentSchedule[] {
+    const schedule: AdvanceRepaymentSchedule[] = [];
+    const advanceAmount = Number(advance.advanceAmount);
+    const monthlyRepayment = Number(advance.monthlyRepayment);
+    const annualRate = Number(advance.interestRate);
+    const monthlyRate = annualRate / 100 / 12;
+
+    let balance = advanceAmount;
+    const startDate = new Date(advance.startRepaymentDate);
+
+    for (let month = 1; month <= advance.repaymentMonths; month++) {
+      const interestAmount = balance * monthlyRate;
+      const principalAmount = monthlyRepayment - interestAmount;
+      balance -= principalAmount;
+
+      const repaymentDate = new Date(startDate);
+      repaymentDate.setMonth(repaymentDate.getMonth() + month - 1);
+
+      schedule.push({
+        month,
+        date: repaymentDate,
+        repaymentAmount: monthlyRepayment,
+        principalAmount: Math.round(principalAmount),
+        interestAmount: Math.round(interestAmount),
+        balanceAfter: Math.max(0, Math.round(balance)),
+      });
+    }
+
+    return schedule;
+  }
+
+  /**
+   * Get company-wide advance statistics
+   */
+  async getCompanyAdvanceStats(companyId: string): Promise<{
+    totalActive: number;
+    totalAdvancedAmount: number;
+    totalOutstanding: number;
+    totalRepaid: number;
+    employeesWithAdvances: number;
+  }> {
+    const activeAdvances = await prisma.salaryAdvance.findMany({
+      where: {
+        companyId,
+        status: 'active',
+      },
+    });
+
+    const totalAdvancedAmount = activeAdvances.reduce(
+      (sum, adv) => sum + Number(adv.advanceAmount),
+      0
+    );
+
+    const totalOutstanding = activeAdvances.reduce(
+      (sum, adv) => sum + Number(adv.balanceRemaining),
+      0
+    );
+
+    const totalRepaid = activeAdvances.reduce(
+      (sum, adv) => sum + Number(adv.amountRepaid),
+      0
+    );
+
+    const uniqueEmployees = new Set(activeAdvances.map((adv) => adv.employeeId)).size;
+
+    return {
+      totalActive: activeAdvances.length,
+      totalAdvancedAmount,
+      totalOutstanding,
+      totalRepaid,
+      employeesWithAdvances: uniqueEmployees,
+    };
+  }
+}
+
+export const salaryAdvanceService = new SalaryAdvanceService();

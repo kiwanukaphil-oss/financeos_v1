@@ -1,0 +1,523 @@
+// services/payroll/PayrollService.ts
+/**
+ * Payroll Processing Service
+ *
+ * Handles payroll record creation, processing, and management
+ * Integrates with PAYECalculator for automatic tax calculations
+ */
+
+import { PrismaClient, PayrollRecord, Employee, Prisma } from '@prisma/client';
+import { PAYECalculator } from './PAYECalculator';
+import { deductionService } from './DeductionService';
+
+const prisma = new PrismaClient();
+
+export interface CreatePayrollRecordData {
+  employeeId: string;
+  companyId: string;
+  period: string; // YYYY-MM
+  payDate: Date;
+  grossSalary: number;
+  // Optional overrides
+  nssf?: number;
+  paye?: number;
+  wht?: number;
+  savings?: number;
+  advanceRepayment?: number;
+  otherDeductions?: number;
+}
+
+export interface PayrollCalculation {
+  grossSalary: number;
+  nssf: number;
+  paye: number;
+  totalDeductions: number;
+  netPay: number;
+  expenseFunction: string;
+}
+
+export interface BulkPayrollImport {
+  employeeId: string;
+  grossSalary: number;
+  nssf?: number;
+  paye?: number;
+  wht?: number;
+  savings?: number;
+  advanceRepayment?: number;
+  otherDeductions?: number;
+}
+
+export class PayrollService {
+  /**
+   * Calculate payroll deductions for an employee
+   * Handles both full-time employees (PAYE + NSSF) and contractors (WHT only)
+   */
+  calculatePayroll(
+    grossSalary: number,
+    employee: Employee,
+    overrides?: Partial<CreatePayrollRecordData>
+  ): PayrollCalculation {
+    let nssf = 0;
+    let paye = 0;
+    let wht = 0;
+
+    // Determine tax treatment based on employment type
+    if (employee.employmentType === 'contractor') {
+      // CONTRACTORS: WHT only (6% of gross), no PAYE, no NSSF
+      wht = overrides?.wht ?? Math.round(grossSalary * 0.06);
+      nssf = 0;
+      paye = 0;
+    } else {
+      // FULL-TIME: PAYE + NSSF, no WHT
+      const payeCalc = PAYECalculator.calculatePAYEFromGrossSalary(grossSalary, true);
+      nssf = overrides?.nssf ?? payeCalc.nssfDeduction;
+      paye = overrides?.paye ?? payeCalc.taxAmount;
+      wht = 0;
+    }
+
+    // Other deductions (apply to both types)
+    const savings = overrides?.savings ?? 0;
+    const advanceRepayment = overrides?.advanceRepayment ?? 0;
+    const otherDeductions = overrides?.otherDeductions ?? 0;
+
+    const totalDeductions = nssf + paye + wht + savings + advanceRepayment + otherDeductions;
+    const netPay = grossSalary - totalDeductions;
+
+    return {
+      grossSalary,
+      nssf,
+      paye,
+      totalDeductions,
+      netPay,
+      expenseFunction: employee.expenseClassification,
+    };
+  }
+
+  /**
+   * Create a single payroll record
+   */
+  async createPayrollRecord(data: CreatePayrollRecordData): Promise<PayrollRecord> {
+    // Get employee
+    const employee = await prisma.employee.findUnique({
+      where: { id: data.employeeId },
+    });
+
+    if (!employee) {
+      throw new Error(`Employee ${data.employeeId} not found`);
+    }
+
+    if (employee.companyId !== data.companyId) {
+      throw new Error(`Employee ${data.employeeId} does not belong to company ${data.companyId}`);
+    }
+
+    // Check for duplicate
+    const existing = await prisma.payrollRecord.findUnique({
+      where: {
+        employeeId_period: {
+          employeeId: data.employeeId,
+          period: data.period,
+        },
+      },
+    });
+
+    if (existing) {
+      throw new Error(`Payroll record already exists for employee ${employee.employeeId} for period ${data.period}`);
+    }
+
+    // Calculate payroll
+    const calculation = this.calculatePayroll(data.grossSalary, employee, data);
+
+    // Get WHT calculation
+    let wht = data.wht ?? 0;
+    if (employee.employmentType === 'contractor' && data.wht === undefined) {
+      wht = Math.round(data.grossSalary * 0.06);
+    }
+
+    // Calculate automatic deductions from templates
+    let otherDeductions = data.otherDeductions ?? 0;
+    let deductionDetails = null;
+    if (data.otherDeductions === undefined) {
+      try {
+        const autoDeductions = await deductionService.calculateOtherDeductions(
+          data.employeeId,
+          data.period,
+          data.grossSalary
+        );
+        otherDeductions = autoDeductions.totalDeductions;
+        if (autoDeductions.deductions.length > 0) {
+          deductionDetails = autoDeductions.deductions;
+        }
+      } catch (error) {
+        console.error('Failed to calculate automatic deductions:', error);
+        // Continue with otherDeductions = 0
+      }
+    }
+
+    // Create employee snapshot for historical accuracy
+    const employeeSnapshot = {
+      employeeId: employee.employeeId,
+      firstName: employee.firstName,
+      lastName: employee.lastName,
+      employmentType: employee.employmentType,
+      expenseClassification: employee.expenseClassification,
+      jobTitle: employee.jobTitle,
+      department: employee.department,
+      baseSalary: employee.baseSalary?.toString(),
+      hireDate: employee.hireDate.toISOString(),
+      hasSavings: employee.hasSavings,
+      savingsAmount: employee.savingsAmount?.toString(),
+      savingsRate: employee.savingsRate?.toString(),
+      savingsType: employee.savingsType,
+    };
+
+    // Capture tax rates used
+    const taxRatesSnapshot = {
+      nssfRate: 0.05, // 5%
+      whtRate: 0.06, // 6% for contractors
+      payeVersion: '2024-uganda',
+      calculationDate: new Date().toISOString(),
+    };
+
+    // Check for manual adjustments
+    const hasManualAdjustments = !!(
+      data.paye ||
+      data.nssf ||
+      data.wht ||
+      data.savings ||
+      data.advanceRepayment ||
+      data.otherDeductions
+    );
+
+    const adjustmentDetails = hasManualAdjustments
+      ? {
+          payeOverride: data.paye !== undefined,
+          nssfOverride: data.nssf !== undefined,
+          whtOverride: data.wht !== undefined,
+          savingsOverride: data.savings !== undefined,
+          advanceRepaymentOverride: data.advanceRepayment !== undefined,
+          otherDeductionsOverride: data.otherDeductions !== undefined,
+          deductionDetails: deductionDetails, // Store breakdown of other deductions
+        }
+      : deductionDetails
+      ? { deductionDetails: deductionDetails } // Store deduction breakdown even without manual adjustments
+      : Prisma.JsonNull;
+
+    // Recalculate net pay with other deductions included
+    const totalDeductions =
+      calculation.nssf +
+      calculation.paye +
+      wht +
+      (data.savings ?? 0) +
+      (data.advanceRepayment ?? 0) +
+      otherDeductions;
+    const finalNetPay = calculation.grossSalary - totalDeductions;
+
+    // Create record
+    return await prisma.payrollRecord.create({
+      data: {
+        employeeId: data.employeeId,
+        companyId: data.companyId,
+        period: data.period,
+        payDate: data.payDate,
+        grossSalary: new Prisma.Decimal(calculation.grossSalary),
+        netPay: new Prisma.Decimal(finalNetPay),
+        nssf: new Prisma.Decimal(calculation.nssf),
+        paye: new Prisma.Decimal(data.paye ?? calculation.paye),
+        wht: new Prisma.Decimal(wht),
+        savings: new Prisma.Decimal(data.savings ?? 0),
+        advanceRepayment: new Prisma.Decimal(data.advanceRepayment ?? 0),
+        otherDeductions: new Prisma.Decimal(otherDeductions),
+        expenseFunction: calculation.expenseFunction,
+        glPeriod: data.period, // For GL reconciliation
+        // Historical accuracy fields
+        employeeSnapshot: employeeSnapshot,
+        calculationVersion: '1.0',
+        taxRatesSnapshot: taxRatesSnapshot,
+        hasManualAdjustments: hasManualAdjustments,
+        adjustmentDetails: adjustmentDetails,
+      },
+    });
+  }
+
+  /**
+   * Bulk import payroll records for a period
+   */
+  async bulkImportPayroll(
+    companyId: string,
+    period: string,
+    payDate: Date,
+    records: BulkPayrollImport[]
+  ): Promise<{
+    success: number;
+    failed: number;
+    errors: Array<{ employeeId: string; error: string }>;
+  }> {
+    let success = 0;
+    let failed = 0;
+    const errors: Array<{ employeeId: string; error: string }> = [];
+
+    for (const record of records) {
+      try {
+        // Find employee by employeeId
+        const employee = await prisma.employee.findFirst({
+          where: {
+            employeeId: record.employeeId,
+            companyId,
+          },
+        });
+
+        if (!employee) {
+          throw new Error(`Employee ${record.employeeId} not found in company`);
+        }
+
+        // Create record with employee's database ID
+        const { employeeId: _, ...recordData } = record; // Remove employeeId from record
+        await this.createPayrollRecord({
+          employeeId: employee.id,
+          companyId,
+          period,
+          payDate,
+          ...recordData,
+        });
+
+        success++;
+      } catch (error) {
+        failed++;
+        errors.push({
+          employeeId: record.employeeId,
+          error: error instanceof Error ? error.message : 'Unknown error',
+        });
+      }
+    }
+
+    return { success, failed, errors };
+  }
+
+  /**
+   * Get payroll records for a period
+   */
+  async getPayrollByPeriod(
+    companyId: string,
+    period: string
+  ): Promise<PayrollRecord[]> {
+    return await prisma.payrollRecord.findMany({
+      where: {
+        companyId,
+        period,
+      },
+      include: {
+        employee: true,
+      },
+      orderBy: {
+        employee: {
+          employeeId: 'asc',
+        },
+      },
+    });
+  }
+
+  /**
+   * Get payroll record for specific employee and period
+   */
+  async getEmployeePayroll(
+    employeeId: string,
+    period: string
+  ): Promise<PayrollRecord | null> {
+    return await prisma.payrollRecord.findUnique({
+      where: {
+        employeeId_period: {
+          employeeId,
+          period,
+        },
+      },
+      include: {
+        employee: true,
+      },
+    });
+  }
+
+  /**
+   * Update a payroll record
+   */
+  async updatePayrollRecord(
+    employeeId: string,
+    period: string,
+    data: Partial<CreatePayrollRecordData>
+  ): Promise<PayrollRecord> {
+    const existing = await prisma.payrollRecord.findUnique({
+      where: {
+        employeeId_period: {
+          employeeId,
+          period,
+        },
+      },
+      include: {
+        employee: true,
+      },
+    });
+
+    if (!existing) {
+      throw new Error(`Payroll record not found for employee ${employeeId} period ${period}`);
+    }
+
+    // Recalculate if gross salary changed
+    let updateData: any = {};
+
+    if (data.grossSalary !== undefined) {
+      const calculation = this.calculatePayroll(
+        data.grossSalary,
+        existing.employee,
+        data
+      );
+
+      updateData = {
+        grossSalary: new Prisma.Decimal(calculation.grossSalary),
+        netPay: new Prisma.Decimal(calculation.netPay),
+        nssf: new Prisma.Decimal(calculation.nssf),
+        paye: new Prisma.Decimal(data.paye ?? calculation.paye),
+      };
+    }
+
+    // Add other fields
+    if (data.payDate) updateData.payDate = data.payDate;
+    if (data.wht !== undefined) updateData.wht = new Prisma.Decimal(data.wht);
+    if (data.savings !== undefined) updateData.savings = new Prisma.Decimal(data.savings);
+    if (data.advanceRepayment !== undefined)
+      updateData.advanceRepayment = new Prisma.Decimal(data.advanceRepayment);
+    if (data.otherDeductions !== undefined)
+      updateData.otherDeductions = new Prisma.Decimal(data.otherDeductions);
+
+    return await prisma.payrollRecord.update({
+      where: {
+        employeeId_period: {
+          employeeId,
+          period,
+        },
+      },
+      data: updateData,
+    });
+  }
+
+  /**
+   * Delete a payroll record
+   */
+  async deletePayrollRecord(employeeId: string, period: string): Promise<void> {
+    await prisma.payrollRecord.delete({
+      where: {
+        employeeId_period: {
+          employeeId,
+          period,
+        },
+      },
+    });
+  }
+
+  /**
+   * Get payroll summary for a period
+   */
+  async getPayrollSummary(companyId: string, period: string): Promise<{
+    period: string;
+    employeeCount: number;
+    totalGrossSalary: number;
+    totalNSSF: number;
+    totalPAYE: number;
+    totalWHT: number;
+    totalOtherDeductions: number;
+    totalNetPay: number;
+    byFunction: Array<{
+      function: string;
+      employeeCount: number;
+      totalGross: number;
+      totalNet: number;
+    }>;
+    byEmploymentType: Array<{
+      type: string;
+      employeeCount: number;
+      totalGross: number;
+    }>;
+  }> {
+    const records = await this.getPayrollByPeriod(companyId, period);
+
+    // Overall totals
+    const totalGrossSalary = records.reduce((sum, r) => sum + Number(r.grossSalary), 0);
+    const totalNSSF = records.reduce((sum, r) => sum + Number(r.nssf), 0);
+    const totalPAYE = records.reduce((sum, r) => sum + Number(r.paye), 0);
+    const totalWHT = records.reduce((sum, r) => sum + Number(r.wht), 0);
+    const totalOtherDeductions = records.reduce(
+      (sum, r) =>
+        sum + Number(r.savings) + Number(r.advanceRepayment) + Number(r.otherDeductions),
+      0
+    );
+    const totalNetPay = records.reduce((sum, r) => sum + Number(r.netPay), 0);
+
+    // By function
+    const byFunctionMap = new Map<string, { count: number; gross: number; net: number }>();
+    records.forEach((record) => {
+      const func = record.expenseFunction;
+      if (!byFunctionMap.has(func)) {
+        byFunctionMap.set(func, { count: 0, gross: 0, net: 0 });
+      }
+      const entry = byFunctionMap.get(func)!;
+      entry.count++;
+      entry.gross += Number(record.grossSalary);
+      entry.net += Number(record.netPay);
+    });
+
+    const byFunction = Array.from(byFunctionMap.entries()).map(([func, data]) => ({
+      function: func,
+      employeeCount: data.count,
+      totalGross: data.gross,
+      totalNet: data.net,
+    }));
+
+    // By employment type
+    const byTypeMap = new Map<string, { count: number; gross: number }>();
+    records.forEach((record) => {
+      const type = (record as any).employee.employmentType;
+      if (!byTypeMap.has(type)) {
+        byTypeMap.set(type, { count: 0, gross: 0 });
+      }
+      const entry = byTypeMap.get(type)!;
+      entry.count++;
+      entry.gross += Number(record.grossSalary);
+    });
+
+    const byEmploymentType = Array.from(byTypeMap.entries()).map(([type, data]) => ({
+      type,
+      employeeCount: data.count,
+      totalGross: data.gross,
+    }));
+
+    return {
+      period,
+      employeeCount: records.length,
+      totalGrossSalary,
+      totalNSSF,
+      totalPAYE,
+      totalWHT,
+      totalOtherDeductions,
+      totalNetPay,
+      byFunction,
+      byEmploymentType,
+    };
+  }
+
+  /**
+   * Get employee payroll history
+   */
+  async getEmployeePayrollHistory(
+    employeeId: string,
+    limit: number = 12
+  ): Promise<PayrollRecord[]> {
+    return await prisma.payrollRecord.findMany({
+      where: { employeeId },
+      orderBy: { period: 'desc' },
+      take: limit,
+      include: {
+        employee: true,
+      },
+    });
+  }
+}
+
+export const payrollService = new PayrollService();
