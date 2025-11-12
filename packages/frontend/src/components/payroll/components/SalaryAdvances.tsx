@@ -20,6 +20,7 @@ import { Badge } from "../../ui/badge";
 import { Input } from "../../ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui/select";
 import SalaryAdvanceForm from "./SalaryAdvanceForm";
+import SalaryAdvanceDetail from "./SalaryAdvanceDetail";
 
 interface SalaryAdvancesProps {
   companyId: string;
@@ -454,27 +455,16 @@ const SalaryAdvances: React.FC<SalaryAdvancesProps> = ({ companyId }) => {
         />
       )}
 
-      {/* Detail Modal Placeholder */}
+      {/* Detail View */}
       {selectedAdvance && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <Card className="max-w-4xl w-full max-h-[90vh] overflow-y-auto">
-            <CardHeader>
-              <CardTitle>
-                Advance Details - {selectedAdvance.employee.firstName}{" "}
-                {selectedAdvance.employee.lastName}
-              </CardTitle>
-              <CardDescription>
-                View repayment schedule and advance information
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <p className="text-gray-600 mb-4">
-                The detailed view with repayment schedule will be implemented in the next step.
-              </p>
-              <Button onClick={() => setSelectedAdvance(null)}>Close</Button>
-            </CardContent>
-          </Card>
-        </div>
+        <SalaryAdvanceDetail
+          advance={selectedAdvance}
+          onClose={() => setSelectedAdvance(null)}
+          onUpdate={() => {
+            loadAdvances();
+            loadStats();
+          }}
+        />
       )}
     </div>
   );
