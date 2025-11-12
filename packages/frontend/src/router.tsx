@@ -1,0 +1,135 @@
+// router.tsx
+/**
+ * Application Router Configuration
+ * Defines all routes for the FinanceOS application
+ */
+
+import { createBrowserRouter, Navigate } from 'react-router-dom';
+import AppLayout from './layouts/AppLayout';
+
+// Main modules
+import Dashboard from './components/Dashboard';
+import CompanyManagement from './components/companies/CompanyManagement';
+import GLUpload from './components/GLUpload';
+import CurrencyManagement from './components/CurrencyManagement';
+import ReportsDashboard from './components/ReportsDashboard';
+import GroupManagement from './components/groups/GroupManagement';
+import GLViewer from './components/GLViewer';
+import ChartOfAccounts from './components/ChartOfAccounts';
+import PayrollManagement from './components/payroll/PayrollManagement';
+
+// Tax Configuration Pages
+import TaxManagementDashboard from './pages/admin/TaxManagementDashboard';
+import TaxConfigurations from './pages/admin/TaxConfigurations';
+import TaxConfigurationForm from './pages/admin/TaxConfigurationForm';
+import TaxConfigurationDetail from './pages/admin/TaxConfigurationDetail';
+import SocialSecurityConfigurations from './pages/admin/SocialSecurityConfigurations';
+import SocialSecurityConfigurationForm from './pages/admin/SocialSecurityConfigurationForm';
+import WithholdingTaxConfigurations from './pages/admin/WithholdingTaxConfigurations';
+import WithholdingTaxConfigurationForm from './pages/admin/WithholdingTaxConfigurationForm';
+import TaxCalculator from './pages/admin/TaxCalculator';
+
+export const router = createBrowserRouter([
+  {
+    path: '/',
+    element: <AppLayout />,
+    children: [
+      {
+        index: true,
+        element: <Dashboard />,
+      },
+      {
+        path: 'companies',
+        element: <CompanyManagement />,
+      },
+      {
+        path: 'groups',
+        element: <GroupManagement />,
+      },
+      {
+        path: 'gl-upload',
+        element: <GLUpload />,
+      },
+      {
+        path: 'gl-viewer',
+        element: <GLViewer />,
+      },
+      {
+        path: 'chart-of-accounts',
+        element: <ChartOfAccounts />,
+      },
+      {
+        path: 'payroll',
+        element: <PayrollManagement />,
+      },
+      {
+        path: 'currency',
+        element: <CurrencyManagement />,
+      },
+      {
+        path: 'reports',
+        element: <ReportsDashboard />,
+      },
+      // Tax Configuration Routes
+      {
+        path: 'admin/tax-management',
+        element: <TaxManagementDashboard />,
+      },
+      {
+        path: 'admin/tax-calculator',
+        element: <TaxCalculator />,
+      },
+      // PAYE/Tax Configuration Routes
+      {
+        path: 'admin/tax-configurations',
+        element: <TaxConfigurations />,
+      },
+      {
+        path: 'admin/tax-configurations/new',
+        element: <TaxConfigurationForm />,
+      },
+      {
+        path: 'admin/tax-configurations/:id',
+        element: <TaxConfigurationDetail />,
+      },
+      {
+        path: 'admin/tax-configurations/:id/edit',
+        element: <TaxConfigurationForm />,
+      },
+      // Social Security (NSSF) Routes
+      {
+        path: 'admin/social-security-configurations',
+        element: <SocialSecurityConfigurations />,
+      },
+      {
+        path: 'admin/social-security-configurations/new',
+        element: <SocialSecurityConfigurationForm />,
+      },
+      {
+        path: 'admin/social-security-configurations/:id',
+        element: <Navigate to="/admin/social-security-configurations" replace />, // No detail page yet
+      },
+      {
+        path: 'admin/social-security-configurations/:id/edit',
+        element: <SocialSecurityConfigurationForm />,
+      },
+      // Withholding Tax (WHT) Routes
+      {
+        path: 'admin/withholding-tax-configurations',
+        element: <WithholdingTaxConfigurations />,
+      },
+      {
+        path: 'admin/withholding-tax-configurations/new',
+        element: <WithholdingTaxConfigurationForm />,
+      },
+      {
+        path: 'admin/withholding-tax-configurations/:id',
+        element: <Navigate to="/admin/withholding-tax-configurations" replace />, // No detail page yet
+      },
+      {
+        path: 'admin/withholding-tax-configurations/:id/edit',
+        element: <WithholdingTaxConfigurationForm />,
+      },
+    ],
+  },
+]);

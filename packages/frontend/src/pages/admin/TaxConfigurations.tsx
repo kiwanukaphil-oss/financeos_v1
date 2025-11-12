@@ -82,13 +82,21 @@ export default function TaxConfigurationsPage() {
           <h1 className="text-3xl font-bold">Tax Configurations</h1>
           <p className="text-gray-600 mt-2">Manage PAYE, NSSF, and WHT configurations for different jurisdictions</p>
         </div>
-        <Button
-          onClick={() => navigate('/admin/tax-configurations/new')}
-          className="bg-blue-600 hover:bg-blue-700"
-        >
-          <PlusCircle className="mr-2 h-4 w-4" />
-          New Configuration
-        </Button>
+        <div className="flex gap-3">
+          <Button
+            variant="outline"
+            onClick={() => navigate('/admin/tax-management')}
+          >
+            Back to Dashboard
+          </Button>
+          <Button
+            onClick={() => navigate('/admin/tax-configurations/new')}
+            className="bg-blue-600 hover:bg-blue-700"
+          >
+            <PlusCircle className="mr-2 h-4 w-4" />
+            New Configuration
+          </Button>
+        </div>
       </div>
 
       {/* Filters */}

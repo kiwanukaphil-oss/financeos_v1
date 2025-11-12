@@ -266,6 +266,37 @@ router.get('/social-security-configurations', async (req, res) => {
 });
 
 /**
+ * GET /api/admin/social-security-configurations/:id
+ * Get single social security configuration by ID
+ */
+router.get('/social-security-configurations/:id', async (req, res) => {
+  try {
+    const config = await prisma.socialSecurityConfiguration.findUnique({
+      where: { id: req.params.id },
+    });
+
+    if (!config) {
+      return res.status(404).json({
+        success: false,
+        error: 'Configuration not found',
+      });
+    }
+
+    res.json({
+      success: true,
+      data: config,
+    });
+  } catch (error: any) {
+    console.error('Error fetching social security configuration:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to fetch configuration',
+      message: error.message,
+    });
+  }
+});
+
+/**
  * POST /api/admin/social-security-configurations
  * Create new social security configuration
  */
@@ -325,6 +356,33 @@ router.put('/social-security-configurations/:id', async (req, res) => {
   }
 });
 
+/**
+ * DELETE /api/admin/social-security-configurations/:id
+ * Soft delete (set isActive = false)
+ */
+router.delete('/social-security-configurations/:id', async (req, res) => {
+  try {
+    await prisma.socialSecurityConfiguration.update({
+      where: { id: req.params.id },
+      data: {
+        isActive: false,
+      },
+    });
+
+    res.json({
+      success: true,
+      message: 'Configuration deactivated successfully',
+    });
+  } catch (error: any) {
+    console.error('Error deleting social security configuration:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to delete configuration',
+      message: error.message,
+    });
+  }
+});
+
 // ============================================================================
 // WITHHOLDING TAX CONFIGURATIONS
 // ============================================================================
@@ -365,6 +423,37 @@ router.get('/withholding-tax-configurations', async (req, res) => {
 });
 
 /**
+ * GET /api/admin/withholding-tax-configurations/:id
+ * Get single withholding tax configuration by ID
+ */
+router.get('/withholding-tax-configurations/:id', async (req, res) => {
+  try {
+    const config = await prisma.withholdingTaxConfiguration.findUnique({
+      where: { id: req.params.id },
+    });
+
+    if (!config) {
+      return res.status(404).json({
+        success: false,
+        error: 'Configuration not found',
+      });
+    }
+
+    res.json({
+      success: true,
+      data: config,
+    });
+  } catch (error: any) {
+    console.error('Error fetching WHT configuration:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to fetch configuration',
+      message: error.message,
+    });
+  }
+});
+
+/**
  * POST /api/admin/withholding-tax-configurations
  * Create new withholding tax configuration
  */
@@ -389,6 +478,63 @@ router.post('/withholding-tax-configurations', async (req, res) => {
     res.status(500).json({
       success: false,
       error: 'Failed to create configuration',
+      message: error.message,
+    });
+  }
+});
+
+/**
+ * PUT /api/admin/withholding-tax-configurations/:id
+ * Update withholding tax configuration
+ */
+router.put('/withholding-tax-configurations/:id', async (req, res) => {
+  try {
+    const updated = await prisma.withholdingTaxConfiguration.update({
+      where: { id: req.params.id },
+      data: {
+        ...req.body,
+        ...(req.body.effectiveFrom && { effectiveFrom: new Date(req.body.effectiveFrom) }),
+        ...(req.body.effectiveTo && { effectiveTo: new Date(req.body.effectiveTo) }),
+      },
+    });
+
+    res.json({
+      success: true,
+      data: updated,
+      message: 'WHT configuration updated successfully',
+    });
+  } catch (error: any) {
+    console.error('Error updating WHT configuration:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to update configuration',
+      message: error.message,
+    });
+  }
+});
+
+/**
+ * DELETE /api/admin/withholding-tax-configurations/:id
+ * Soft delete (set isActive = false)
+ */
+router.delete('/withholding-tax-configurations/:id', async (req, res) => {
+  try {
+    await prisma.withholdingTaxConfiguration.update({
+      where: { id: req.params.id },
+      data: {
+        isActive: false,
+      },
+    });
+
+    res.json({
+      success: true,
+      message: 'WHT configuration deactivated successfully',
+    });
+  } catch (error: any) {
+    console.error('Error deleting WHT configuration:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to delete configuration',
       message: error.message,
     });
   }
