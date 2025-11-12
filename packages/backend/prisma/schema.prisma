@@ -312,14 +312,14 @@ model Employee {
   companyId String
 
   // Employee identification
-  employeeId  String  @unique // EMP-001
-  firstName   String
-  lastName    String
-  email       String?
-  phone       String?
-  tin         String? // Tax Identification Number
-  nssfNumber  String? // NSSF Number
-  gender      String? // Male or Female
+  employeeId String  @unique // EMP-001
+  firstName  String
+  lastName   String
+  email      String?
+  phone      String?
+  tin        String? // Tax Identification Number
+  nssfNumber String? // NSSF Number
+  gender     String? // Male or Female
 
   // Employment details
   hireDate   DateTime @db.Date
@@ -409,7 +409,7 @@ model PayrollRecord {
   employeeSnapshot Json? // Captures employee state: employmentType, expenseClassification, jobTitle, department, etc.
 
   // Calculation metadata for audit trail
-  calculationVersion String  @default("1.0") // Version of calculation engine used
+  calculationVersion String @default("1.0") // Version of calculation engine used
   taxRatesSnapshot   Json? // PAYE rates, NSSF rates, WHT rate at time of processing
 
   // Manual adjustments tracking
@@ -486,9 +486,9 @@ model DeductionTemplate {
   description   String?
 
   // Default values
-  defaultAmount Decimal? @db.Decimal(12, 2) // Fixed amount if applicable
-  defaultRate   Decimal? @db.Decimal(5, 2) // Percentage if applicable
-  calculationType String @default("fixed") // fixed, percentage
+  defaultAmount   Decimal? @db.Decimal(12, 2) // Fixed amount if applicable
+  defaultRate     Decimal? @db.Decimal(5, 2) // Percentage if applicable
+  calculationType String   @default("fixed") // fixed, percentage
 
   // GL Account mapping
   glAccountCode String? // Which GL account this deduction posts to
@@ -992,4 +992,171 @@ model ConsolidationAdjustment {
   consolidationGroup ConsolidationGroup @relation(fields: [consolidationGroupId], references: [id])
 
   @@map("consolidation_adjustments")
+}
+
+// Tax Configuration System - Configurable Progressive Tax Rules
+model TaxConfiguration {
+  id String @id @default(cuid())
+
+  // Jurisdiction and applicability
+  jurisdiction String // 'UG', 'KE', 'RW', 'TZ', etc.
+  taxType      String // 'income_tax', 'social_security', 'withholding_tax'
+  configName   String // 'Uganda PAYE', 'Uganda NSSF', 'Uganda WHT'
+  description  String?
+
+  // Effective period (versioning for regulatory changes)
+  effectiveFrom DateTime  @db.Date
+  effectiveTo   DateTime? @db.Date // null = currently active
+
+  // Configuration status
+  isActive  Boolean @default(true)
+  isDefault Boolean @default(false) // Default config for new companies in this jurisdiction
+
+  // Tax calculation rules (stored as JSON for flexibility)
+  // For progressive tax: [{min: 0, max: 235000, rate: 0, baseAmount: 0, threshold: 0}, ...]
+  // For flat rate: [{rate: 0.05, appliesTo: "gross_salary"}]
+  // For withholding: [{rate: 0.06, appliesTo: "gross_payment"}]
+  taxBrackets Json
+
+  // Calculation metadata
+  calculationMethod String @default("progressive") // progressive, flat_rate, tiered
+  currency          String @default("USD")
+  roundingRule      String @default("nearest") // nearest, up, down
+
+  // Regulatory reference
+  regulatoryReference String? // Link to official tax authority document
+  lastReviewDate      DateTime? @db.Date
+  nextReviewDate      DateTime? @db.Date
+
+  // Audit trail
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+  updatedBy String?
+
+  // Relations
+  companyTaxConfigs CompanyTaxConfiguration[]
+
+  @@unique([jurisdiction, taxType, effectiveFrom])
+  @@index([jurisdiction, taxType, isActive])
+  @@index([effectiveFrom, effectiveTo])
+  @@index([isActive, isDefault])
+  @@map("tax_configurations")
+}
+
+// Company-specific tax configuration overrides
+model CompanyTaxConfiguration {
+  id                 String @id @default(cuid())
+  companyId          String
+  taxConfigurationId String
+
+  // Override settings (optional - uses parent config if null)
+  customTaxBrackets Json? // Company-specific tax brackets if needed
+  customCalculation Json? // Company-specific calculation rules
+
+  // Applicability
+  effectiveFrom DateTime  @db.Date
+  effectiveTo   DateTime? @db.Date
+
+  // Status
+  isActive Boolean @default(true)
+
+  // Audit
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+
+  // Relations
+  taxConfiguration TaxConfiguration @relation(fields: [taxConfigurationId], references: [id])
+
+  @@unique([companyId, taxConfigurationId, effectiveFrom])
+  @@index([companyId, isActive])
+  @@index([taxConfigurationId])
+  @@map("company_tax_configurations")
+}
+
+// Social Security Configuration (NSSF, Pension, etc.)
+model SocialSecurityConfiguration {
+  id String @id @default(cuid())
+
+  // Jurisdiction and scheme details
+  jurisdiction String // 'UG', 'KE', etc.
+  schemeName   String // 'NSSF', 'NHIF', 'Pension', etc.
+  schemeType   String // 'mandatory', 'voluntary'
+  description  String?
+
+  // Effective period
+  effectiveFrom DateTime  @db.Date
+  effectiveTo   DateTime? @db.Date
+
+  // Rate configuration
+  employeeRate    Decimal @db.Decimal(5, 4) // e.g., 0.0500 for 5%
+  employerRate    Decimal @default(0) @db.Decimal(5, 4) // e.g., 0.1000 for 10%
+  calculationBase String  @default("gross_salary") // gross_salary, basic_salary, capped_gross
+
+  // Contribution limits
+  hasMinimumContribution Boolean  @default(false)
+  minimumContribution    Decimal? @db.Decimal(12, 2)
+  hasMaximumContribution Boolean  @default(false)
+  maximumContribution    Decimal? @db.Decimal(12, 2)
+  hasSalaryCap           Boolean  @default(false)
+  salaryCap              Decimal? @db.Decimal(12, 2) // Max salary for contribution calculation
+
+  // Status
+  isActive  Boolean @default(true)
+  isDefault Boolean @default(false)
+
+  // Regulatory reference
+  regulatoryReference String?
+  authorityName       String? // 'NSSF Uganda', 'NHIF Kenya'
+  authorityWebsite    String?
+
+  // Audit
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+
+  @@unique([jurisdiction, schemeName, effectiveFrom])
+  @@index([jurisdiction, isActive])
+  @@index([effectiveFrom, effectiveTo])
+  @@map("social_security_configurations")
+}
+
+// Withholding Tax Configuration (for contractors)
+model WithholdingTaxConfiguration {
+  id String @id @default(cuid())
+
+  // Jurisdiction and type
+  jurisdiction String // 'UG', 'KE', etc.
+  whtType      String // 'professional_services', 'rent', 'royalties', 'dividends'
+  description  String?
+
+  // Effective period
+  effectiveFrom DateTime  @db.Date
+  effectiveTo   DateTime? @db.Date
+
+  // Rate configuration
+  whtRate         Decimal @db.Decimal(5, 4) // e.g., 0.0600 for 6%
+  calculationBase String  @default("gross_payment") // gross_payment, net_payment
+
+  // Exemptions and thresholds
+  hasExemptionThreshold Boolean  @default(false)
+  exemptionThreshold    Decimal? @db.Decimal(12, 2) // Payments below this are exempt
+
+  // Status
+  isActive  Boolean @default(true)
+  isDefault Boolean @default(false)
+
+  // Regulatory reference
+  regulatoryReference String?
+
+  // Audit
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+
+  @@unique([jurisdiction, whtType, effectiveFrom])
+  @@index([jurisdiction, whtType, isActive])
+  @@index([effectiveFrom, effectiveTo])
+  @@map("withholding_tax_configurations")
 }

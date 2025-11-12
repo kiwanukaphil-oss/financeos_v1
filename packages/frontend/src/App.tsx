@@ -13,6 +13,7 @@ import {
   Eye,
   BookOpen,
   Briefcase,
+  Settings,
 } from "lucide-react";
 
 // Import all modules
@@ -25,6 +26,7 @@ import GroupManagement from "./components/groups/GroupManagement";
 import GLViewer from "./components/GLViewer";
 import ChartOfAccounts from "./components/ChartOfAccounts";
 import PayrollManagement from "./components/payroll/PayrollManagement";
+import TaxConfigurationManager from "./components/admin/TaxConfigurationManager";
 
 const App = () => {
   const [activeModule, setActiveModule] = useState("dashboard");
@@ -80,6 +82,12 @@ const App = () => {
       description: "Exchange rate management",
     },
     {
+      id: "tax-config",
+      name: "Tax Configuration",
+      icon: Settings,
+      description: "Manage tax and payroll rules",
+    },
+    {
       id: "reports",
       name: "Reports",
       icon: FileText,
@@ -105,6 +113,8 @@ const App = () => {
         return <PayrollManagement />;
       case "currency":
         return <CurrencyManagement />;
+      case "tax-config":
+        return <TaxConfigurationManager />;
       case "reports":
         return <ReportsDashboard />;
       default:

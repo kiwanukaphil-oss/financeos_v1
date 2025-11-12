@@ -1,10 +1,11 @@
 // services/payroll/PAYECalculator.ts
 /**
- * PAYE (Pay As You Earn) Tax Calculator for Uganda
+ * PAYE (Pay As You Earn) Tax Calculator - Configuration-Driven
  *
- * Implements progressive tax brackets as per Uganda Revenue Authority (URA) regulations
+ * Implements progressive tax calculations based on configurable tax rules
+ * Supports any progressive tax system by accepting tax brackets as parameters
  *
- * Tax Brackets (UGX per month):
+ * Example Tax Brackets (Uganda - UGX per month):
  * - 0 – 235,000: 0%
  * - 235,001 – 335,000: 10% of amount above 235,000
  * - 335,001 – 410,000: 10,000 + 20% of amount above 335,000
@@ -18,6 +19,13 @@ export interface PAYETaxBracket {
   baseAmount: number;
   rate: number;
   threshold: number;
+}
+
+export interface TaxConfiguration {
+  jurisdiction: string;
+  taxBrackets: PAYETaxBracket[];
+  currency?: string;
+  roundingRule?: 'nearest' | 'up' | 'down';
 }
 
 export interface PAYECalculationResult {
@@ -37,10 +45,13 @@ export interface PAYECalculationResult {
 
 export class PAYECalculator {
   /**
-   * Uganda PAYE tax brackets (UGX per month)
+   * DEFAULT Uganda PAYE tax brackets (UGX per month)
    * Based on URA progressive tax system
+   *
+   * This is kept for backward compatibility but should be replaced with
+   * configuration from the database in production
    */
-  private static readonly TAX_BRACKETS: PAYETaxBracket[] = [
+  private static readonly DEFAULT_UG_TAX_BRACKETS: PAYETaxBracket[] = [
     {
       min: 0,
       max: 235000,
@@ -79,28 +90,40 @@ export class PAYECalculator {
   ];
 
   /**
-   * Calculate PAYE tax on chargeable income
+   * Calculate PAYE tax on chargeable income using configurable tax brackets
    *
-   * @param chargeableIncome - Monthly chargeable income in UGX
+   * @param chargeableIncome - Monthly chargeable income
+   * @param taxBrackets - Tax brackets to use (defaults to Uganda if not provided)
    * @returns Detailed PAYE calculation result
    *
    * @example
    * ```typescript
+   * // Using default Uganda brackets
    * const result = PAYECalculator.calculatePAYE(500000);
-   * // Returns: { taxAmount: 52000, netIncome: 448000, ... }
+   *
+   * // Using custom brackets (e.g., Kenya)
+   * const kenyaBrackets = [...];
+   * const result = PAYECalculator.calculatePAYE(500000, kenyaBrackets);
    * ```
    */
-  static calculatePAYE(chargeableIncome: number): PAYECalculationResult {
+  static calculatePAYE(
+    chargeableIncome: number,
+    taxBrackets: PAYETaxBracket[] = this.DEFAULT_UG_TAX_BRACKETS
+  ): PAYECalculationResult {
     // Validate input
     if (chargeableIncome < 0) {
       throw new Error('Chargeable income cannot be negative');
     }
 
-    // Round to nearest UGX (no decimals)
+    if (!taxBrackets || taxBrackets.length === 0) {
+      throw new Error('Tax brackets cannot be empty');
+    }
+
+    // Round to nearest currency unit (no decimals)
     chargeableIncome = Math.round(chargeableIncome);
 
     // Find applicable tax bracket
-    const bracket = this.findTaxBracket(chargeableIncome);
+    const bracket = this.findTaxBracket(chargeableIncome, taxBrackets);
 
     if (!bracket) {
       throw new Error('Could not determine tax bracket');
@@ -129,26 +152,30 @@ export class PAYECalculator {
   }
 
   /**
-   * Calculate PAYE from gross salary
+   * Calculate PAYE from gross salary with configurable NSSF rate
    *
-   * IMPORTANT: In Uganda, PAYE is calculated on the FULL GROSS SALARY
-   * NSSF (5% of gross) is deducted AFTER PAYE calculation
+   * IMPORTANT: In most jurisdictions, PAYE is calculated on the FULL GROSS SALARY
+   * Social security (e.g., NSSF) is deducted AFTER PAYE calculation
    *
-   * @param grossSalary - Gross monthly salary in UGX
-   * @param includeNSSF - If true, also calculates NSSF (5% of gross) for net pay calculation
+   * @param grossSalary - Gross monthly salary
+   * @param nssfRate - Social security rate (default 0.05 for Uganda's 5%)
+   * @param taxBrackets - Tax brackets to use (defaults to Uganda if not provided)
+   * @param includeNSSF - If true, also calculates NSSF for net pay calculation
    * @returns PAYE calculation with optional NSSF breakdown
    */
   static calculatePAYEFromGrossSalary(
     grossSalary: number,
+    nssfRate: number = 0.05,
+    taxBrackets: PAYETaxBracket[] = this.DEFAULT_UG_TAX_BRACKETS,
     includeNSSF: boolean = true
   ): PAYECalculationResult & { grossSalary: number; nssfDeduction: number } {
-    // In Uganda: Chargeable income = Full Gross Salary (no deductions)
+    // Chargeable income = Full Gross Salary (no deductions before tax)
     const chargeableIncome = grossSalary;
 
-    const payeResult = this.calculatePAYE(chargeableIncome);
+    const payeResult = this.calculatePAYE(chargeableIncome, taxBrackets);
 
-    // Calculate NSSF (5% of gross) for net pay calculation
-    const nssfDeduction = includeNSSF ? Math.round(grossSalary * 0.05) : 0;
+    // Calculate NSSF/social security for net pay calculation
+    const nssfDeduction = includeNSSF ? Math.round(grossSalary * nssfRate) : 0;
 
     // Calculate correct net income: Gross - PAYE - NSSF
     const netIncome = Math.round(grossSalary - payeResult.taxAmount - nssfDeduction);
@@ -165,22 +192,34 @@ export class PAYECalculator {
    * Batch calculate PAYE for multiple employees
    *
    * @param salaries - Array of gross salaries
+   * @param nssfRate - Social security rate (default 0.05)
+   * @param taxBrackets - Tax brackets to use (defaults to Uganda if not provided)
    * @returns Array of PAYE calculations
    */
   static calculateBatchPAYE(
-    salaries: Array<{ employeeId: string; grossSalary: number; includeNSSF?: boolean }>
+    salaries: Array<{ employeeId: string; grossSalary: number; includeNSSF?: boolean }>,
+    nssfRate: number = 0.05,
+    taxBrackets: PAYETaxBracket[] = this.DEFAULT_UG_TAX_BRACKETS
   ): Array<{ employeeId: string } & ReturnType<typeof PAYECalculator.calculatePAYEFromGrossSalary>> {
     return salaries.map((entry) => ({
       employeeId: entry.employeeId,
-      ...this.calculatePAYEFromGrossSalary(entry.grossSalary, entry.includeNSSF ?? true),
+      ...this.calculatePAYEFromGrossSalary(
+        entry.grossSalary,
+        nssfRate,
+        taxBrackets,
+        entry.includeNSSF ?? true
+      ),
     }));
   }
 
   /**
    * Find the tax bracket for a given chargeable income
    */
-  private static findTaxBracket(chargeableIncome: number): PAYETaxBracket | null {
-    for (const bracket of this.TAX_BRACKETS) {
+  private static findTaxBracket(
+    chargeableIncome: number,
+    taxBrackets: PAYETaxBracket[]
+  ): PAYETaxBracket | null {
+    for (const bracket of taxBrackets) {
       if (chargeableIncome >= bracket.min) {
         if (bracket.max === null || chargeableIncome <= bracket.max) {
           return bracket;
@@ -200,17 +239,31 @@ export class PAYECalculator {
   }
 
   /**
-   * Get all tax brackets for reference
+   * Get default tax brackets for reference (Uganda)
+   *
+   * @deprecated Use configuration from database instead
+   */
+  static getDefaultTaxBrackets(): PAYETaxBracket[] {
+    return [...this.DEFAULT_UG_TAX_BRACKETS];
+  }
+
+  /**
+   * Get default tax brackets for reference (backward compatibility)
+   *
+   * @deprecated Use getDefaultTaxBrackets() or load from database
    */
   static getTaxBrackets(): PAYETaxBracket[] {
-    return [...this.TAX_BRACKETS];
+    return this.getDefaultTaxBrackets();
   }
 
   /**
    * Calculate annual PAYE from monthly chargeable income
    */
-  static calculateAnnualPAYE(monthlyChargeableIncome: number): number {
-    const monthlyPAYE = this.calculatePAYE(monthlyChargeableIncome);
+  static calculateAnnualPAYE(
+    monthlyChargeableIncome: number,
+    taxBrackets: PAYETaxBracket[] = this.DEFAULT_UG_TAX_BRACKETS
+  ): number {
+    const monthlyPAYE = this.calculatePAYE(monthlyChargeableIncome, taxBrackets);
     return monthlyPAYE.taxAmount * 12;
   }
 
@@ -218,8 +271,11 @@ export class PAYECalculator {
    * Calculate effective tax rate
    * (Actual tax paid / Gross income)
    */
-  static calculateEffectiveTaxRate(grossSalary: number): number {
-    const result = this.calculatePAYEFromGrossSalary(grossSalary, false); // Don't include NSSF
+  static calculateEffectiveTaxRate(
+    grossSalary: number,
+    taxBrackets: PAYETaxBracket[] = this.DEFAULT_UG_TAX_BRACKETS
+  ): number {
+    const result = this.calculatePAYEFromGrossSalary(grossSalary, 0, taxBrackets, false); // Don't include NSSF
     if (result.grossSalary === 0) return 0;
     return (result.taxAmount / result.grossSalary) * 100;
   }
@@ -227,21 +283,24 @@ export class PAYECalculator {
   /**
    * Get tax bracket information for a given income
    */
-  static getBracketInfo(chargeableIncome: number): {
+  static getBracketInfo(
+    chargeableIncome: number,
+    taxBrackets: PAYETaxBracket[] = this.DEFAULT_UG_TAX_BRACKETS
+  ): {
     bracket: PAYETaxBracket | null;
     nextBracket: PAYETaxBracket | null;
     distanceToNextBracket: number | null;
   } {
-    const bracket = this.findTaxBracket(chargeableIncome);
+    const bracket = this.findTaxBracket(chargeableIncome, taxBrackets);
 
     if (!bracket) {
       return { bracket: null, nextBracket: null, distanceToNextBracket: null };
     }
 
     // Find next bracket
-    const currentIndex = this.TAX_BRACKETS.indexOf(bracket);
-    const nextBracket = currentIndex < this.TAX_BRACKETS.length - 1
-      ? this.TAX_BRACKETS[currentIndex + 1]
+    const currentIndex = taxBrackets.indexOf(bracket);
+    const nextBracket = currentIndex < taxBrackets.length - 1
+      ? taxBrackets[currentIndex + 1]
       : null;
 
     const distanceToNextBracket = nextBracket

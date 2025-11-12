@@ -2,6 +2,7 @@
 // Table and card view components for company display
 
 import React from "react";
+import Portal from "../../common/Portal";
 import {
   Building2,
   Globe,
@@ -69,7 +70,7 @@ export const CompanyTable: React.FC<CompanyTableProps> = ({
   };
 
   return (
-    <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+    <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
       {/* Table Header */}
       <div className="px-6 py-3 bg-gray-50 border-b border-gray-200">
         <div className="grid grid-cols-12 gap-4 text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -344,46 +345,109 @@ const CompanyActionsMenu: React.FC<CompanyActionsMenuProps> = ({
   onEdit,
   onDelete,
 }) => {
+  const [isOpen, setIsOpen] = React.useState(false);
+  const menuRef = React.useRef<HTMLDivElement>(null);
+  const menuPortalRef = React.useRef<HTMLDivElement>(null);
+  const buttonRef = React.useRef<HTMLButtonElement>(null);
+  const [coords, setCoords] = React.useState<{ top: number; left: number } | null>(null);
+
+  // Close menu when clicking outside
+  React.useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+      const insideAnchor = menuRef.current?.contains(target);
+      const insidePortal = menuPortalRef.current?.contains(target);
+      if (!insideAnchor && !insidePortal) {
+        setIsOpen(false);
+      }
+    };
+
+    if (isOpen) {
+      // Use 'click' so element onClick handlers run before this closes the menu
+      document.addEventListener('click', handleClickOutside);
+      return () => document.removeEventListener('click', handleClickOutside);
+    }
+  }, [isOpen]);
+
+  // Position menu in a portal to avoid clipping by parent containers
+  React.useEffect(() => {
+    if (isOpen && buttonRef.current) {
+      const rect = buttonRef.current.getBoundingClientRect();
+      // Place menu below and right-aligned to button
+      setCoords({ top: rect.bottom + 8, left: Math.max(8, rect.right - 224) }); // 224px ~ menu width
+      const onScrollOrResize = () => {
+        const r = buttonRef.current!.getBoundingClientRect();
+        setCoords({ top: r.bottom + 8, left: Math.max(8, r.right - 224) });
+      };
+      window.addEventListener('scroll', onScrollOrResize, true);
+      window.addEventListener('resize', onScrollOrResize);
+      return () => {
+        window.removeEventListener('scroll', onScrollOrResize, true);
+        window.removeEventListener('resize', onScrollOrResize);
+      };
+    }
+  }, [isOpen]);
+
   return (
-    <div className="relative group">
-      <button className="p-1 text-gray-400 hover:text-gray-600 rounded">
+    <div className="relative" ref={menuRef}>
+      <button
+        ref={buttonRef}
+        onClick={() => setIsOpen(!isOpen)}
+        className="p-1 text-gray-400 hover:text-gray-600 rounded hover:bg-gray-100"
+      >
         <MoreHorizontal className="h-4 w-4" />
       </button>
 
-      {/* Dropdown Menu */}
-      <div className="absolute right-0 mt-1 w-48 bg-white rounded-md shadow-lg border border-gray-200 py-1 z-10 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200">
-        <button
-          onClick={onEdit}
-          className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center"
-        >
-          <Edit className="h-4 w-4 mr-2" />
-          Edit Company
-        </button>
-        <button className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center">
-          <Eye className="h-4 w-4 mr-2" />
-          View Relationships
-        </button>
-        <button className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center">
-          <Users className="h-4 w-4 mr-2" />
-          Add to Group
-        </button>
-        <button className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center">
-          <ToggleLeft className="h-4 w-4 mr-2" />
-          Change Status
-        </button>
-        <button className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center">
-          <History className="h-4 w-4 mr-2" />
-          View History
-        </button>
-        <div className="border-t border-gray-100 my-1"></div>
-        <button
-          onClick={onDelete}
-          className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 flex items-center"
-        >
-          <Trash2 className="h-4 w-4 mr-2" />
-          Delete
-        </button>
-      </div>
+      {isOpen && coords && (
+        <Portal>
+          <div
+            ref={menuPortalRef}
+            className="w-56 bg-white rounded-md shadow-xl border border-gray-200 py-1 z-[9999]"
+            style={{ position: 'fixed', top: coords.top, left: coords.left }}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <button
+              onClick={() => { onEdit(); setIsOpen(false); }}
+              className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center"
+            >
+              <Edit className="h-4 w-4 mr-2" />
+              Edit Company
+            </button>
+            <button
+              onClick={() => setIsOpen(false)}
+              className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center">
+              <Eye className="h-4 w-4 mr-2" />
+              View Relationships
+            </button>
+          <button
+            onClick={() => setIsOpen(false)}
+            className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center">
+            <Users className="h-4 w-4 mr-2" />
+            Add to Group
+          </button>
+          <button
+            onClick={() => setIsOpen(false)}
+            className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center">
+            <ToggleLeft className="h-4 w-4 mr-2" />
+            Change Status
+          </button>
+          <button
+            onClick={() => setIsOpen(false)}
+            className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center">
+            <History className="h-4 w-4 mr-2" />
+            View History
+          </button>
+            <div className="border-t border-gray-100 my-1"></div>
+            <button
+              onClick={() => { onDelete(); setIsOpen(false); }}
+              className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 flex items-center"
+            >
+              <Trash2 className="h-4 w-4 mr-2" />
+              Delete
+            </button>
+          </div>
+        </Portal>
+      )}
     </div>
   );
 };
@@ -436,6 +500,23 @@ const CompanyCard: React.FC<CompanyCardProps> = ({
   onEdit,
   onDelete,
 }) => {
+  const [isMenuOpen, setIsMenuOpen] = React.useState(false);
+  const cardMenuRef = React.useRef<HTMLDivElement>(null);
+
+  // Close menu when clicking outside
+  React.useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (cardMenuRef.current && !cardMenuRef.current.contains(event.target as Node)) {
+        setIsMenuOpen(false);
+      }
+    };
+
+    if (isMenuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      return () => document.removeEventListener('mousedown', handleClickOutside);
+    }
+  }, [isMenuOpen]);
+
   return (
     <div
       className={`bg-white rounded-lg shadow-sm border p-6 hover:shadow-md transition-all ${
@@ -465,28 +546,33 @@ const CompanyCard: React.FC<CompanyCardProps> = ({
             </span>
           </div>
         </div>
-        <div className="relative group">
-          <button className="p-1.5 text-gray-400 hover:text-gray-600 rounded">
+        <div className="relative" ref={cardMenuRef}>
+          <button
+            onClick={() => setIsMenuOpen(!isMenuOpen)}
+            className="p-1.5 text-gray-400 hover:text-gray-600 rounded hover:bg-gray-100"
+          >
             <MoreHorizontal className="h-4 w-4" />
           </button>
 
           {/* Card Dropdown Menu */}
-          <div className="absolute right-0 mt-1 w-48 bg-white rounded-md shadow-lg border border-gray-200 py-1 z-10 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200">
-            <button
-              onClick={onEdit}
-              className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center"
-            >
-              <Edit className="h-4 w-4 mr-2" />
-              Edit
-            </button>
-            <button
-              onClick={onDelete}
-              className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 flex items-center"
-            >
-              <Trash2 className="h-4 w-4 mr-2" />
-              Delete
-            </button>
-          </div>
+          {isMenuOpen && (
+            <div className="absolute right-0 bottom-full mb-1 w-56 bg-white rounded-md shadow-xl border border-gray-200 py-1 z-50">
+              <button
+                onClick={() => { onEdit(); setIsMenuOpen(false); }}
+                className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center"
+              >
+                <Edit className="h-4 w-4 mr-2" />
+                Edit Company
+              </button>
+              <button
+                onClick={() => { onDelete(); setIsMenuOpen(false); }}
+                className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 flex items-center"
+              >
+                <Trash2 className="h-4 w-4 mr-2" />
+                Delete Company
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

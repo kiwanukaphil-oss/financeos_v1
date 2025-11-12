@@ -1,13 +1,15 @@
 // services/payroll/PayrollService.ts
 /**
- * Payroll Processing Service
+ * Payroll Processing Service - Configuration-Driven
  *
  * Handles payroll record creation, processing, and management
- * Integrates with PAYECalculator for automatic tax calculations
+ * Integrates with PAYECalculator and TaxConfigurationService for automatic tax calculations
+ * Uses database configurations for tax, NSSF, and WHT rates
  */
 
 import { PayrollRecord, Employee, Prisma } from '@prisma/client';
-import { PAYECalculator } from './PAYECalculator';
+import { PAYECalculator, PAYETaxBracket } from './PAYECalculator';
+import { TaxConfigurationService } from './TaxConfigurationService';
 import { deductionService } from './DeductionService';
 import { salaryAdvanceService } from './SalaryAdvanceService';
 import prisma from '../../config/prisma';
@@ -50,29 +52,95 @@ export interface BulkPayrollImport {
 
 export class PayrollService {
   /**
-   * Calculate payroll deductions for an employee
+   * Calculate payroll deductions for an employee using configuration-driven approach
    * Handles both full-time employees (PAYE + NSSF) and contractors (WHT only)
+   *
+   * @param grossSalary - Gross monthly salary
+   * @param employee - Employee record
+   * @param jurisdiction - Tax jurisdiction (default: 'UG')
+   * @param payDate - Pay date for determining applicable tax rates
+   * @param overrides - Optional manual overrides for any deduction
    */
-  calculatePayroll(
+  async calculatePayroll(
     grossSalary: number,
     employee: Employee,
+    jurisdiction: string = 'UG',
+    payDate: Date = new Date(),
     overrides?: Partial<CreatePayrollRecordData>
-  ): PayrollCalculation {
+  ): Promise<PayrollCalculation> {
     let nssf = 0;
     let paye = 0;
     let wht = 0;
 
     // Determine tax treatment based on employment type
     if (employee.employmentType === 'contractor') {
-      // CONTRACTORS: WHT only (6% of gross), no PAYE, no NSSF
-      wht = overrides?.wht ?? Math.round(grossSalary * 0.06);
+      // CONTRACTORS: WHT only, no PAYE, no NSSF
+      if (overrides?.wht !== undefined) {
+        wht = overrides.wht;
+      } else {
+        // Fetch WHT configuration from database
+        const whtConfig = await TaxConfigurationService.getWithholdingTaxConfig(
+          jurisdiction,
+          'professional_services',
+          payDate
+        );
+
+        if (whtConfig) {
+          wht = TaxConfigurationService.calculateWHT(grossSalary, whtConfig);
+        } else {
+          // Fallback to default Uganda rate (6%)
+          console.warn(`No WHT configuration found for ${jurisdiction}, using default 6%`);
+          wht = Math.round(grossSalary * 0.06);
+        }
+      }
+
       nssf = 0;
       paye = 0;
     } else {
       // FULL-TIME: PAYE + NSSF, no WHT
-      const payeCalc = PAYECalculator.calculatePAYEFromGrossSalary(grossSalary, true);
-      nssf = overrides?.nssf ?? payeCalc.nssfDeduction;
-      paye = overrides?.paye ?? payeCalc.taxAmount;
+      // Fetch tax configuration (checks for company-specific overrides first)
+      const taxConfig = await TaxConfigurationService.getIncomeTaxConfig(
+        jurisdiction,
+        payDate,
+        employee.companyId // Pass companyId to check for company-specific overrides
+      );
+      const nssfConfig = await TaxConfigurationService.getSocialSecurityConfig(
+        jurisdiction,
+        'NSSF',
+        payDate
+      );
+
+      // Calculate NSSF
+      if (overrides?.nssf !== undefined) {
+        nssf = overrides.nssf;
+      } else if (nssfConfig) {
+        nssf = TaxConfigurationService.calculateNSSF(grossSalary, nssfConfig);
+      } else {
+        // Fallback to default Uganda rate (5%)
+        console.warn(`No NSSF configuration found for ${jurisdiction}, using default 5%`);
+        nssf = Math.round(grossSalary * 0.05);
+      }
+
+      // Calculate PAYE
+      if (overrides?.paye !== undefined) {
+        paye = overrides.paye;
+      } else {
+        const taxBrackets: PAYETaxBracket[] = taxConfig
+          ? taxConfig.taxBrackets
+          : PAYECalculator.getDefaultTaxBrackets();
+
+        const nssfRate = nssfConfig ? nssfConfig.employeeRate : 0.05;
+
+        const payeCalc = PAYECalculator.calculatePAYEFromGrossSalary(
+          grossSalary,
+          nssfRate,
+          taxBrackets,
+          true
+        );
+
+        paye = payeCalc.taxAmount;
+      }
+
       wht = 0;
     }
 
@@ -125,14 +193,25 @@ export class PayrollService {
       throw new Error(`Payroll record already exists for employee ${employee.employeeId} for period ${data.period}`);
     }
 
-    // Calculate payroll
-    const calculation = this.calculatePayroll(data.grossSalary, employee, data);
+    // Get company to determine jurisdiction
+    const company = await prisma.company.findUnique({
+      where: { id: data.companyId },
+      select: { countryCode: true },
+    });
 
-    // Get WHT calculation
-    let wht = data.wht ?? 0;
-    if (employee.employmentType === 'contractor' && data.wht === undefined) {
-      wht = Math.round(data.grossSalary * 0.06);
-    }
+    const jurisdiction = company?.countryCode || 'UG';
+
+    // Calculate payroll using configuration-driven approach
+    const calculation = await this.calculatePayroll(
+      data.grossSalary,
+      employee,
+      jurisdiction,
+      data.payDate,
+      data
+    );
+
+    // WHT is already calculated in calculatePayroll
+    const wht = employee.employmentType === 'contractor' ? calculation.paye : 0;
 
     // Calculate automatic deductions from templates
     let otherDeductions = data.otherDeductions ?? 0;
@@ -184,12 +263,27 @@ export class PayrollService {
       savingsType: employee.savingsType,
     };
 
-    // Capture tax rates used
+    // Capture tax rates used from configuration
+    const taxConfig = await TaxConfigurationService.getIncomeTaxConfig(jurisdiction, data.payDate);
+    const nssfConfig = await TaxConfigurationService.getSocialSecurityConfig(
+      jurisdiction,
+      'NSSF',
+      data.payDate
+    );
+    const whtConfig = await TaxConfigurationService.getWithholdingTaxConfig(
+      jurisdiction,
+      'professional_services',
+      data.payDate
+    );
+
     const taxRatesSnapshot = {
-      nssfRate: 0.05, // 5%
-      whtRate: 0.06, // 6% for contractors
-      payeVersion: '2024-uganda',
+      jurisdiction,
+      nssfRate: nssfConfig?.employeeRate ?? 0.05,
+      whtRate: whtConfig?.whtRate ?? 0.06,
+      payeTaxConfig: taxConfig?.configName ?? 'Default Uganda PAYE',
+      nssfConfigName: nssfConfig?.schemeName ?? 'Default Uganda NSSF',
       calculationDate: new Date().toISOString(),
+      configEffectiveDate: taxConfig?.effectiveFrom?.toISOString() ?? null,
     };
 
     // Check for manual adjustments
@@ -378,9 +472,18 @@ export class PayrollService {
     let updateData: any = {};
 
     if (data.grossSalary !== undefined) {
-      const calculation = this.calculatePayroll(
+      // Get company jurisdiction
+      const company = await prisma.company.findUnique({
+        where: { id: existing.companyId },
+        select: { countryCode: true },
+      });
+      const jurisdiction = company?.countryCode || 'UG';
+
+      const calculation = await this.calculatePayroll(
         data.grossSalary,
         existing.employee,
+        jurisdiction,
+        data.payDate || new Date(),
         data
       );
 
