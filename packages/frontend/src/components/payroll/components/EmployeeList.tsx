@@ -17,6 +17,7 @@ import {
   MinusCircle,
 } from "lucide-react";
 import EmployeeDeductionsModal from "./EmployeeDeductionsModal";
+import { useToast } from "../../ui/toast";
 
 interface Employee {
   id: string;
@@ -58,6 +59,7 @@ interface EmployeeListProps {
 }
 
 const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
+  const { addToast } = useToast();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [stats, setStats] = useState<EmployeeStats | null>(null);
   const [loading, setLoading] = useState(false);
@@ -105,7 +107,11 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
   // Process individual employee payroll
   const handleProcessPayroll = async () => {
     if (!processingEmployee || !processingPeriod || !processingGrossSalary) {
-      alert("Please fill in all required fields");
+      addToast({
+        type: "warning",
+        title: "Missing Information",
+        description: "Please fill in all required fields",
+      });
       return;
     }
 
@@ -126,23 +132,28 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
       const data = await response.json();
 
       if (data.success) {
-        alert(
-          `Payroll processed successfully!\n\n` +
-          `Gross Salary: UGX ${Number(processingGrossSalary).toLocaleString()}\n` +
-          `NSSF: UGX ${data.record.nssf.toLocaleString()}\n` +
-          `PAYE/WHT: UGX ${(data.record.paye + data.record.wht).toLocaleString()}\n` +
-          `Other Deductions: UGX ${(data.record.savings + data.record.advanceRepayment + data.record.otherDeductions).toLocaleString()}\n` +
-          `Net Pay: UGX ${data.record.netPay.toLocaleString()}`
-        );
+        addToast({
+          type: "success",
+          title: "Payroll Processed Successfully",
+          description: `Gross: UGX ${Number(processingGrossSalary).toLocaleString()} | Net: UGX ${data.record.netPay.toLocaleString()}`,
+        });
         setProcessingEmployee(null);
         setProcessingPeriod("");
         setProcessingGrossSalary("");
       } else {
-        alert(data.error || "Failed to process payroll");
+        addToast({
+          type: "error",
+          title: "Payroll Processing Failed",
+          description: data.error || "Failed to process payroll",
+        });
       }
     } catch (error) {
       console.error("Failed to process payroll:", error);
-      alert("Failed to process payroll");
+      addToast({
+        type: "error",
+        title: "Payroll Processing Failed",
+        description: "An unexpected error occurred",
+      });
     } finally {
       setIsProcessing(false);
     }
@@ -151,7 +162,11 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
   // Process all active employees payroll
   const handleBulkProcessPayroll = async () => {
     if (!bulkProcessPeriod || !selectedCompanyId) {
-      alert("Please select a period");
+      addToast({
+        type: "warning",
+        title: "Missing Information",
+        description: "Please select a period",
+      });
       return;
     }
 
@@ -160,7 +175,11 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
     );
 
     if (activeEmployeesWithSalary.length === 0) {
-      alert("No active employees with base salary found");
+      addToast({
+        type: "warning",
+        title: "No Employees Found",
+        description: "No active employees with base salary found",
+      });
       return;
     }
 
@@ -206,23 +225,28 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
         }
       }
 
-      let message = `Bulk payroll processing complete!\n\n`;
-      message += `Successfully processed: ${successCount}\n`;
-      message += `Failed: ${failCount}\n`;
+      const message = `Successfully processed: ${successCount} | Failed: ${failCount}`;
 
-      if (errors.length > 0 && errors.length <= 5) {
-        message += `\nErrors:\n${errors.join("\n")}`;
-      } else if (errors.length > 5) {
-        message += `\n${errors.length} errors occurred. Check console for details.`;
+      if (errors.length > 5) {
         console.error("Bulk processing errors:", errors);
       }
 
-      alert(message);
+      addToast({
+        type: successCount > 0 ? "success" : "error",
+        title: "Bulk Payroll Processing Complete",
+        description: message,
+        duration: 7000,
+      });
+
       setShowBulkProcessModal(false);
       setBulkProcessPeriod("");
     } catch (error) {
       console.error("Bulk processing failed:", error);
-      alert("Bulk processing failed");
+      addToast({
+        type: "error",
+        title: "Bulk Processing Failed",
+        description: "An unexpected error occurred",
+      });
     } finally {
       setBulkProcessing(false);
     }
@@ -231,7 +255,11 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
   // Terminate employee
   const handleTerminateEmployee = async () => {
     if (!terminatingEmployee || !terminationDate) {
-      alert("Please provide termination date");
+      addToast({
+        type: "warning",
+        title: "Missing Information",
+        description: "Please provide termination date",
+      });
       return;
     }
 
@@ -248,18 +276,30 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
       const data = await response.json();
 
       if (data.success) {
-        alert(`Employee ${terminatingEmployee.firstName} ${terminatingEmployee.lastName} has been terminated`);
+        addToast({
+          type: "success",
+          title: "Employee Terminated",
+          description: `${terminatingEmployee.firstName} ${terminatingEmployee.lastName} has been terminated`,
+        });
         setTerminatingEmployee(null);
         setTerminationDate("");
         setTerminationReason("");
         loadEmployees();
         loadStats();
       } else {
-        alert(data.error || "Failed to terminate employee");
+        addToast({
+          type: "error",
+          title: "Termination Failed",
+          description: data.error || "Failed to terminate employee",
+        });
       }
     } catch (error) {
       console.error("Failed to terminate employee:", error);
-      alert("Failed to terminate employee");
+      addToast({
+        type: "error",
+        title: "Termination Failed",
+        description: "An unexpected error occurred",
+      });
     }
   };
 
@@ -325,14 +365,27 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
       const data = await response.json();
 
       if (data.success) {
+        addToast({
+          type: "success",
+          title: "Employee Deleted",
+          description: "Employee has been successfully deleted",
+        });
         loadEmployees();
         loadStats();
       } else {
-        alert(data.error || "Failed to delete employee");
+        addToast({
+          type: "error",
+          title: "Delete Failed",
+          description: data.error || "Failed to delete employee",
+        });
       }
     } catch (error) {
       console.error("Failed to delete employee:", error);
-      alert("Failed to delete employee");
+      addToast({
+        type: "error",
+        title: "Delete Failed",
+        description: "An unexpected error occurred",
+      });
     }
   };
 
@@ -689,16 +742,29 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
                     const result = await response.json();
 
                     if (result.success) {
+                      addToast({
+                        type: "success",
+                        title: editingEmployee ? "Employee Updated" : "Employee Created",
+                        description: "Employee information saved successfully",
+                      });
                       loadEmployees();
                       loadStats();
                       setShowCreateModal(false);
                       setEditingEmployee(null);
                     } else {
-                      alert(result.error || "Failed to save employee");
+                      addToast({
+                        type: "error",
+                        title: "Save Failed",
+                        description: result.error || "Failed to save employee",
+                      });
                     }
                   } catch (error) {
                     console.error("Failed to save employee:", error);
-                    alert("Failed to save employee");
+                    addToast({
+                      type: "error",
+                      title: "Save Failed",
+                      description: "An unexpected error occurred",
+                    });
                   }
                 }}
                 className="space-y-4"
