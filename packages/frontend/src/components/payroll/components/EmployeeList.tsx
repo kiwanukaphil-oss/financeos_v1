@@ -35,6 +35,7 @@ interface Employee {
   expenseClassification: "R&D" | "S&M" | "G&A";
   status: "active" | "inactive" | "terminated" | "expiring_soon";
   baseSalary?: number;
+  salaryType?: "monthly" | "hourly" | "fixed_contract";
   currency?: string;
   hireDate: string;
   contractStartDate?: string;
