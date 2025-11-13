@@ -63,7 +63,7 @@ const JurisdictionManagement: React.FC = () => {
   const [statistics, setStatistics] = useState<Statistics | null>(null);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string>("active");
   const [regionFilter, setRegionFilter] = useState<string>("all");
   const [showForm, setShowForm] = useState(false);
   const [editingJurisdiction, setEditingJurisdiction] = useState<Jurisdiction | null>(null);
