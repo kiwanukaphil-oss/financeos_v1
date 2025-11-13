@@ -9,6 +9,8 @@ import {
   Building2,
   MinusCircle,
   Wallet,
+  ArrowLeft,
+  CheckCircle,
 } from "lucide-react";
 import EmployeeList from "./components/EmployeeList";
 import PayrollProcessing from "./components/PayrollProcessing";
@@ -19,6 +21,7 @@ import DeductionsManagement from "./components/DeductionsManagement";
 import SalaryAdvances from "./components/SalaryAdvances";
 
 type PayrollTab = "employees" | "payroll" | "deductions" | "advances" | "reconciliation" | "calculator" | "reports";
+type View = "company-selection" | "payroll-workspace";
 
 interface Company {
   id: string;
@@ -29,6 +32,7 @@ interface Company {
 }
 
 const PayrollManagement = () => {
+  const [view, setView] = useState<View>("company-selection");
   const [activeTab, setActiveTab] = useState<PayrollTab>("employees");
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>("");
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -44,10 +48,6 @@ const PayrollManagement = () => {
         const data = await response.json();
         if (data.success && data.companies) {
           setCompanies(data.companies);
-          // Auto-select first company if available
-          if (data.companies.length > 0 && !selectedCompanyId) {
-            setSelectedCompanyId(data.companies[0].id);
-          }
         }
       } catch (error) {
         console.error("Failed to load companies:", error);
@@ -104,6 +104,17 @@ const PayrollManagement = () => {
     },
   ];
 
+  const handleSelectCompany = (companyId: string) => {
+    setSelectedCompanyId(companyId);
+    setView("payroll-workspace");
+    setActiveTab("employees"); // Reset to employees tab when entering company
+  };
+
+  const handleBackToCompanySelection = () => {
+    setView("company-selection");
+    setSelectedCompanyId("");
+  };
+
   const renderTabContent = () => {
     switch (activeTab) {
       case "employees":
@@ -127,55 +138,118 @@ const PayrollManagement = () => {
 
   const selectedCompany = companies.find((c) => c.id === selectedCompanyId);
 
+  // Company Selection View
+  if (view === "company-selection") {
+    return (
+      <div className="p-6 space-y-6">
+        {/* Header */}
+        <div className="bg-white rounded-lg shadow p-6">
+          <h2 className="text-2xl font-bold text-gray-900">Payroll Management</h2>
+          <p className="text-sm text-gray-600 mt-1">
+            Select a company to manage payroll operations
+          </p>
+        </div>
+
+        {/* Company Grid */}
+        <div className="bg-white rounded-lg shadow p-6">
+          <h3 className="text-lg font-semibold text-gray-900 mb-4">Select Company</h3>
+
+          {loadingCompanies ? (
+            <div className="text-center py-12">
+              <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+              <p className="text-gray-500 mt-4">Loading companies...</p>
+            </div>
+          ) : companies.length === 0 ? (
+            <div className="text-center py-12">
+              <Building2 className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+              <p className="text-gray-500 mb-2">No companies found</p>
+              <p className="text-sm text-gray-400">Please create a company first to manage payroll</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {companies.map((company) => (
+                <button
+                  key={company.id}
+                  onClick={() => handleSelectCompany(company.id)}
+                  className="group relative p-6 bg-white border-2 border-gray-200 rounded-lg hover:border-blue-500 hover:shadow-lg transition-all text-left"
+                >
+                  <div className="flex items-start justify-between mb-3">
+                    <div className="flex items-center gap-3">
+                      <div className="h-12 w-12 rounded-lg bg-blue-100 flex items-center justify-center group-hover:bg-blue-200 transition-colors">
+                        <Building2 className="h-6 w-6 text-blue-600" />
+                      </div>
+                      <div>
+                        {company.code && (
+                          <p className="text-xs font-medium text-gray-500 uppercase">{company.code}</p>
+                        )}
+                        <h4 className="text-lg font-semibold text-gray-900 group-hover:text-blue-600 transition-colors">
+                          {company.name}
+                        </h4>
+                      </div>
+                    </div>
+                  </div>
+
+                  {company.currency && (
+                    <div className="mt-3 pt-3 border-t border-gray-100">
+                      <p className="text-sm text-gray-600">
+                        <span className="font-medium">Currency:</span> {company.currency || company.functionalCurrency}
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="mt-4 flex items-center text-blue-600 text-sm font-medium opacity-0 group-hover:opacity-100 transition-opacity">
+                    <span>Enter Payroll</span>
+                    <svg className="ml-2 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                    </svg>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Payroll Workspace View
   return (
     <div className="p-6 space-y-6">
-      {/* Header with Company Selector */}
+      {/* Header with Locked Company Context */}
       <div className="bg-white rounded-lg shadow p-6">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between space-y-4 lg:space-y-0">
-          <div>
-            <h2 className="text-2xl font-bold text-gray-900">Payroll Management</h2>
-            <p className="text-sm text-gray-600 mt-1">
-              Comprehensive payroll processing and reconciliation system
-            </p>
+        <div className="flex items-center justify-between mb-4">
+          <button
+            onClick={handleBackToCompanySelection}
+            className="flex items-center text-gray-600 hover:text-gray-900 transition-colors"
+          >
+            <ArrowLeft className="h-5 w-5 mr-2" />
+            <span className="text-sm font-medium">Back to Companies</span>
+          </button>
+          <div className="flex items-center px-3 py-2 bg-green-50 text-green-700 rounded-lg text-sm">
+            <CheckCircle className="h-4 w-4 mr-2" />
+            <span>Active Session</span>
           </div>
-          <div className="flex flex-col sm:flex-row items-start sm:items-center space-y-3 sm:space-y-0 sm:space-x-4">
-            {/* Company Selector */}
-            <div className="w-full sm:w-auto">
-              <label className="block text-xs font-medium text-gray-700 mb-1">
-                <Building2 className="h-3 w-3 inline mr-1" />
-                Company
-              </label>
-              {loadingCompanies ? (
-                <div className="px-4 py-2 border border-gray-300 rounded-lg text-sm text-gray-500">
-                  Loading companies...
-                </div>
-              ) : companies.length === 0 ? (
-                <div className="px-4 py-2 border border-red-300 bg-red-50 rounded-lg text-sm text-red-700">
-                  No companies found
-                </div>
-              ) : (
-                <select
-                  value={selectedCompanyId}
-                  onChange={(e) => setSelectedCompanyId(e.target.value)}
-                  className="w-full sm:w-64 px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
-                >
-                  {companies.map((company) => (
-                    <option key={company.id} value={company.id}>
-                      {company.code ? `${company.code} - ${company.name}` : company.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {selectedCompany && (
-                <p className="text-xs text-gray-500 mt-1">
-                  Selected: {selectedCompany.name}
-                </p>
+        </div>
+
+        <div className="flex items-center gap-4">
+          <div className="h-14 w-14 rounded-lg bg-blue-100 flex items-center justify-center">
+            <Building2 className="h-7 w-7 text-blue-600" />
+          </div>
+          <div className="flex-1">
+            <div className="flex items-center gap-3">
+              <h2 className="text-2xl font-bold text-gray-900">
+                {selectedCompany?.name || "Unknown Company"}
+              </h2>
+              {selectedCompany?.code && (
+                <span className="px-3 py-1 bg-blue-100 text-blue-800 text-sm font-semibold rounded">
+                  {selectedCompany.code}
+                </span>
               )}
             </div>
-            <div className="flex items-center px-3 py-2 bg-green-50 text-green-700 rounded-lg text-sm">
-              <div className="w-2 h-2 bg-green-500 rounded-full mr-2"></div>
-              <span>System Ready</span>
-            </div>
+            <p className="text-sm text-gray-600 mt-1">
+              All payroll operations are for this company only
+              {selectedCompany?.currency && ` • Currency: ${selectedCompany.currency || selectedCompany.functionalCurrency}`}
+            </p>
           </div>
         </div>
       </div>
