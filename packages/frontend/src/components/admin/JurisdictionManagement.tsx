@@ -16,6 +16,8 @@ import {
   DollarSign,
   Building2,
   Info,
+  Grid,
+  List,
 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
 import { Button } from "../ui/button";
@@ -65,6 +67,7 @@ const JurisdictionManagement: React.FC = () => {
   const [regionFilter, setRegionFilter] = useState<string>("all");
   const [showForm, setShowForm] = useState(false);
   const [editingJurisdiction, setEditingJurisdiction] = useState<Jurisdiction | null>(null);
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
 
   useEffect(() => {
     loadJurisdictions();
@@ -274,6 +277,26 @@ const JurisdictionManagement: React.FC = () => {
             </div>
 
             <div className="flex gap-2">
+              {/* View Mode Toggle */}
+              <div className="flex border rounded-md">
+                <Button
+                  variant={viewMode === "grid" ? "default" : "ghost"}
+                  size="sm"
+                  onClick={() => setViewMode("grid")}
+                  className="rounded-r-none"
+                >
+                  <Grid className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant={viewMode === "list" ? "default" : "ghost"}
+                  size="sm"
+                  onClick={() => setViewMode("list")}
+                  className="rounded-l-none"
+                >
+                  <List className="h-4 w-4" />
+                </Button>
+              </div>
+
               <Button variant="outline" onClick={loadJurisdictions} disabled={loading}>
                 <RefreshCw className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`} />
                 Refresh
@@ -324,8 +347,8 @@ const JurisdictionManagement: React.FC = () => {
         </Card>
       )}
 
-      {/* Jurisdictions List */}
-      {!loading && filteredJurisdictions.length > 0 && (
+      {/* Jurisdictions Grid View */}
+      {!loading && filteredJurisdictions.length > 0 && viewMode === "grid" && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredJurisdictions.map((jurisdiction) => (
             <Card key={jurisdiction.id} className="hover:shadow-md transition-shadow">
@@ -396,6 +419,93 @@ const JurisdictionManagement: React.FC = () => {
             </Card>
           ))}
         </div>
+      )}
+
+      {/* Jurisdictions List View */}
+      {!loading && filteredJurisdictions.length > 0 && viewMode === "list" && (
+        <Card>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="bg-gray-50 border-b">
+                  <tr>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Jurisdiction
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Region
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Currency
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Tax Authority
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Status
+                    </th>
+                    <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="bg-white divide-y divide-gray-200">
+                  {filteredJurisdictions.map((jurisdiction) => (
+                    <tr key={jurisdiction.id} className="hover:bg-gray-50">
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="flex items-center gap-3">
+                          <div className="text-2xl">{jurisdiction.flagEmoji || "🌍"}</div>
+                          <div>
+                            <div className="text-sm font-medium text-gray-900">{jurisdiction.name}</div>
+                            <div className="text-sm text-gray-500">{jurisdiction.code}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="text-sm text-gray-900">{jurisdiction.region || "-"}</div>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="text-sm text-gray-900">
+                          {jurisdiction.currencySymbol || jurisdiction.defaultCurrency}
+                        </div>
+                        <div className="text-sm text-gray-500">{jurisdiction.currencyName}</div>
+                      </td>
+                      <td className="px-6 py-4">
+                        <div className="text-sm text-gray-900 max-w-xs truncate">
+                          {jurisdiction.taxAuthorityName || "-"}
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        {getStatusBadge(jurisdiction)}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                        <div className="flex items-center justify-end gap-2">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleEdit(jurisdiction)}
+                          >
+                            <Edit className="h-4 w-4" />
+                          </Button>
+                          {jurisdiction.isActive && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleDelete(jurisdiction)}
+                              className="text-red-600 hover:text-red-700"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
       )}
 
       {/* Form Modal */}
