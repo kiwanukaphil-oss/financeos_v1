@@ -20,6 +20,7 @@ import {
   BookOpen,
   Briefcase,
   Settings,
+  Globe,
 } from 'lucide-react';
 
 interface Module {
@@ -98,6 +99,13 @@ export default function AppLayout() {
       path: '/admin/tax-management',
       icon: Settings,
       description: 'Manage tax and payroll rules',
+    },
+    {
+      id: 'jurisdictions',
+      name: 'Jurisdictions',
+      path: '/admin/jurisdictions',
+      icon: Globe,
+      description: 'Manage tax jurisdictions',
     },
     {
       id: 'reports',
