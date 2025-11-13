@@ -14,6 +14,7 @@ import {
   BookOpen,
   Briefcase,
   Settings,
+  Globe,
 } from "lucide-react";
 
 // Import all modules
@@ -27,6 +28,7 @@ import GLViewer from "./components/GLViewer";
 import ChartOfAccounts from "./components/ChartOfAccounts";
 import PayrollManagement from "./components/payroll/PayrollManagement";
 import TaxConfigurationManager from "./components/admin/TaxConfigurationManager";
+import JurisdictionManagement from "./components/admin/JurisdictionManagement";
 
 const App = () => {
   const [activeModule, setActiveModule] = useState("dashboard");
@@ -88,6 +90,12 @@ const App = () => {
       description: "Manage tax and payroll rules",
     },
     {
+      id: "jurisdictions",
+      name: "Jurisdictions",
+      icon: Globe,
+      description: "Manage tax jurisdictions",
+    },
+    {
       id: "reports",
       name: "Reports",
       icon: FileText,
@@ -115,6 +123,8 @@ const App = () => {
         return <CurrencyManagement />;
       case "tax-config":
         return <TaxConfigurationManager />;
+      case "jurisdictions":
+        return <JurisdictionManagement />;
       case "reports":
         return <ReportsDashboard />;
       default:
