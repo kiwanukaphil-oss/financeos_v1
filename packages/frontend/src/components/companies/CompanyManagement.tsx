@@ -86,6 +86,7 @@ const CompanyManagement = () => {
     name: "",
     functionalCurrency: "USD",
     presentationCurrency: "USD",
+    defaultPayrollCurrency: "USD",
     countryCode: "US",
     reportingStandard: "IFRS",
   });
@@ -114,6 +115,7 @@ const CompanyManagement = () => {
       name: company.name,
       functionalCurrency: company.functionalCurrency,
       presentationCurrency: company.presentationCurrency,
+      defaultPayrollCurrency: company.defaultPayrollCurrency || company.functionalCurrency,
       countryCode: company.countryCode,
       reportingStandard: "IFRS",
     });
@@ -142,6 +144,7 @@ const CompanyManagement = () => {
       name: "",
       functionalCurrency: "USD",
       presentationCurrency: "USD",
+      defaultPayrollCurrency: "USD",
       countryCode: "US",
       reportingStandard: "IFRS",
     });

@@ -7,6 +7,7 @@ export interface Company {
   currency: string;
   functionalCurrency: string;
   presentationCurrency: string;
+  defaultPayrollCurrency: string;
   countryCode: string;
   companyType: string;
   consolidationStatus: string;
@@ -21,6 +22,7 @@ export interface CompanyFormData {
   name: string;
   functionalCurrency: string;
   presentationCurrency: string;
+  defaultPayrollCurrency: string;
   countryCode: string;
   reportingStandard: string;
 }

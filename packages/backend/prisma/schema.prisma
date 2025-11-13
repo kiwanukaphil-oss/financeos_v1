@@ -16,9 +16,10 @@ model Company {
   name String
 
   // Financial settings
-  currency             String @default("USD")
-  functionalCurrency   String @default("USD")
-  presentationCurrency String @default("USD")
+  currency               String @default("USD")
+  functionalCurrency     String @default("USD")
+  presentationCurrency   String @default("USD")
+  defaultPayrollCurrency String @default("USD") // Default currency for employee salaries
 
   // Company details
   countryCode        String?

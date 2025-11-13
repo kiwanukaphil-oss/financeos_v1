@@ -41,6 +41,7 @@ export const CompanyFormModal: React.FC<CompanyFormModalProps> = ({
       ...formData,
       functionalCurrency: currency,
       presentationCurrency: currency, // Auto-sync
+      defaultPayrollCurrency: currency, // Auto-sync payroll currency
     });
   };
 
@@ -92,7 +93,7 @@ export const CompanyFormModal: React.FC<CompanyFormModalProps> = ({
             />
           </div>
 
-          {/* Currency and Country */}
+          {/* Currency Settings */}
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
@@ -109,8 +110,32 @@ export const CompanyFormModal: React.FC<CompanyFormModalProps> = ({
                   </option>
                 ))}
               </select>
+              <p className="text-xs text-gray-500 mt-1">For financial reporting</p>
             </div>
 
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Default Payroll Currency
+              </label>
+              <select
+                value={formData.defaultPayrollCurrency}
+                onChange={(e) =>
+                  handleInputChange("defaultPayrollCurrency", e.target.value)
+                }
+                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                {CURRENCIES.map((curr) => (
+                  <option key={curr} value={curr}>
+                    {curr}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-gray-500 mt-1">For employee salaries</p>
+            </div>
+          </div>
+
+          {/* Country and Reporting Standard */}
+          <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 Country
@@ -129,24 +154,23 @@ export const CompanyFormModal: React.FC<CompanyFormModalProps> = ({
                 ))}
               </select>
             </div>
-          </div>
 
-          {/* Reporting Standard */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Reporting Standard
-            </label>
-            <select
-              value={formData.reportingStandard}
-              onChange={(e) =>
-                handleInputChange("reportingStandard", e.target.value)
-              }
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="IFRS">IFRS</option>
-              <option value="GAAP">US GAAP</option>
-              <option value="LOCAL">Local GAAP</option>
-            </select>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Reporting Standard
+              </label>
+              <select
+                value={formData.reportingStandard}
+                onChange={(e) =>
+                  handleInputChange("reportingStandard", e.target.value)
+                }
+                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="IFRS">IFRS</option>
+                <option value="GAAP">US GAAP</option>
+                <option value="LOCAL">Local GAAP</option>
+              </select>
+            </div>
           </div>
 
           <div className="flex justify-end space-x-3 pt-6 border-t border-gray-200">

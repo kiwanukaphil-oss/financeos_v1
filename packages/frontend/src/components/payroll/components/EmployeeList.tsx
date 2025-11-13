@@ -63,6 +63,7 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
   const { addToast } = useToast();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [stats, setStats] = useState<EmployeeStats | null>(null);
+  const [companyDefaultCurrency, setCompanyDefaultCurrency] = useState<string>("USD");
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("all");
@@ -83,6 +84,23 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
   const [managingDeductionsEmployee, setManagingDeductionsEmployee] = useState<Employee | null>(null);
 
   const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
+
+  // Fetch company details to get default payroll currency
+  useEffect(() => {
+    const fetchCompanyDetails = async () => {
+      if (!selectedCompanyId) return;
+      try {
+        const response = await fetch(`${API_URL}/api/companies/${selectedCompanyId}`);
+        const data = await response.json();
+        if (data.success && data.company) {
+          setCompanyDefaultCurrency(data.company.defaultPayrollCurrency || data.company.functionalCurrency || "USD");
+        }
+      } catch (error) {
+        console.error("Failed to fetch company details:", error);
+      }
+    };
+    fetchCompanyDetails();
+  }, [selectedCompanyId, API_URL]);
 
   // Generate period options (last 12 months)
   const getPeriodOptions = () => {
@@ -715,7 +733,7 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
                     expenseClassification: formData.get("expenseClassification") as string,
                     salaryType: formData.get("salaryType") as string || undefined,
                     baseSalary: formData.get("baseSalary") ? Number((formData.get("baseSalary") as string).replace(/,/g, '')) : undefined,
-                    currency: formData.get("currency") as string || "UGX",
+                    currency: formData.get("currency") as string || companyDefaultCurrency,
                     contractStartDate: formData.get("contractStartDate") ? new Date(formData.get("contractStartDate") as string) : undefined,
                     contractEndDate: formData.get("contractEndDate") ? new Date(formData.get("contractEndDate") as string) : undefined,
                     // Bank Details
@@ -968,9 +986,11 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
                     <input
                       type="text"
                       name="currency"
-                      defaultValue={editingEmployee?.currency || "UGX"}
+                      defaultValue={editingEmployee?.currency || companyDefaultCurrency}
+                      placeholder={`Default: ${companyDefaultCurrency}`}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
+                    <p className="text-xs text-gray-500 mt-1">Company default: {companyDefaultCurrency} (can be changed per employee)</p>
                   </div>
 
                   <div>
