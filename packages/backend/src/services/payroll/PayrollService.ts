@@ -350,29 +350,9 @@ export class PayrollService {
       },
     });
 
-    // Record salary advance repayments against active advances
-    if (advanceRepayment > 0) {
-      try {
-        const activeAdvances = await salaryAdvanceService.getActiveAdvances(data.employeeId);
-
-        // Distribute the total repayment across all active advances
-        let remainingRepayment = advanceRepayment;
-        for (const advance of activeAdvances) {
-          if (remainingRepayment <= 0) break;
-
-          const repaymentForThisAdvance = Math.min(
-            remainingRepayment,
-            Number(advance.monthlyRepayment)
-          );
-
-          await salaryAdvanceService.recordRepayment(advance.id, repaymentForThisAdvance);
-          remainingRepayment -= repaymentForThisAdvance;
-        }
-      } catch (error) {
-        console.error('Failed to record salary advance repayments:', error);
-        // Don't fail the entire payroll creation, just log the error
-      }
-    }
+    // NOTE: Advance repayments are NOT recorded here in draft status
+    // They are only recorded when payroll is approved (see PayrollStatusService.approve)
+    // This allows editing advances while payroll is in draft
 
     return payrollRecord;
   }
@@ -686,6 +666,46 @@ export class PayrollService {
         employee: true,
       },
     });
+  }
+  /**
+   * Record advance repayments for a payroll record
+   * Called when payroll is approved - locks the advances
+   */
+  async recordAdvanceRepayments(payrollRecordId: string): Promise<void> {
+    const record = await prisma.payrollRecord.findUnique({
+      where: { id: payrollRecordId },
+    });
+
+    if (!record) {
+      throw new Error(`Payroll record ${payrollRecordId} not found`);
+    }
+
+    const advanceRepayment = Number(record.advanceRepayment);
+
+    if (advanceRepayment > 0) {
+      try {
+        const activeAdvances = await salaryAdvanceService.getActiveAdvances(record.employeeId);
+
+        // Distribute the total repayment across all active advances
+        let remainingRepayment = advanceRepayment;
+        for (const advance of activeAdvances) {
+          if (remainingRepayment <= 0) break;
+
+          const repaymentForThisAdvance = Math.min(
+            remainingRepayment,
+            Number(advance.monthlyRepayment)
+          );
+
+          await salaryAdvanceService.recordRepayment(advance.id, repaymentForThisAdvance);
+          remainingRepayment -= repaymentForThisAdvance;
+        }
+
+        console.log(`Recorded advance repayments of ${advanceRepayment} for employee ${record.employeeId}`);
+      } catch (error) {
+        console.error('Failed to record salary advance repayments:', error);
+        throw error; // Fail approval if advance recording fails
+      }
+    }
   }
 }
 

@@ -111,6 +111,7 @@ export class PayrollStatusService {
   /**
    * Approve a processed payroll record
    * Marks as ready for payment
+   * IMPORTANT: This is when advance repayments are recorded and advances become locked
    *
    * @param recordId - Payroll record ID
    * @param userId - User performing the action (approver)
@@ -130,6 +131,12 @@ export class PayrollStatusService {
         `Cannot approve payroll record with status '${record.status}'. Only processed records can be approved.`
       );
     }
+
+    // Import payrollService dynamically to avoid circular dependency
+    const { payrollService } = await import('./PayrollService');
+
+    // Record advance repayments - this locks the advances from further editing
+    await payrollService.recordAdvanceRepayments(recordId);
 
     const updated = await prisma.payrollRecord.update({
       where: { id: recordId },
@@ -346,6 +353,7 @@ export class PayrollStatusService {
   /**
    * Bulk approve all processed records for a period
    * Moves all processed to approved status
+   * IMPORTANT: This is when advance repayments are recorded and advances become locked
    *
    * @param companyId - Company ID
    * @param period - Period (e.g., "2025-01")
@@ -363,6 +371,14 @@ export class PayrollStatusService {
 
     if (processed.length === 0) {
       throw new Error('No processed payroll records found for this period');
+    }
+
+    // Import payrollService dynamically to avoid circular dependency
+    const { payrollService } = await import('./PayrollService');
+
+    // Record advance repayments for all records - this locks the advances
+    for (const record of processed) {
+      await payrollService.recordAdvanceRepayments(record.id);
     }
 
     const updated = await prisma.payrollRecord.updateMany({
