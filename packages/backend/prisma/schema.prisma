@@ -994,6 +994,48 @@ model ConsolidationAdjustment {
   @@map("consolidation_adjustments")
 }
 
+// Jurisdiction Management - Dynamic Tax Jurisdictions
+model Jurisdiction {
+  id String @id @default(cuid())
+
+  // Jurisdiction identification
+  code        String  @unique // ISO 3166-1 alpha-2 code: 'UG', 'KE', 'RW', 'TZ', etc.
+  name        String // Full name: 'Uganda', 'Kenya', 'Rwanda', 'Tanzania'
+  description String?
+
+  // Regional grouping
+  region String? // 'East Africa', 'West Africa', 'Southern Africa', etc.
+
+  // Currency
+  defaultCurrency       String  @default("USD") // ISO 4217 currency code
+  currencySymbol        String? // 'UGX', 'KES', 'RWF', 'TZS'
+  currencyName          String? // 'Uganda Shilling', 'Kenyan Shilling'
+  currencyDecimalPlaces Int     @default(2)
+
+  // Tax authority information
+  taxAuthorityName    String? // 'Uganda Revenue Authority (URA)', 'Kenya Revenue Authority (KRA)'
+  taxAuthorityWebsite String? // https://www.ura.go.ug
+  taxAuthorityContact String? // +256 417 123456
+
+  // Status
+  isActive  Boolean @default(true)
+  isDefault Boolean @default(false) // Default jurisdiction for new companies
+
+  // Display options
+  flagEmoji    String? // '🇺🇬', '🇰🇪', '🇷🇼', '🇹🇿'
+  displayOrder Int     @default(0) // For sorting in UI
+
+  // Audit trail
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+  updatedBy String?
+
+  @@index([isActive])
+  @@index([region])
+  @@map("jurisdictions")
+}
+
 // Tax Configuration System - Configurable Progressive Tax Rules
 model TaxConfiguration {
   id String @id @default(cuid())

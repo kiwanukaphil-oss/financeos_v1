@@ -8,6 +8,7 @@ import glUploadRoutes from "./routes/glUploadRoutes";
 import payrollRoutes from "./routes/payrollRoutes";
 import deductionRoutes from "./routes/deductionRoutes";
 import taxConfigRoutes from "./routes/admin/taxConfigRoutes";
+import jurisdictionRoutes from "./routes/admin/jurisdictionRoutes";
 
 // Load environment variables
 dotenv.config({ path: "../../.env" });
@@ -66,5 +67,8 @@ app.use("/api/deductions", deductionRoutes);
 
 // Tax configuration admin routes - mount at /api/admin
 app.use("/api/admin", taxConfigRoutes);
+
+// Jurisdiction management routes - mount at /api/admin/jurisdictions
+app.use("/api/admin/jurisdictions", jurisdictionRoutes);
 
 export default app;
