@@ -114,6 +114,8 @@ export default function TaxConfigurationManager() {
       const params = new URLSearchParams();
       if (filter.jurisdiction !== 'all') params.append('jurisdiction', filter.jurisdiction);
       if (filter.taxType !== 'all') params.append('taxType', filter.taxType);
+      // Only fetch active configurations by default
+      params.append('isActive', 'true');
 
       const response = await fetch(`/api/admin/tax-configurations?${params}`);
       const data = await response.json();
