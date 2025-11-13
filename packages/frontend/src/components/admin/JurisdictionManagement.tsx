@@ -23,7 +23,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { Input } from "../ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import { Select, SelectItem } from "../ui/select";
 import { useToast } from "../ui/toast";
 import JurisdictionForm from "./JurisdictionForm";
 
@@ -249,29 +249,27 @@ const JurisdictionManagement: React.FC = () => {
               </div>
 
               <div className="flex gap-2">
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger className="w-[120px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Status</SelectItem>
-                    <SelectItem value="active">Active</SelectItem>
-                    <SelectItem value="inactive">Inactive</SelectItem>
-                  </SelectContent>
+                <Select
+                  value={statusFilter}
+                  onValueChange={setStatusFilter}
+                  className="w-[120px]"
+                >
+                  <SelectItem value="all">All Status</SelectItem>
+                  <SelectItem value="active">Active</SelectItem>
+                  <SelectItem value="inactive">Inactive</SelectItem>
                 </Select>
 
-                <Select value={regionFilter} onValueChange={setRegionFilter}>
-                  <SelectTrigger className="w-[150px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Regions</SelectItem>
-                    {statistics?.byRegion.map((r) => (
-                      <SelectItem key={r.region} value={r.region}>
-                        {r.region} ({r.count})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
+                <Select
+                  value={regionFilter}
+                  onValueChange={setRegionFilter}
+                  className="w-[150px]"
+                >
+                  <SelectItem value="all">All Regions</SelectItem>
+                  {statistics?.byRegion.map((r) => (
+                    <SelectItem key={r.region} value={r.region}>
+                      {r.region} ({r.count})
+                    </SelectItem>
+                  ))}
                 </Select>
               </div>
             </div>
