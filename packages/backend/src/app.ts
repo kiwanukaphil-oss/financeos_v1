@@ -65,10 +65,11 @@ app.use("/api/payroll", payrollRoutes);
 // Deduction management routes - mount at /api/deductions
 app.use("/api/deductions", deductionRoutes);
 
+// Jurisdiction management routes - mount at /api/admin/jurisdictions
+// IMPORTANT: Must come BEFORE /api/admin to avoid route conflicts
+app.use("/api/admin/jurisdictions", jurisdictionRoutes);
+
 // Tax configuration admin routes - mount at /api/admin
 app.use("/api/admin", taxConfigRoutes);
-
-// Jurisdiction management routes - mount at /api/admin/jurisdictions
-app.use("/api/admin/jurisdictions", jurisdictionRoutes);
 
 export default app;
