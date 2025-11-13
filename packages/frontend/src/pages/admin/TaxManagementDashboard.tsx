@@ -48,24 +48,48 @@ interface Jurisdiction {
   flag: string;
 }
 
-const JURISDICTIONS: Jurisdiction[] = [
-  { code: 'UG', name: 'Uganda', currency: 'UGX', flag: '🇺🇬' },
-  { code: 'KE', name: 'Kenya', currency: 'KES', flag: '🇰🇪' },
-  { code: 'RW', name: 'Rwanda', currency: 'RWF', flag: '🇷🇼' },
-  { code: 'TZ', name: 'Tanzania', currency: 'TZS', flag: '🇹🇿' },
-  { code: 'NG', name: 'Nigeria', currency: 'NGN', flag: '🇳🇬' },
-  { code: 'GH', name: 'Ghana', currency: 'GHS', flag: '🇬🇭' },
-];
-
 export default function TaxManagementDashboard() {
   const navigate = useNavigate();
-  const [selectedJurisdiction, setSelectedJurisdiction] = useState<string>('UG');
+  const [jurisdictions, setJurisdictions] = useState<Jurisdiction[]>([]);
+  const [selectedJurisdiction, setSelectedJurisdiction] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [configs, setConfigs] = useState<Record<string, TaxConfigSummary>>({});
 
   useEffect(() => {
-    loadAllConfigurations();
+    loadJurisdictions();
   }, []);
+
+  useEffect(() => {
+    if (jurisdictions.length > 0) {
+      loadAllConfigurations();
+    }
+  }, [jurisdictions]);
+
+  const loadJurisdictions = async () => {
+    try {
+      const response = await fetch('/api/admin/jurisdictions/active');
+      const data = await response.json();
+
+      if (data.success) {
+        // Map API response to component interface
+        const mappedJurisdictions = data.jurisdictions.map((j: any) => ({
+          code: j.code,
+          name: j.name,
+          currency: j.defaultCurrency,
+          flag: j.flagEmoji || '🌍',
+        }));
+
+        setJurisdictions(mappedJurisdictions);
+
+        // Set first jurisdiction as selected by default
+        if (mappedJurisdictions.length > 0) {
+          setSelectedJurisdiction(mappedJurisdictions[0].code);
+        }
+      }
+    } catch (error) {
+      console.error('Error loading jurisdictions:', error);
+    }
+  };
 
   const loadAllConfigurations = async () => {
     setLoading(true);
@@ -73,7 +97,7 @@ export default function TaxManagementDashboard() {
       const configData: Record<string, TaxConfigSummary> = {};
 
       // Load configurations for each jurisdiction
-      for (const jurisdiction of JURISDICTIONS) {
+      for (const jurisdiction of jurisdictions) {
         configData[jurisdiction.code] = await loadJurisdictionConfigs(jurisdiction.code);
       }
 
@@ -155,7 +179,7 @@ export default function TaxManagementDashboard() {
     }
   };
 
-  const selectedJurisdictionData = JURISDICTIONS.find(j => j.code === selectedJurisdiction);
+  const selectedJurisdictionData = jurisdictions.find(j => j.code === selectedJurisdiction);
   const currentConfigs = configs[selectedJurisdiction];
 
   return (
@@ -194,7 +218,7 @@ export default function TaxManagementDashboard() {
             <span className="text-sm font-medium text-gray-700">Select Jurisdiction:</span>
           </div>
           <div className="flex flex-wrap gap-3">
-            {JURISDICTIONS.map((jurisdiction) => {
+            {jurisdictions.map((jurisdiction) => {
               const isSelected = selectedJurisdiction === jurisdiction.code;
               const hasConfigs = configs[jurisdiction.code];
               const allConfigured = hasConfigs?.paye.exists && hasConfigs?.nssf.exists && hasConfigs?.wht.exists;
