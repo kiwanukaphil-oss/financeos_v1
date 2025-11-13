@@ -1,0 +1,398 @@
+// FILE: packages/frontend/src/components/payroll/components/modals/EmployeeFormModal.tsx
+import React from "react";
+import { X } from "lucide-react";
+
+interface Employee {
+  id: string;
+  employeeId: string;
+  firstName: string;
+  lastName: string;
+  email?: string;
+  phone?: string;
+  tin?: string;
+  nssfNumber?: string;
+  gender?: string;
+  jobTitle?: string;
+  department?: string;
+  employmentType: "full_time" | "contractor";
+  expenseClassification: "R&D" | "S&M" | "G&A";
+  baseSalary?: number;
+  salaryType?: "monthly" | "hourly" | "fixed_contract";
+  currency?: string;
+  hireDate: string;
+  contractStartDate?: string;
+  contractEndDate?: string;
+  bankName?: string;
+  bankBranch?: string;
+  bankAccountNumber?: string;
+  bankAccountName?: string;
+  mobileMoneyNumber?: string;
+  mobileMoneyName?: string;
+}
+
+interface EmployeeFormModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSubmit: (data: any) => Promise<void>;
+  employee: Employee | null;
+  companyDefaultCurrency: string;
+}
+
+const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
+  isOpen,
+  onClose,
+  onSubmit,
+  employee,
+  companyDefaultCurrency,
+}) => {
+  if (!isOpen) return null;
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const formData = new FormData(e.currentTarget);
+
+    const data = {
+      employeeId: formData.get("employeeId") as string,
+      firstName: formData.get("firstName") as string,
+      lastName: formData.get("lastName") as string,
+      email: formData.get("email") as string || undefined,
+      phone: formData.get("phone") as string || undefined,
+      hireDate: new Date(formData.get("hireDate") as string),
+      jobTitle: formData.get("jobTitle") as string || undefined,
+      department: formData.get("department") as string || undefined,
+      employmentType: formData.get("employmentType") as string,
+      expenseClassification: formData.get("expenseClassification") as string,
+      salaryType: formData.get("salaryType") as string || undefined,
+      baseSalary: formData.get("baseSalary") ? Number((formData.get("baseSalary") as string).replace(/,/g, '')) : undefined,
+      currency: formData.get("currency") as string || companyDefaultCurrency,
+      contractStartDate: formData.get("contractStartDate") ? new Date(formData.get("contractStartDate") as string) : undefined,
+      contractEndDate: formData.get("contractEndDate") ? new Date(formData.get("contractEndDate") as string) : undefined,
+      bankName: formData.get("bankName") as string || undefined,
+      bankBranch: formData.get("bankBranch") as string || undefined,
+      bankAccountNumber: formData.get("bankAccountNumber") as string || undefined,
+      bankAccountName: formData.get("bankAccountName") as string || undefined,
+      mobileMoneyNumber: formData.get("mobileMoneyNumber") as string || undefined,
+      mobileMoneyName: formData.get("mobileMoneyName") as string || undefined,
+    };
+
+    await onSubmit(data);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+        <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between sticky top-0 bg-white">
+          <h3 className="text-lg font-semibold text-gray-900">
+            {employee ? "Edit Employee" : "Add New Employee"}
+          </h3>
+          <button
+            onClick={onClose}
+            className="text-gray-400 hover:text-gray-600"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        <div className="px-6 py-4">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Employee ID <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  name="employeeId"
+                  defaultValue={employee?.employeeId}
+                  required
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="EMP-001"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  First Name <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  name="firstName"
+                  defaultValue={employee?.firstName}
+                  required
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Last Name <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  name="lastName"
+                  defaultValue={employee?.lastName}
+                  required
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                <input
+                  type="email"
+                  name="email"
+                  defaultValue={employee?.email || ""}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Phone</label>
+                <input
+                  type="tel"
+                  name="phone"
+                  defaultValue={employee?.phone || ""}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Hire Date <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="date"
+                  name="hireDate"
+                  defaultValue={employee?.hireDate ? new Date(employee.hireDate).toISOString().split('T')[0] : ""}
+                  required
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Job Title</label>
+                <input
+                  type="text"
+                  name="jobTitle"
+                  defaultValue={employee?.jobTitle || ""}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Department</label>
+                <input
+                  type="text"
+                  name="department"
+                  defaultValue={employee?.department || ""}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Employment Type <span className="text-red-500">*</span>
+                </label>
+                <select
+                  name="employmentType"
+                  defaultValue={employee?.employmentType || "full_time"}
+                  required
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="full_time">Full Time</option>
+                  <option value="contractor">Contractor</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Expense Classification <span className="text-red-500">*</span>
+                </label>
+                <select
+                  name="expenseClassification"
+                  defaultValue={employee?.expenseClassification || "G&A"}
+                  required
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="R&D">R&D (Research & Development)</option>
+                  <option value="S&M">S&M (Sales & Marketing)</option>
+                  <option value="G&A">G&A (General & Administrative)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Salary Type
+                </label>
+                <select
+                  name="salaryType"
+                  defaultValue={employee?.salaryType || ""}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">Select Type</option>
+                  <option value="monthly">Monthly</option>
+                  <option value="hourly">Hourly</option>
+                  <option value="fixed_contract">Fixed Contract</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Base Salary
+                </label>
+                <input
+                  type="number"
+                  name="baseSalary"
+                  defaultValue={employee?.baseSalary || ""}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  step="0.01"
+                  placeholder="0.00"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Currency</label>
+                <input
+                  type="text"
+                  name="currency"
+                  defaultValue={employee?.currency || companyDefaultCurrency}
+                  placeholder={`Default: ${companyDefaultCurrency}`}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <p className="text-xs text-gray-500 mt-1">Company default: {companyDefaultCurrency} (can be changed per employee)</p>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Contract Start Date
+                </label>
+                <input
+                  type="date"
+                  name="contractStartDate"
+                  defaultValue={employee?.contractStartDate ? new Date(employee.contractStartDate).toISOString().split('T')[0] : ""}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Contract End Date
+                </label>
+                <input
+                  type="date"
+                  name="contractEndDate"
+                  defaultValue={employee?.contractEndDate ? new Date(employee.contractEndDate).toISOString().split('T')[0] : ""}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+
+            {/* Bank Details Section */}
+            <div className="pt-4 border-t border-gray-200">
+              <h4 className="text-sm font-semibold text-gray-900 mb-3">Bank Details</h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Bank Name
+                  </label>
+                  <input
+                    type="text"
+                    name="bankName"
+                    defaultValue={employee?.bankName || ""}
+                    placeholder="e.g., Stanbic Bank"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Bank Branch
+                  </label>
+                  <input
+                    type="text"
+                    name="bankBranch"
+                    defaultValue={employee?.bankBranch || ""}
+                    placeholder="e.g., Kampala Road"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Account Number
+                  </label>
+                  <input
+                    type="text"
+                    name="bankAccountNumber"
+                    defaultValue={employee?.bankAccountNumber || ""}
+                    placeholder="e.g., 9030012345678"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Account Name
+                  </label>
+                  <input
+                    type="text"
+                    name="bankAccountName"
+                    defaultValue={employee?.bankAccountName || ""}
+                    placeholder="As registered with bank"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Mobile Money Number
+                  </label>
+                  <input
+                    type="text"
+                    name="mobileMoneyNumber"
+                    defaultValue={employee?.mobileMoneyNumber || ""}
+                    placeholder="e.g., 256700123456"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Mobile Money Provider
+                  </label>
+                  <select
+                    name="mobileMoneyName"
+                    defaultValue={employee?.mobileMoneyName || ""}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">Select Provider</option>
+                    <option value="MTN">MTN Mobile Money</option>
+                    <option value="Airtel">Airtel Money</option>
+                    <option value="M-Pesa">M-Pesa (Vodafone)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end space-x-2 pt-4 border-t border-gray-200">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+              >
+                {employee ? "Update Employee" : "Create Employee"}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default EmployeeFormModal;

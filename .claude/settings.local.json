@@ -40,7 +40,11 @@
       "Bash(del nul packagesbackendnul packagesbackendsrcservicesconsolidationEngine.ts)",
       "Bash(node -e:*)",
       "Bash(npx prisma generate:*)",
-      "Bash(git restore:*)"
+      "Bash(git restore:*)",
+      "Bash(PGPASSWORD=mysecretpassword psql:*)",
+      "Bash(npx prisma db pull:*)",
+      "Bash(src/routes/payrollRoutes.ts)",
+      "Bash(del NUL)"
     ],
     "deny": [],
     "ask": []

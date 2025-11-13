@@ -29,6 +29,7 @@ interface Company {
   name: string;
   currency?: string;
   functionalCurrency?: string;
+  defaultPayrollCurrency?: string;
 }
 
 const PayrollManagement = () => {
@@ -128,7 +129,7 @@ const PayrollManagement = () => {
       case "reconciliation":
         return <PayrollReconciliation selectedCompanyId={selectedCompanyId} />;
       case "calculator":
-        return <PAYECalculator />;
+        return <PAYECalculator selectedCompanyId={selectedCompanyId} />;
       case "reports":
         return <PayrollReports companyId={selectedCompanyId} />;
       default:
@@ -189,10 +190,10 @@ const PayrollManagement = () => {
                     </div>
                   </div>
 
-                  {company.currency && (
+                  {(company.defaultPayrollCurrency || company.functionalCurrency) && (
                     <div className="mt-3 pt-3 border-t border-gray-100">
                       <p className="text-sm text-gray-600">
-                        <span className="font-medium">Currency:</span> {company.currency || company.functionalCurrency}
+                        <span className="font-medium">Payroll Currency:</span> {company.defaultPayrollCurrency || company.functionalCurrency}
                       </p>
                     </div>
                   )}
@@ -248,7 +249,7 @@ const PayrollManagement = () => {
             </div>
             <p className="text-sm text-gray-600 mt-1">
               All payroll operations are for this company only
-              {selectedCompany?.currency && ` • Currency: ${selectedCompany.currency || selectedCompany.functionalCurrency}`}
+              {(selectedCompany?.defaultPayrollCurrency || selectedCompany?.functionalCurrency) && ` • Payroll Currency: ${selectedCompany.defaultPayrollCurrency || selectedCompany.functionalCurrency}`}
             </p>
           </div>
         </div>

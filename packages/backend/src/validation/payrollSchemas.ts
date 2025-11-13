@@ -7,24 +7,24 @@ export const createPayrollRecordSchema = z.object({
   companyId: z.string().min(1),
   period: periodSchema,
   payDate: z.union([z.string(), z.date()]).transform((v) => new Date(v as any)),
-  grossSalary: z.number().min(0),
-  nssf: z.number().min(0).optional(),
-  paye: z.number().min(0).optional(),
-  wht: z.number().min(0).optional(),
-  savings: z.number().min(0).optional(),
-  advanceRepayment: z.number().min(0).optional(),
-  otherDeductions: z.number().min(0).optional(),
+  grossSalary: z.coerce.number().min(0),
+  nssf: z.coerce.number().min(0).optional(),
+  paye: z.coerce.number().min(0).optional(),
+  wht: z.coerce.number().min(0).optional(),
+  savings: z.coerce.number().min(0).optional(),
+  advanceRepayment: z.coerce.number().min(0).optional(),
+  otherDeductions: z.coerce.number().min(0).optional(),
 });
 
 export const bulkPayrollRecordSchema = z.object({
   employeeId: z.string().min(1),
-  grossSalary: z.number().min(0),
-  nssf: z.number().min(0).optional(),
-  paye: z.number().min(0).optional(),
-  wht: z.number().min(0).optional(),
-  savings: z.number().min(0).optional(),
-  advanceRepayment: z.number().min(0).optional(),
-  otherDeductions: z.number().min(0).optional(),
+  grossSalary: z.coerce.number().min(0),
+  nssf: z.coerce.number().min(0).optional(),
+  paye: z.coerce.number().min(0).optional(),
+  wht: z.coerce.number().min(0).optional(),
+  savings: z.coerce.number().min(0).optional(),
+  advanceRepayment: z.coerce.number().min(0).optional(),
+  otherDeductions: z.coerce.number().min(0).optional(),
 });
 
 export const bulkImportSchema = z.object({

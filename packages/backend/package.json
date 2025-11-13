@@ -23,8 +23,8 @@
     "multer": "^2.0.2",
     "node-cron": "^4.2.1",
     "papaparse": "^5.5.3",
-    "zod": "^3.23.8",
-    "xlsx": "^0.18.5"
+    "xlsx": "^0.18.5",
+    "zod": "^3.23.8"
   },
   "devDependencies": {
     "@types/cors": "^2.8.13",

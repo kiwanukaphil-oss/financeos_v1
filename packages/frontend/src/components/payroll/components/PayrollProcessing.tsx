@@ -10,12 +10,19 @@ import {
   CheckCircle,
   TrendingUp,
   Trash2,
-  X,
   Eye,
-  Printer,
+  Send,
+  Check,
+  FileCheck,
+  Ban,
+  History,
+  RefreshCw,
 } from "lucide-react";
 import html2pdf from "html2pdf.js";
-import Payslip from "./Payslip";
+import BulkImportPayrollModal from "./modals/BulkImportPayrollModal";
+import DeletePeriodConfirmModal from "./modals/DeletePeriodConfirmModal";
+import PayslipViewerModal from "./modals/PayslipViewerModal";
+import BankFileGenerationModal from "./modals/BankFileGenerationModal";
 
 interface PayrollRecord {
   id: string;
@@ -25,6 +32,7 @@ interface PayrollRecord {
     firstName: string;
     lastName: string;
     expenseClassification: string;
+    employmentType?: string;
   };
   period: string;
   payDate: string;
@@ -36,6 +44,7 @@ interface PayrollRecord {
   advanceRepayment: number;
   otherDeductions: number;
   netPay: number;
+  status: string;
   employeeSnapshot?: {
     employeeId: string;
     firstName: string;
@@ -96,6 +105,16 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
   const [company, setCompany] = useState<Company | null>(null);
   const [loadingCompany, setLoadingCompany] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+
+  // Status workflow state
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [processingBulk, setProcessingBulk] = useState(false);
+  const [approvingBulk, setApprovingBulk] = useState(false);
+  const [showBankFileModal, setShowBankFileModal] = useState(false);
+  const [showReverseModal, setShowReverseModal] = useState(false);
+  const [selectedRecordForReverse, setSelectedRecordForReverse] = useState<PayrollRecord | null>(null);
+  const [reverseReason, setReverseReason] = useState("");
+  const [periodStatusSummary, setPeriodStatusSummary] = useState<any>(null);
 
   const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
@@ -303,6 +322,139 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
     return `UGX ${amount.toLocaleString()}`;
   };
 
+  // Status workflow helper functions
+  const getStatusBadge = (status: string) => {
+    const badges: Record<string, {color: string; icon: any; label: string}> = {
+      draft: { color: "bg-gray-100 text-gray-800 border-gray-300", icon: FileText, label: "Draft" },
+      processed: { color: "bg-blue-100 text-blue-800 border-blue-300", icon: Send, label: "Processed" },
+      approved: { color: "bg-green-100 text-green-800 border-green-300", icon: CheckCircle, label: "Approved" },
+      paid: { color: "bg-purple-100 text-purple-800 border-purple-300", icon: Check, label: "Paid" },
+      reversed: { color: "bg-red-100 text-red-800 border-red-300", icon: Ban, label: "Reversed" },
+    };
+    const badge = badges[status] || badges.draft;
+    const Icon = badge.icon;
+    return (
+      <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium border ${badge.color}`}>
+        <Icon className="h-3 w-3 mr-1" />
+        {badge.label}
+      </span>
+    );
+  };
+
+  const filteredRecords = statusFilter === "all"
+    ? records
+    : records.filter(r => r.status === statusFilter);
+
+  const statusCounts = records.reduce((acc: Record<string, number>, r) => {
+    acc[r.status] = (acc[r.status] || 0) + 1;
+    return acc;
+  }, {});
+
+  // Bulk Process: draft → processed
+  const handleBulkProcess = async () => {
+    if (!confirm(`Process all draft records for period ${selectedPeriod}? This will submit them for review.`)) {
+      return;
+    }
+
+    setProcessingBulk(true);
+    try {
+      const response = await fetch(`${API_URL}/api/payroll/bulk/process`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyId: selectedCompanyId,
+          period: selectedPeriod,
+          userId: "system",
+        }),
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        alert(`Successfully processed ${data.count} payroll records`);
+        loadPayroll();
+        loadSummary();
+      } else {
+        alert(data.error || "Failed to process records");
+      }
+    } catch (error) {
+      console.error("Failed to bulk process:", error);
+      alert("Failed to process records");
+    } finally {
+      setProcessingBulk(false);
+    }
+  };
+
+  // Bulk Approve: processed → approved
+  const handleBulkApprove = async () => {
+    if (!confirm(`Approve all processed records for period ${selectedPeriod}? This will mark them as ready for payment.`)) {
+      return;
+    }
+
+    setApprovingBulk(true);
+    try {
+      const response = await fetch(`${API_URL}/api/payroll/bulk/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyId: selectedCompanyId,
+          period: selectedPeriod,
+          userId: "system",
+        }),
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        alert(`Successfully approved ${data.count} payroll records`);
+        loadPayroll();
+        loadSummary();
+      } else {
+        alert(data.error || "Failed to approve records");
+      }
+    } catch (error) {
+      console.error("Failed to bulk approve:", error);
+      alert("Failed to approve records");
+    } finally {
+      setApprovingBulk(false);
+    }
+  };
+
+  // Generate Bank File: approved → paid (THE LOCK POINT)
+  const handleGenerateBankFile = async (paymentMethod: string) => {
+    if (!confirm(`Generate bank file for ${paymentMethod}? This will LOCK all approved records as PAID and make them IMMUTABLE.`)) {
+      return;
+    }
+
+    try {
+      const response = await fetch(`${API_URL}/api/payroll/bank-file/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyId: selectedCompanyId,
+          period: selectedPeriod,
+          paymentMethod,
+          userId: "system",
+          payDate: new Date().toISOString(),
+        }),
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        alert(`Bank file generated successfully!\n\n${data.message}\n\nFile: ${data.bankFile.fileName}\nRecords locked: ${data.recordCount}\nTotal amount: ${formatCurrency(Number(data.totalAmount))}`);
+        setShowBankFileModal(false);
+        loadPayroll();
+        loadSummary();
+      } else {
+        alert(data.error || "Failed to generate bank file");
+      }
+    } catch (error) {
+      console.error("Failed to generate bank file:", error);
+      alert("Failed to generate bank file");
+    }
+  };
+
   const handleViewPayslip = (record: PayrollRecord) => {
     setSelectedPayslip(record);
   };
@@ -357,18 +509,18 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
       }
 
       const opt = {
-        margin: [10, 10, 10, 10],
+        margin: [10, 10, 10, 10] as [number, number, number, number],
         filename: `Payslip_${selectedPayslip.employee.firstName}_${selectedPayslip.employee.lastName}_${selectedPayslip.period}.pdf`,
-        image: { type: "jpeg", quality: 0.98 },
+        image: { type: "jpeg" as const, quality: 0.98 },
         html2canvas: {
           scale: 2,
           useCORS: true,
           letterRendering: true
         },
         jsPDF: {
-          unit: "mm",
-          format: "a4",
-          orientation: "portrait"
+          unit: "mm" as const,
+          format: "a4" as const,
+          orientation: "portrait" as const
         },
       };
 
@@ -404,16 +556,7 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
             </div>
           </div>
 
-          <div className="flex space-x-2">
-            {records.length > 0 && selectedPeriod && (
-              <button
-                onClick={() => setShowDeleteConfirm(true)}
-                className="flex items-center px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
-              >
-                <Trash2 className="h-4 w-4 mr-2" />
-                Delete Period Payroll
-              </button>
-            )}
+          <div className="flex flex-wrap gap-2">
             <button
               onClick={() => setShowBulkImport(true)}
               className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
@@ -430,9 +573,140 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
               <Download className="h-4 w-4 mr-2" />
               Export
             </button>
+            {records.length > 0 && selectedPeriod && (
+              <button
+                onClick={() => setShowDeleteConfirm(true)}
+                className="flex items-center px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
+              >
+                <Trash2 className="h-4 w-4 mr-2" />
+                Delete Period
+              </button>
+            )}
           </div>
         </div>
       </div>
+
+      {/* Status Workflow Actions */}
+      {records.length > 0 && selectedPeriod && (
+        <div className="bg-gradient-to-r from-blue-50 to-purple-50 rounded-lg shadow-md p-6 border border-blue-200">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-lg font-semibold text-gray-900 flex items-center">
+                <FileCheck className="h-5 w-5 mr-2 text-blue-600" />
+                Payroll Status Workflow
+              </h3>
+              <p className="text-sm text-gray-600 mt-1">
+                Draft → Processed → Approved → Paid (Locked)
+              </p>
+            </div>
+          </div>
+
+          {/* Status counts */}
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
+            <div className="bg-white rounded-lg p-3 border border-gray-200">
+              <div className="text-xs text-gray-600 mb-1">Draft</div>
+              <div className="text-2xl font-bold text-gray-900">{statusCounts.draft || 0}</div>
+            </div>
+            <div className="bg-white rounded-lg p-3 border border-blue-200">
+              <div className="text-xs text-blue-600 mb-1">Processed</div>
+              <div className="text-2xl font-bold text-blue-900">{statusCounts.processed || 0}</div>
+            </div>
+            <div className="bg-white rounded-lg p-3 border border-green-200">
+              <div className="text-xs text-green-600 mb-1">Approved</div>
+              <div className="text-2xl font-bold text-green-900">{statusCounts.approved || 0}</div>
+            </div>
+            <div className="bg-white rounded-lg p-3 border border-purple-200">
+              <div className="text-xs text-purple-600 mb-1">Paid</div>
+              <div className="text-2xl font-bold text-purple-900">{statusCounts.paid || 0}</div>
+            </div>
+            <div className="bg-white rounded-lg p-3 border border-red-200">
+              <div className="text-xs text-red-600 mb-1">Reversed</div>
+              <div className="text-2xl font-bold text-red-900">{statusCounts.reversed || 0}</div>
+            </div>
+          </div>
+
+          {/* Workflow action buttons */}
+          <div className="flex flex-wrap gap-3">
+            {statusCounts.draft > 0 && (
+              <button
+                onClick={handleBulkProcess}
+                disabled={processingBulk}
+                className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {processingBulk ? (
+                  <>
+                    <div className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full mr-2"></div>
+                    Processing...
+                  </>
+                ) : (
+                  <>
+                    <Send className="h-4 w-4 mr-2" />
+                    Process All Drafts ({statusCounts.draft})
+                  </>
+                )}
+              </button>
+            )}
+
+            {statusCounts.processed > 0 && (
+              <button
+                onClick={handleBulkApprove}
+                disabled={approvingBulk}
+                className="flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {approvingBulk ? (
+                  <>
+                    <div className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full mr-2"></div>
+                    Approving...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle className="h-4 w-4 mr-2" />
+                    Approve All Processed ({statusCounts.processed})
+                  </>
+                )}
+              </button>
+            )}
+
+            {statusCounts.approved > 0 && (
+              <button
+                onClick={() => setShowBankFileModal(true)}
+                className="flex items-center px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors"
+              >
+                <FileCheck className="h-4 w-4 mr-2" />
+                Generate Bank File ({statusCounts.approved})
+              </button>
+            )}
+
+            {/* Status filter */}
+            <div className="ml-auto">
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="all">All Status ({records.length})</option>
+                <option value="draft">Draft ({statusCounts.draft || 0})</option>
+                <option value="processed">Processed ({statusCounts.processed || 0})</option>
+                <option value="approved">Approved ({statusCounts.approved || 0})</option>
+                <option value="paid">Paid ({statusCounts.paid || 0})</option>
+                <option value="reversed">Reversed ({statusCounts.reversed || 0})</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Warning for paid records */}
+          {statusCounts.paid > 0 && (
+            <div className="mt-4 bg-purple-50 border border-purple-200 rounded-lg p-3">
+              <div className="flex items-start">
+                <AlertCircle className="h-5 w-5 text-purple-600 mt-0.5 mr-2 flex-shrink-0" />
+                <div className="text-sm text-purple-800">
+                  <strong>IMMUTABLE RECORDS:</strong> {statusCounts.paid} record(s) are PAID and LOCKED. These cannot be modified or deleted. Contact admin for emergency corrections.
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Summary Cards */}
       {summary && (
@@ -551,6 +825,9 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
                     Employee
                   </th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Status
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Function
                   </th>
                   <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -585,24 +862,27 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
               <tbody className="bg-white divide-y divide-gray-200">
                 {loading ? (
                   <tr>
-                    <td colSpan={11} className="px-6 py-12 text-center text-gray-500">
+                    <td colSpan={12} className="px-6 py-12 text-center text-gray-500">
                       Loading payroll records...
                     </td>
                   </tr>
-                ) : records.length === 0 ? (
+                ) : filteredRecords.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="px-6 py-12 text-center text-gray-500">
-                      No payroll records found for this period.
+                    <td colSpan={12} className="px-6 py-12 text-center text-gray-500">
+                      No payroll records found for this period{statusFilter !== "all" ? ` with status: ${statusFilter}` : ""}.
                     </td>
                   </tr>
                 ) : (
-                  records.map((record) => (
+                  filteredRecords.map((record) => (
                     <tr key={record.id} className="hover:bg-gray-50">
                       <td className="px-4 py-4 whitespace-nowrap">
                         <div className="text-sm font-medium text-gray-900">
                           {record.employee.firstName} {record.employee.lastName}
                         </div>
                         <div className="text-xs text-gray-500">{record.employee.employeeId}</div>
+                      </td>
+                      <td className="px-4 py-4 whitespace-nowrap">
+                        {getStatusBadge(record.status || "draft")}
                       </td>
                       <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-900">
                         {record.employee.expenseClassification}
@@ -622,7 +902,7 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
                       <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-600">
                         {Number(record.savings) > 0 ? `-${formatCurrency(Number(record.savings))}` : "-"}
                       </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-600">
+                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-orange-600">
                         {Number(record.advanceRepayment) > 0 ? `-${formatCurrency(Number(record.advanceRepayment))}` : "-"}
                       </td>
                       <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-600">
@@ -659,186 +939,50 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
       )}
 
       {/* Bulk Import Modal */}
-      {showBulkImport && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg shadow-xl max-w-md w-full mx-4">
-            <div className="px-6 py-4 border-b border-gray-200">
-              <h3 className="text-lg font-semibold text-gray-900">Bulk Import Payroll</h3>
-            </div>
-            <div className="px-6 py-4 space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Select CSV File
-                </label>
-                <input
-                  type="file"
-                  accept=".csv"
-                  onChange={(e) => setBulkImportFile(e.target.files?.[0] || null)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
-                <p className="text-sm text-blue-800">
-                  CSV format: employeeId, grossSalary, nssf (optional), paye (optional), wht
-                  (optional)
-                </p>
-              </div>
-            </div>
-            <div className="px-6 py-4 border-t border-gray-200 flex justify-end space-x-2">
-              <button
-                onClick={() => {
-                  setShowBulkImport(false);
-                  setBulkImportFile(null);
-                }}
-                className="px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleBulkImport}
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-              >
-                Import
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <BulkImportPayrollModal
+        isOpen={showBulkImport}
+        onClose={() => {
+          setShowBulkImport(false);
+          setBulkImportFile(null);
+        }}
+        onImport={handleBulkImport}
+        file={bulkImportFile}
+        setFile={setBulkImportFile}
+      />
 
       {/* Delete Period Payroll Confirmation Modal */}
-      {showDeleteConfirm && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-lg shadow-xl max-w-md w-full">
-            <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
-              <h3 className="text-lg font-semibold text-gray-900">Delete Period Payroll</h3>
-              <button
-                onClick={() => setShowDeleteConfirm(false)}
-                className="text-gray-400 hover:text-gray-600"
-                disabled={deleting}
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="px-6 py-4 space-y-4">
-              {/* Warning Info */}
-              <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-                <div className="flex items-start">
-                  <AlertCircle className="h-5 w-5 text-red-600 mt-0.5 mr-3 flex-shrink-0" />
-                  <div>
-                    <p className="text-sm font-medium text-red-900">
-                      Delete all payroll records for {selectedPeriod}?
-                    </p>
-                    <p className="text-sm text-red-700 mt-2">
-                      This will delete {records.length} payroll record{records.length !== 1 ? 's' : ''} for this period.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Info Box */}
-              <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
-                <p className="text-sm text-blue-800">
-                  After deletion, you can correct any errors and reprocess payroll for this period.
-                  This action cannot be undone.
-                </p>
-              </div>
-
-              {/* Summary of what will be deleted */}
-              {summary && (
-                <div className="border border-gray-200 rounded-lg p-3 space-y-2">
-                  <p className="text-xs font-medium text-gray-700 uppercase">Records to Delete:</p>
-                  <div className="grid grid-cols-2 gap-2 text-sm">
-                    <div>
-                      <span className="text-gray-600">Employees:</span>
-                      <span className="font-medium text-gray-900 ml-2">{summary.employeeCount}</span>
-                    </div>
-                    <div>
-                      <span className="text-gray-600">Total Gross:</span>
-                      <span className="font-medium text-gray-900 ml-2">
-                        {formatCurrency(summary.totalGrossSalary)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-            <div className="px-6 py-4 border-t border-gray-200 flex justify-end space-x-2">
-              <button
-                onClick={() => setShowDeleteConfirm(false)}
-                className="px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors"
-                disabled={deleting}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleDeletePeriodPayroll}
-                disabled={deleting}
-                className="flex items-center px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {deleting ? (
-                  <>
-                    <div className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full mr-2"></div>
-                    Deleting...
-                  </>
-                ) : (
-                  <>
-                    <Trash2 className="h-4 w-4 mr-2" />
-                    Delete All Records
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeletePeriodConfirmModal
+        isOpen={showDeleteConfirm}
+        onClose={() => setShowDeleteConfirm(false)}
+        onDelete={handleDeletePeriodPayroll}
+        period={selectedPeriod}
+        recordCount={records.length}
+        summary={summary}
+        isDeleting={deleting}
+        formatCurrency={formatCurrency}
+      />
 
       {/* Payslip Modal */}
-      {selectedPayslip && company && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 overflow-y-auto">
-          <div className="bg-white rounded-lg shadow-xl max-w-5xl w-full my-8">
-            <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
-              <h3 className="text-lg font-semibold text-gray-900">Employee Payslip</h3>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handleExportPdf}
-                  disabled={exportingPdf}
-                  className="flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {exportingPdf ? (
-                    <>
-                      <div className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full mr-2"></div>
-                      Exporting...
-                    </>
-                  ) : (
-                    <>
-                      <Download className="h-4 w-4 mr-2" />
-                      Download PDF
-                    </>
-                  )}
-                </button>
-                <button
-                  onClick={handlePrintPayslip}
-                  disabled={exportingPdf}
-                  className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
-                >
-                  <Printer className="h-4 w-4 mr-2" />
-                  Print
-                </button>
-                <button
-                  onClick={() => setSelectedPayslip(null)}
-                  className="text-gray-400 hover:text-gray-600"
-                  disabled={exportingPdf}
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
-            <div className="overflow-y-auto" style={{ maxHeight: "calc(100vh - 200px)" }}>
-              <Payslip payrollRecord={selectedPayslip} company={company} />
-            </div>
-          </div>
-        </div>
-      )}
+      <PayslipViewerModal
+        isOpen={!!(selectedPayslip && company)}
+        onClose={() => setSelectedPayslip(null)}
+        payrollRecord={selectedPayslip}
+        company={company}
+        onExportPdf={handleExportPdf}
+        onPrint={handlePrintPayslip}
+        isExporting={exportingPdf}
+      />
+
+      {/* Bank File Generation Modal */}
+      <BankFileGenerationModal
+        isOpen={showBankFileModal}
+        onClose={() => setShowBankFileModal(false)}
+        onGenerate={handleGenerateBankFile}
+        summary={summary}
+        records={records}
+        statusCounts={statusCounts}
+        formatCurrency={formatCurrency}
+      />
     </div>
   );
 };

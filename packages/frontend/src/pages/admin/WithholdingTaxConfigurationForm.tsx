@@ -14,6 +14,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Save, ArrowLeft, Calculator } from 'lucide-react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
+// Jurisdiction to currency mapping
+const JURISDICTION_CURRENCY_MAP: Record<string, string> = {
+  'UG': 'UGX',
+  'KE': 'KES',
+  'RW': 'RWF',
+  'TZ': 'TZS',
+  'NG': 'NGN',
+  'GH': 'GHS',
+  'US': 'USD',
+};
+
 interface FormData {
   jurisdiction: string;
   whtType: string;
@@ -22,7 +33,6 @@ interface FormData {
   calculationBase: string;
   effectiveFrom: string;
   effectiveTo: string;
-  currency: string;
   hasExemptionThreshold: boolean;
   exemptionThreshold: number | null;
   regulatoryReference: string;
@@ -38,6 +48,11 @@ export default function WithholdingTaxConfigurationForm() {
   const [saving, setSaving] = useState(false);
   const [testPayment, setTestPayment] = useState(1000000);
 
+  // Helper to get currency from jurisdiction
+  const getCurrency = (jurisdiction: string): string => {
+    return JURISDICTION_CURRENCY_MAP[jurisdiction] || 'USD';
+  };
+
   const [formData, setFormData] = useState<FormData>({
     jurisdiction: searchParams.get('jurisdiction') || '',
     whtType: 'contractors',
@@ -46,7 +61,6 @@ export default function WithholdingTaxConfigurationForm() {
     calculationBase: 'gross_payment',
     effectiveFrom: new Date().toISOString().split('T')[0],
     effectiveTo: '',
-    currency: 'UGX',
     hasExemptionThreshold: false,
     exemptionThreshold: null,
     regulatoryReference: '',
@@ -76,7 +90,6 @@ export default function WithholdingTaxConfigurationForm() {
           effectiveTo: config.effectiveTo
             ? new Date(config.effectiveTo).toISOString().split('T')[0]
             : '',
-          currency: config.currency,
           hasExemptionThreshold: config.hasExemptionThreshold,
           exemptionThreshold: config.exemptionThreshold,
           regulatoryReference: config.regulatoryReference || '',
@@ -241,27 +254,6 @@ export default function WithholdingTaxConfigurationForm() {
                     </Select>
                   </div>
 
-                  <div>
-                    <Label htmlFor="currency">Currency *</Label>
-                    <Select
-                      value={formData.currency}
-                      onValueChange={(value) => handleInputChange('currency', value)}
-                    >
-                      <SelectTrigger id="currency">
-                        <SelectValue placeholder="Select currency" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="UGX">UGX (Uganda Shilling)</SelectItem>
-                        <SelectItem value="KES">KES (Kenyan Shilling)</SelectItem>
-                        <SelectItem value="RWF">RWF (Rwandan Franc)</SelectItem>
-                        <SelectItem value="TZS">TZS (Tanzanian Shilling)</SelectItem>
-                        <SelectItem value="NGN">NGN (Nigerian Naira)</SelectItem>
-                        <SelectItem value="GHS">GHS (Ghanaian Cedi)</SelectItem>
-                        <SelectItem value="USD">USD</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
                   <div className="md:col-span-2">
                     <Label htmlFor="whtType">WHT Type *</Label>
                     <Select
@@ -380,7 +372,7 @@ export default function WithholdingTaxConfigurationForm() {
                             type="number"
                             value={formData.exemptionThreshold || ''}
                             onChange={(e) => handleInputChange('exemptionThreshold', parseFloat(e.target.value) || null)}
-                            placeholder={`Payments below this amount are exempt (${formData.currency})`}
+                            placeholder={`Payments below this amount are exempt (${getCurrency(formData.jurisdiction)})`}
                             className="mt-2"
                             min="0"
                             step="1"
@@ -434,7 +426,7 @@ export default function WithholdingTaxConfigurationForm() {
                   <div className="space-y-3 pt-4 border-t border-orange-200">
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-600">Gross Payment:</span>
-                      <span className="font-semibold">{formData.currency} {testPayment.toLocaleString()}</span>
+                      <span className="font-semibold">{getCurrency(formData.jurisdiction)} {testPayment.toLocaleString()}</span>
                     </div>
 
                     {preview.isExempt ? (
@@ -449,14 +441,14 @@ export default function WithholdingTaxConfigurationForm() {
                         <div className="flex justify-between text-sm">
                           <span className="text-gray-600">WHT Deduction ({(formData.whtRate * 100).toFixed(1)}%):</span>
                           <span className="font-semibold text-red-600">
-                            -{formData.currency} {preview.whtAmount.toLocaleString()}
+                            -{getCurrency(formData.jurisdiction)} {preview.whtAmount.toLocaleString()}
                           </span>
                         </div>
 
                         <div className="flex justify-between text-sm pt-3 border-t border-orange-200">
                           <span className="font-semibold text-gray-900">Net to Payee:</span>
                           <span className="font-bold text-orange-900">
-                            {formData.currency} {preview.netPayment.toLocaleString()}
+                            {getCurrency(formData.jurisdiction)} {preview.netPayment.toLocaleString()}
                           </span>
                         </div>
                       </>
@@ -467,7 +459,7 @@ export default function WithholdingTaxConfigurationForm() {
                     <p className="font-semibold text-gray-900">Calculation:</p>
                     {formData.hasExemptionThreshold && formData.exemptionThreshold && (
                       <p className="text-blue-600">
-                        • Exemption threshold: {formData.currency} {formData.exemptionThreshold.toLocaleString()}
+                        • Exemption threshold: {getCurrency(formData.jurisdiction)} {formData.exemptionThreshold.toLocaleString()}
                       </p>
                     )}
                     {preview.isExempt ? (

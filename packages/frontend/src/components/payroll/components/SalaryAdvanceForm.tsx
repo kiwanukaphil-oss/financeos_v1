@@ -21,6 +21,24 @@ interface SalaryAdvanceFormProps {
   companyId: string;
   onClose: () => void;
   onSuccess: () => void;
+  editingAdvance?: {
+    id: string;
+    advanceAmount: number;
+    repaymentMonths: number;
+    interestRate: number;
+    startRepaymentDate: string;
+    advanceDate: string;
+    reason?: string;
+    approvedBy?: string;
+    approvalRef?: string;
+    employee: {
+      id: string;
+      employeeId: string;
+      firstName: string;
+      lastName: string;
+      baseSalary?: number;
+    };
+  } | null;
 }
 
 interface AdvanceCalculation {
@@ -33,37 +51,57 @@ const SalaryAdvanceForm: React.FC<SalaryAdvanceFormProps> = ({
   companyId,
   onClose,
   onSuccess,
+  editingAdvance,
 }) => {
   const { addToast } = useToast();
   const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
+  const isEditMode = !!editingAdvance;
 
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loadingEmployees, setLoadingEmployees] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // Form fields
-  const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null);
-  const [advanceAmount, setAdvanceAmount] = useState("");
-  const [repaymentMonths, setRepaymentMonths] = useState("6");
-  const [interestRate, setInterestRate] = useState("0");
-  const [startRepaymentDate, setStartRepaymentDate] = useState("");
-  const [advanceDate, setAdvanceDate] = useState(
-    new Date().toISOString().split("T")[0]
+  const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(
+    editingAdvance?.employee || null
   );
-  const [reason, setReason] = useState("");
-  const [approvedBy, setApprovedBy] = useState("");
-  const [approvalRef, setApprovalRef] = useState("");
+  const [advanceAmount, setAdvanceAmount] = useState(
+    editingAdvance?.advanceAmount?.toString() || ""
+  );
+  const [repaymentMonths, setRepaymentMonths] = useState(
+    editingAdvance?.repaymentMonths?.toString() || "6"
+  );
+  const [interestRate, setInterestRate] = useState(
+    editingAdvance?.interestRate?.toString() || "0"
+  );
+  const [startRepaymentDate, setStartRepaymentDate] = useState(
+    editingAdvance?.startRepaymentDate
+      ? new Date(editingAdvance.startRepaymentDate).toISOString().split("T")[0]
+      : ""
+  );
+  const [advanceDate, setAdvanceDate] = useState(
+    editingAdvance?.advanceDate
+      ? new Date(editingAdvance.advanceDate).toISOString().split("T")[0]
+      : new Date().toISOString().split("T")[0]
+  );
+  const [reason, setReason] = useState(editingAdvance?.reason || "");
+  const [approvedBy, setApprovedBy] = useState(editingAdvance?.approvedBy || "");
+  const [approvalRef, setApprovalRef] = useState(editingAdvance?.approvalRef || "");
 
   // Calculated values
   const [calculation, setCalculation] = useState<AdvanceCalculation | null>(null);
 
   useEffect(() => {
-    loadEmployees();
-    // Set default repayment start date to next month
-    const nextMonth = new Date();
-    nextMonth.setMonth(nextMonth.getMonth() + 1);
-    nextMonth.setDate(1);
-    setStartRepaymentDate(nextMonth.toISOString().split("T")[0]);
+    if (!isEditMode) {
+      loadEmployees();
+    }
+    // Set default repayment start date to next month if not editing
+    if (!editingAdvance && !startRepaymentDate) {
+      const nextMonth = new Date();
+      nextMonth.setMonth(nextMonth.getMonth() + 1);
+      nextMonth.setDate(1);
+      setStartRepaymentDate(nextMonth.toISOString().split("T")[0]);
+    }
   }, []);
 
   useEffect(() => {
@@ -148,21 +186,33 @@ const SalaryAdvanceForm: React.FC<SalaryAdvanceFormProps> = ({
 
     setSubmitting(true);
     try {
-      const response = await fetch(`${API_URL}/api/payroll/advances`, {
-        method: "POST",
+      const url = isEditMode
+        ? `${API_URL}/api/payroll/advances/${editingAdvance!.id}`
+        : `${API_URL}/api/payroll/advances`;
+
+      const method = isEditMode ? "PUT" : "POST";
+
+      const requestBody: any = {
+        advanceAmount: parseFloat(advanceAmount),
+        repaymentMonths: parseInt(repaymentMonths),
+        interestRate: parseFloat(interestRate),
+        startRepaymentDate,
+        advanceDate,
+        reason: reason || undefined,
+        approvedBy: approvedBy || undefined,
+        approvalRef: approvalRef || undefined,
+      };
+
+      // Only include employeeId and companyId for create
+      if (!isEditMode) {
+        requestBody.employeeId = selectedEmployee!.id;
+        requestBody.companyId = companyId;
+      }
+
+      const response = await fetch(url, {
+        method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          employeeId: selectedEmployee!.id,
-          companyId,
-          advanceAmount: parseFloat(advanceAmount),
-          repaymentMonths: parseInt(repaymentMonths),
-          interestRate: parseFloat(interestRate),
-          startRepaymentDate,
-          advanceDate,
-          reason: reason || undefined,
-          approvedBy: approvedBy || undefined,
-          approvalRef: approvalRef || undefined,
-        }),
+        body: JSON.stringify(requestBody),
       });
 
       const data = await response.json();
@@ -170,23 +220,25 @@ const SalaryAdvanceForm: React.FC<SalaryAdvanceFormProps> = ({
       if (data.success) {
         addToast({
           type: "success",
-          title: "Advance Created",
-          description: `Salary advance of ${parseFloat(advanceAmount).toLocaleString()} created successfully`,
+          title: isEditMode ? "Advance Updated" : "Advance Created",
+          description: isEditMode
+            ? "Salary advance has been updated successfully"
+            : `Salary advance of ${parseFloat(advanceAmount).toLocaleString()} created successfully`,
           duration: 5000,
         });
         onSuccess();
       } else {
         addToast({
           type: "error",
-          title: "Creation Failed",
-          description: data.error || "Failed to create salary advance",
+          title: isEditMode ? "Update Failed" : "Creation Failed",
+          description: data.error || `Failed to ${isEditMode ? "update" : "create"} salary advance`,
         });
       }
     } catch (error) {
-      console.error("Failed to create advance:", error);
+      console.error(`Failed to ${isEditMode ? "update" : "create"} advance:`, error);
       addToast({
         type: "error",
-        title: "Creation Failed",
+        title: isEditMode ? "Update Failed" : "Creation Failed",
         description: "An unexpected error occurred",
       });
     } finally {
@@ -208,9 +260,11 @@ const SalaryAdvanceForm: React.FC<SalaryAdvanceFormProps> = ({
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
-              <CardTitle>Create Salary Advance</CardTitle>
+              <CardTitle>{isEditMode ? "Edit Salary Advance" : "Create Salary Advance"}</CardTitle>
               <CardDescription>
-                Provide an advance payment to an employee with automatic repayment tracking
+                {isEditMode
+                  ? "Update salary advance details (only before repayment starts)"
+                  : "Provide an advance payment to an employee with automatic repayment tracking"}
               </CardDescription>
             </div>
             <Button variant="outline" size="sm" onClick={onClose}>
@@ -227,36 +281,50 @@ const SalaryAdvanceForm: React.FC<SalaryAdvanceFormProps> = ({
                 {/* Employee Selection */}
                 <div>
                   <Label htmlFor="employee">Employee *</Label>
-                  <Select
-                    value={selectedEmployee?.id || ""}
-                    onValueChange={(value) => {
-                      const emp = employees.find((e) => e.id === value);
-                      setSelectedEmployee(emp || null);
-                    }}
-                  >
-                    <SelectTrigger className="mt-1">
-                      <SelectValue placeholder="Select employee" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {loadingEmployees ? (
-                        <SelectItem value="loading" disabled>
-                          Loading employees...
-                        </SelectItem>
-                      ) : employees.length === 0 ? (
-                        <SelectItem value="none" disabled>
-                          No active employees found
-                        </SelectItem>
-                      ) : (
-                        employees.map((emp) => (
-                          <SelectItem key={emp.id} value={emp.id}>
-                            {emp.employeeId} - {emp.firstName} {emp.lastName}
-                            {emp.baseSalary && ` (Salary: ${formatCurrency(emp.baseSalary)})`}
-                          </SelectItem>
-                        ))
+                  {isEditMode ? (
+                    <div className="mt-1 p-3 border border-gray-300 rounded-md bg-gray-50">
+                      <p className="text-sm font-medium text-gray-900">
+                        {selectedEmployee?.employeeId} - {selectedEmployee?.firstName}{" "}
+                        {selectedEmployee?.lastName}
+                      </p>
+                      {selectedEmployee?.baseSalary && (
+                        <p className="text-xs text-gray-500 mt-1">
+                          Salary: {formatCurrency(selectedEmployee.baseSalary)}
+                        </p>
                       )}
-                    </SelectContent>
-                  </Select>
-                  {selectedEmployee?.baseSalary && (
+                    </div>
+                  ) : (
+                    <Select
+                      value={selectedEmployee?.id || ""}
+                      onValueChange={(value) => {
+                        const emp = employees.find((e) => e.id === value);
+                        setSelectedEmployee(emp || null);
+                      }}
+                    >
+                      <SelectTrigger className="mt-1">
+                        <SelectValue placeholder="Select employee" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {loadingEmployees ? (
+                          <SelectItem value="loading" disabled>
+                            Loading employees...
+                          </SelectItem>
+                        ) : employees.length === 0 ? (
+                          <SelectItem value="none" disabled>
+                            No active employees found
+                          </SelectItem>
+                        ) : (
+                          employees.map((emp) => (
+                            <SelectItem key={emp.id} value={emp.id}>
+                              {emp.employeeId} - {emp.firstName} {emp.lastName}
+                              {emp.baseSalary && ` (Salary: ${formatCurrency(emp.baseSalary)})`}
+                            </SelectItem>
+                          ))
+                        )}
+                      </SelectContent>
+                    </Select>
+                  )}
+                  {!isEditMode && selectedEmployee?.baseSalary && (
                     <p className="text-xs text-gray-500 mt-1">
                       Base Salary: {formatCurrency(selectedEmployee.baseSalary)} | Max
                       Advance: {formatCurrency(selectedEmployee.baseSalary * 3)}
@@ -467,7 +535,13 @@ const SalaryAdvanceForm: React.FC<SalaryAdvanceFormProps> = ({
                   Cancel
                 </Button>
                 <Button type="submit" disabled={submitting || !calculation}>
-                  {submitting ? "Creating..." : "Create Advance"}
+                  {submitting
+                    ? isEditMode
+                      ? "Updating..."
+                      : "Creating..."
+                    : isEditMode
+                    ? "Update Advance"
+                    : "Create Advance"}
                 </Button>
               </div>
             </div>

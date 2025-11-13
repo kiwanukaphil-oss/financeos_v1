@@ -21,6 +21,17 @@ export interface CreateSalaryAdvanceData {
   approvalRef?: string;
 }
 
+export interface UpdateSalaryAdvanceData {
+  advanceAmount?: number;
+  repaymentMonths?: number;
+  interestRate?: number;
+  startRepaymentDate?: Date;
+  advanceDate?: Date;
+  reason?: string;
+  approvedBy?: string;
+  approvalRef?: string;
+}
+
 export interface AdvanceRepaymentSchedule {
   month: number;
   date: Date;
@@ -225,6 +236,120 @@ export class SalaryAdvanceService {
   }
 
   /**
+   * Update an existing salary advance
+   * Can only update advances that are active and have not started repayment
+   */
+  async updateSalaryAdvance(
+    advanceId: string,
+    data: UpdateSalaryAdvanceData
+  ): Promise<SalaryAdvance> {
+    const advance = await prisma.salaryAdvance.findUnique({
+      where: { id: advanceId },
+    });
+
+    if (!advance) {
+      throw new Error(`Salary advance ${advanceId} not found`);
+    }
+
+    if (advance.status !== 'active') {
+      throw new Error(`Cannot update advance with status: ${advance.status}`);
+    }
+
+    // Check if any repayment has been made
+    if (Number(advance.amountRepaid) > 0) {
+      throw new Error(
+        'Cannot update advance that has started repayment. Amount already repaid.'
+      );
+    }
+
+    // If amount or terms changed, recalculate monthly repayment
+    let monthlyRepayment = Number(advance.monthlyRepayment);
+    let newAdvanceAmount = Number(advance.advanceAmount);
+    let newBalanceRemaining = Number(advance.balanceRemaining);
+
+    if (
+      data.advanceAmount !== undefined ||
+      data.repaymentMonths !== undefined ||
+      data.interestRate !== undefined
+    ) {
+      const amount = data.advanceAmount ?? Number(advance.advanceAmount);
+      const months = data.repaymentMonths ?? advance.repaymentMonths;
+      const rate = data.interestRate ?? Number(advance.interestRate);
+
+      const { monthlyRepayment: newMonthly } = this.calculateMonthlyRepayment(
+        amount,
+        months,
+        rate
+      );
+
+      monthlyRepayment = newMonthly;
+      newAdvanceAmount = amount;
+      newBalanceRemaining = amount;
+    }
+
+    const updateData: any = {
+      ...(data.advanceAmount !== undefined && {
+        advanceAmount: new Prisma.Decimal(data.advanceAmount),
+        balanceRemaining: new Prisma.Decimal(newBalanceRemaining),
+      }),
+      ...(data.repaymentMonths !== undefined && {
+        repaymentMonths: data.repaymentMonths,
+      }),
+      ...(data.interestRate !== undefined && {
+        interestRate: new Prisma.Decimal(data.interestRate),
+      }),
+      ...(data.startRepaymentDate !== undefined && {
+        startRepaymentDate: data.startRepaymentDate,
+      }),
+      ...(data.advanceDate !== undefined && {
+        advanceDate: data.advanceDate,
+      }),
+      ...(data.reason !== undefined && { reason: data.reason }),
+      ...(data.approvedBy !== undefined && { approvedBy: data.approvedBy }),
+      ...(data.approvalRef !== undefined && { approvalRef: data.approvalRef }),
+    };
+
+    // Add monthly repayment if it changed
+    if (
+      data.advanceAmount !== undefined ||
+      data.repaymentMonths !== undefined ||
+      data.interestRate !== undefined
+    ) {
+      updateData.monthlyRepayment = new Prisma.Decimal(monthlyRepayment);
+    }
+
+    return await prisma.salaryAdvance.update({
+      where: { id: advanceId },
+      data: updateData,
+    });
+  }
+
+  /**
+   * Delete a salary advance
+   * Can only delete advances that have not started repayment
+   */
+  async deleteSalaryAdvance(advanceId: string): Promise<void> {
+    const advance = await prisma.salaryAdvance.findUnique({
+      where: { id: advanceId },
+    });
+
+    if (!advance) {
+      throw new Error(`Salary advance ${advanceId} not found`);
+    }
+
+    // Check if any repayment has been made
+    if (Number(advance.amountRepaid) > 0) {
+      throw new Error(
+        'Cannot delete advance that has started repayment. Use write-off instead.'
+      );
+    }
+
+    await prisma.salaryAdvance.delete({
+      where: { id: advanceId },
+    });
+  }
+
+  /**
    * Write off an advance (mark as uncollectible)
    */
   async writeOffAdvance(advanceId: string, reason?: string): Promise<SalaryAdvance> {
@@ -239,6 +364,7 @@ export class SalaryAdvanceService {
 
   /**
    * Get repayment schedule for an advance
+   * Payments are scheduled for the last day of each month
    */
   getRepaymentSchedule(advance: SalaryAdvance): AdvanceRepaymentSchedule[] {
     const schedule: AdvanceRepaymentSchedule[] = [];
@@ -250,13 +376,24 @@ export class SalaryAdvanceService {
     let balance = advanceAmount;
     const startDate = new Date(advance.startRepaymentDate);
 
+    // Get the year and month from the start date
+    const startYear = startDate.getFullYear();
+    const startMonth = startDate.getMonth(); // 0-11
+
     for (let month = 1; month <= advance.repaymentMonths; month++) {
       const interestAmount = balance * monthlyRate;
       const principalAmount = monthlyRepayment - interestAmount;
       balance -= principalAmount;
 
-      const repaymentDate = new Date(startDate);
-      repaymentDate.setMonth(repaymentDate.getMonth() + month - 1);
+      // Calculate the year and month for this payment
+      // month=1 -> startMonth, month=2 -> startMonth+1, etc.
+      const paymentMonth = startMonth + (month - 1);
+      const paymentYear = startYear + Math.floor(paymentMonth / 12);
+      const actualMonth = paymentMonth % 12;
+
+      // Get the last day of the payment month
+      // new Date(year, month + 1, 0) gives the last day of 'month'
+      const repaymentDate = new Date(paymentYear, actualMonth + 1, 0);
 
       schedule.push({
         month,

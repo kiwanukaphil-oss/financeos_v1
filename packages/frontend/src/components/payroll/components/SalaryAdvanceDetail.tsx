@@ -10,6 +10,8 @@ import {
   AlertCircle,
   FileText,
   TrendingDown,
+  Edit2,
+  Trash2,
 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../ui/card";
 import { Button } from "../../ui/button";
@@ -51,18 +53,22 @@ interface SalaryAdvanceDetailProps {
   advance: SalaryAdvance;
   onClose: () => void;
   onUpdate: () => void;
+  onEdit?: () => void;
 }
 
 const SalaryAdvanceDetail: React.FC<SalaryAdvanceDetailProps> = ({
   advance,
   onClose,
   onUpdate,
+  onEdit,
 }) => {
   const { addToast } = useToast();
   const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
   const [schedule, setSchedule] = useState<RepaymentScheduleItem[]>([]);
   const [loadingSchedule, setLoadingSchedule] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     loadRepaymentSchedule();
@@ -126,6 +132,51 @@ const SalaryAdvanceDetail: React.FC<SalaryAdvanceDetailProps> = ({
         return <Badge variant="destructive">Written Off</Badge>;
       default:
         return <Badge variant="outline">{advance.status}</Badge>;
+    }
+  };
+
+  const canEdit = () => {
+    return advance.status === "active" && Number(advance.amountRepaid) === 0;
+  };
+
+  const canDelete = () => {
+    return Number(advance.amountRepaid) === 0;
+  };
+
+  const handleDelete = async () => {
+    setDeleting(true);
+    try {
+      const response = await fetch(`${API_URL}/api/payroll/advances/${advance.id}`, {
+        method: "DELETE",
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        addToast({
+          type: "success",
+          title: "Advance Deleted",
+          description: "Salary advance has been deleted successfully",
+        });
+        onUpdate();
+        onClose();
+      } else {
+        addToast({
+          type: "error",
+          title: "Delete Failed",
+          description: data.error || "Failed to delete salary advance",
+        });
+      }
+    } catch (error) {
+      console.error("Failed to delete advance:", error);
+      addToast({
+        type: "error",
+        title: "Delete Failed",
+        description: "An unexpected error occurred",
+      });
+    } finally {
+      setDeleting(false);
+      setShowDeleteConfirm(false);
     }
   };
 
@@ -396,13 +447,93 @@ const SalaryAdvanceDetail: React.FC<SalaryAdvanceDetailProps> = ({
           </Card>
 
           {/* Action Buttons */}
-          <div className="flex items-center justify-end gap-2 pt-4 border-t">
-            <Button variant="outline" onClick={onClose}>
-              Close
-            </Button>
+          <div className="flex items-center justify-between pt-4 border-t">
+            <div className="flex gap-2">
+              {canDelete() && (
+                <Button
+                  variant="destructive"
+                  onClick={() => setShowDeleteConfirm(true)}
+                  disabled={deleting}
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  Delete Advance
+                </Button>
+              )}
+              {!canDelete() && Number(advance.amountRepaid) > 0 && (
+                <p className="text-sm text-gray-500 italic">
+                  Cannot delete or edit: Repayment has started
+                </p>
+              )}
+            </div>
+            <div className="flex gap-2">
+              {canEdit() && onEdit && (
+                <Button variant="default" onClick={onEdit}>
+                  <Edit2 className="h-4 w-4 mr-2" />
+                  Edit
+                </Button>
+              )}
+              <Button variant="outline" onClick={onClose}>
+                Close
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>
+
+      {/* Delete Confirmation Modal */}
+      {showDeleteConfirm && (
+        <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60]">
+          <Card className="max-w-md w-full mx-4">
+            <CardHeader>
+              <div className="flex items-center gap-3">
+                <AlertCircle className="h-6 w-6 text-red-600" />
+                <CardTitle>Delete Salary Advance?</CardTitle>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-gray-700">
+                Are you sure you want to delete this salary advance for{" "}
+                <strong>
+                  {advance.employee.firstName} {advance.employee.lastName}
+                </strong>
+                ?
+              </p>
+              <div className="bg-red-50 border border-red-200 rounded-lg p-3">
+                <p className="text-sm text-red-800">
+                  This action cannot be undone. The advance record and repayment schedule
+                  will be permanently removed.
+                </p>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  variant="outline"
+                  onClick={() => setShowDeleteConfirm(false)}
+                  disabled={deleting}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="destructive"
+                  onClick={handleDelete}
+                  disabled={deleting}
+                >
+                  {deleting ? (
+                    <>
+                      <div className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full mr-2"></div>
+                      Deleting...
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="h-4 w-4 mr-2" />
+                      Delete Advance
+                    </>
+                  )}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
     </div>
   );
 };

@@ -16,10 +16,16 @@ import { payrollService } from '../services/payroll/PayrollService';
 import { payrollReconciliationService } from '../services/payroll/PayrollReconciliationService';
 import { PAYECalculator } from '../services/payroll/PAYECalculator';
 import { salaryAdvanceService } from '../services/payroll/SalaryAdvanceService';
+import { PayrollStatusService } from '../services/payroll/PayrollStatusService';
+import { BankFileService } from '../services/payroll/BankFileService';
 import { isNonNegNumber, isValidPeriod } from '../utils/validation';
 import { bulkImportSchema, createPayrollRecordSchema, reconcileSchema } from '../validation/payrollSchemas';
+import prisma from '../config/database';
+import xlsx from 'xlsx';
+import multer from 'multer';
 
 const router = Router();
+const upload = multer({ storage: multer.memoryStorage() });
 
 // Validators centralised in utils/validation
 
@@ -189,6 +195,341 @@ router.get('/employees/stats/:companyId', async (req: Request, res: Response) =>
     res.status(500).json({
       success: false,
       error: error instanceof Error ? error.message : 'Failed to get statistics',
+    });
+  }
+});
+
+/**
+ * GET /api/payroll/employees/template/:companyId
+ * Download Excel template for bulk employee upload
+ */
+router.get('/employees/template/:companyId', async (req: Request, res: Response) => {
+  try {
+    const { companyId } = req.params;
+
+    // Get company details for currency
+    const company = await prisma.company.findUnique({
+      where: { id: companyId },
+      select: { name: true, defaultPayrollCurrency: true, functionalCurrency: true },
+    });
+
+    if (!company) {
+      return res.status(404).json({
+        success: false,
+        error: 'Company not found',
+      });
+    }
+
+    const currency = company.defaultPayrollCurrency || company.functionalCurrency || 'USD';
+
+    // Create workbook with instructions and template sheets
+    const wb = xlsx.utils.book_new();
+
+    // Instructions sheet
+    const instructions = [
+      ['Employee Bulk Upload Template'],
+      [''],
+      ['INSTRUCTIONS:'],
+      ['1. Fill in the "Employee Data" sheet with your employee information'],
+      ['2. Required fields are marked with * and must not be empty'],
+      ['3. Date format: YYYY-MM-DD (e.g., 2024-01-15)'],
+      ['4. Employment Type: permanent, contract, casual, intern'],
+      ['5. Expense Classification: opex or capex'],
+      ['6. Salary Type: monthly, hourly, daily'],
+      ['7. Status: active or inactive'],
+      ['8. hasSavings: TRUE or FALSE'],
+      ['9. Currency: ' + currency],
+      ['10. Save the file and upload it through the employee management interface'],
+      [''],
+      ['FIELD DESCRIPTIONS:'],
+      ['employeeId* - Unique identifier for the employee (e.g., EMP001)'],
+      ['firstName* - Employee first name'],
+      ['lastName* - Employee last name'],
+      ['email - Employee email address (optional)'],
+      ['phone - Employee phone number (optional)'],
+      ['hireDate* - Date employee was hired (YYYY-MM-DD)'],
+      ['jobTitle - Job title or position (optional)'],
+      ['department - Department name (optional)'],
+      ['employmentType* - Type of employment (permanent/contract/casual/intern)'],
+      ['expenseClassification* - Expense classification (opex/capex)'],
+      ['salaryType - Salary type (monthly/hourly/daily)'],
+      ['baseSalary - Base salary amount (numbers only, no currency symbols)'],
+      ['contractStartDate - Contract start date for contract employees (YYYY-MM-DD)'],
+      ['contractEndDate - Contract end date for contract employees (YYYY-MM-DD)'],
+      ['contractWarningDays - Days before contract expiry to show warning (default: 30)'],
+      ['status - Employee status (active/inactive, default: active)'],
+      ['bankAccountName - Bank account holder name'],
+      ['bankAccountNumber - Bank account number'],
+      ['bankBranch - Bank branch name'],
+      ['bankName - Bank name'],
+      ['hasSavings - Whether employee has savings deduction (TRUE/FALSE)'],
+      ['mobileMoneyName - Mobile money account name'],
+      ['mobileMoneyNumber - Mobile money number'],
+      ['savingsAmount - Monthly savings amount if hasSavings is TRUE'],
+    ];
+
+    const instructionsSheet = xlsx.utils.aoa_to_sheet(instructions);
+    instructionsSheet['!cols'] = [{ wch: 80 }];
+    xlsx.utils.book_append_sheet(wb, instructionsSheet, 'Instructions');
+
+    // Template sheet with headers and one example row
+    const headers = [
+      'employeeId*',
+      'firstName*',
+      'lastName*',
+      'email',
+      'phone',
+      'hireDate*',
+      'jobTitle',
+      'department',
+      'employmentType*',
+      'expenseClassification*',
+      'salaryType',
+      'baseSalary',
+      'contractStartDate',
+      'contractEndDate',
+      'contractWarningDays',
+      'status',
+      'bankAccountName',
+      'bankAccountNumber',
+      'bankBranch',
+      'bankName',
+      'hasSavings',
+      'mobileMoneyName',
+      'mobileMoneyNumber',
+      'savingsAmount',
+    ];
+
+    const exampleRow = [
+      'EMP001',
+      'John',
+      'Doe',
+      'john.doe@example.com',
+      '+256700000000',
+      '2024-01-15',
+      'Software Engineer',
+      'IT',
+      'permanent',
+      'opex',
+      'monthly',
+      '5000000',
+      '',
+      '',
+      '30',
+      'active',
+      'John Doe',
+      '1234567890',
+      'Main Branch',
+      'ABC Bank',
+      'FALSE',
+      '',
+      '',
+      '',
+    ];
+
+    const templateData = [headers, exampleRow];
+    const templateSheet = xlsx.utils.aoa_to_sheet(templateData);
+
+    // Set column widths
+    templateSheet['!cols'] = headers.map(() => ({ wch: 20 }));
+
+    xlsx.utils.book_append_sheet(wb, templateSheet, 'Employee Data');
+
+    // Generate buffer
+    const buffer = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+
+    // Send file
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename=Employee_Upload_Template_${company.name.replace(/[^a-zA-Z0-9]/g, '_')}.xlsx`);
+    res.send(buffer);
+  } catch (error) {
+    console.error('Template generation error:', error);
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to generate template',
+    });
+  }
+});
+
+/**
+ * POST /api/payroll/employees/bulk-upload
+ * Bulk upload employees from Excel file
+ */
+router.post('/employees/bulk-upload', upload.single('file'), async (req: Request, res: Response) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        error: 'No file uploaded',
+      });
+    }
+
+    const { companyId } = req.body;
+    if (!companyId) {
+      return res.status(400).json({
+        success: false,
+        error: 'companyId is required',
+      });
+    }
+
+    // Verify company exists
+    const company = await prisma.company.findUnique({
+      where: { id: companyId },
+      select: { id: true, defaultPayrollCurrency: true, functionalCurrency: true },
+    });
+
+    if (!company) {
+      return res.status(404).json({
+        success: false,
+        error: 'Company not found',
+      });
+    }
+
+    const currency = company.defaultPayrollCurrency || company.functionalCurrency || 'USD';
+
+    // Parse Excel file
+    const workbook = xlsx.read(req.file.buffer, { type: 'buffer' });
+    const sheetName = workbook.SheetNames.find(name => name === 'Employee Data') || workbook.SheetNames[0];
+    const worksheet = workbook.Sheets[sheetName];
+    const data: any[] = xlsx.utils.sheet_to_json(worksheet);
+
+    if (data.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'No data found in Excel file',
+      });
+    }
+
+    const results = {
+      total: data.length,
+      successful: 0,
+      failed: 0,
+      errors: [] as any[],
+    };
+
+    // Process each row
+    for (let i = 0; i < data.length; i++) {
+      const row = data[i];
+      const rowNumber = i + 2; // +2 because Excel rows start at 1 and we have a header row
+
+      try {
+        // Validate required fields
+        const requiredFields = ['employeeId*', 'firstName*', 'lastName*', 'hireDate*', 'employmentType*', 'expenseClassification*'];
+        const missingFields = requiredFields.filter(field => !row[field] || String(row[field]).trim() === '');
+
+        if (missingFields.length > 0) {
+          throw new Error(`Missing required fields: ${missingFields.join(', ')}`);
+        }
+
+        // Check if employee ID already exists
+        const existingEmployee = await prisma.employee.findUnique({
+          where: { employeeId: String(row['employeeId*']).trim() },
+        });
+
+        if (existingEmployee) {
+          throw new Error(`Employee ID already exists: ${row['employeeId*']}`);
+        }
+
+        // Parse dates
+        const parseDate = (dateValue: any): Date | undefined => {
+          if (!dateValue) return undefined;
+
+          // If it's an Excel date number
+          if (typeof dateValue === 'number') {
+            const date = xlsx.SSF.parse_date_code(dateValue);
+            return new Date(date.y, date.m - 1, date.d);
+          }
+
+          // If it's a string
+          const dateStr = String(dateValue).trim();
+          if (!dateStr) return undefined;
+
+          const parsed = new Date(dateStr);
+          if (isNaN(parsed.getTime())) {
+            throw new Error(`Invalid date format: ${dateStr}`);
+          }
+          return parsed;
+        };
+
+        const hireDate = parseDate(row['hireDate*']);
+        if (!hireDate) {
+          throw new Error('Invalid hire date');
+        }
+
+        // Validate employment type
+        const validEmploymentTypes = ['permanent', 'contract', 'casual', 'intern'];
+        const employmentType = String(row['employmentType*']).toLowerCase().trim();
+        if (!validEmploymentTypes.includes(employmentType)) {
+          throw new Error(`Invalid employment type. Must be one of: ${validEmploymentTypes.join(', ')}`);
+        }
+
+        // Validate expense classification
+        const validExpenseClassifications = ['opex', 'capex'];
+        const expenseClassification = String(row['expenseClassification*']).toLowerCase().trim();
+        if (!validExpenseClassifications.includes(expenseClassification)) {
+          throw new Error(`Invalid expense classification. Must be one of: ${validExpenseClassifications.join(', ')}`);
+        }
+
+        // Parse boolean
+        const parseBoolean = (value: any): boolean => {
+          if (typeof value === 'boolean') return value;
+          const strValue = String(value).toLowerCase().trim();
+          return strValue === 'true' || strValue === '1' || strValue === 'yes';
+        };
+
+        // Create employee data
+        const employeeData: any = {
+          companyId: companyId,
+          employeeId: String(row['employeeId*']).trim(),
+          firstName: String(row['firstName*']).trim(),
+          lastName: String(row['lastName*']).trim(),
+          email: row['email'] ? String(row['email']).trim() : null,
+          phone: row['phone'] ? String(row['phone']).trim() : null,
+          hireDate: hireDate,
+          jobTitle: row['jobTitle'] ? String(row['jobTitle']).trim() : null,
+          department: row['department'] ? String(row['department']).trim() : null,
+          employmentType: employmentType,
+          expenseClassification: expenseClassification,
+          salaryType: row['salaryType'] ? String(row['salaryType']).toLowerCase().trim() : null,
+          baseSalary: row['baseSalary'] ? parseFloat(String(row['baseSalary']).replace(/[^0-9.-]/g, '')) : null,
+          currency: currency,
+          contractStartDate: parseDate(row['contractStartDate']),
+          contractEndDate: parseDate(row['contractEndDate']),
+          contractWarningDays: row['contractWarningDays'] ? parseInt(String(row['contractWarningDays'])) : 30,
+          status: row['status'] ? String(row['status']).toLowerCase().trim() : 'active',
+          bankAccountName: row['bankAccountName'] ? String(row['bankAccountName']).trim() : null,
+          bankAccountNumber: row['bankAccountNumber'] ? String(row['bankAccountNumber']).trim() : null,
+          bankBranch: row['bankBranch'] ? String(row['bankBranch']).trim() : null,
+          bankName: row['bankName'] ? String(row['bankName']).trim() : null,
+          hasSavings: row['hasSavings'] ? parseBoolean(row['hasSavings']) : false,
+          mobileMoneyName: row['mobileMoneyName'] ? String(row['mobileMoneyName']).trim() : null,
+          mobileMoneyNumber: row['mobileMoneyNumber'] ? String(row['mobileMoneyNumber']).trim() : null,
+          savingsAmount: row['savingsAmount'] ? parseFloat(String(row['savingsAmount']).replace(/[^0-9.-]/g, '')) : null,
+        };
+
+        // Create employee
+        await prisma.employee.create({ data: employeeData });
+        results.successful++;
+      } catch (error) {
+        results.failed++;
+        results.errors.push({
+          row: rowNumber,
+          employeeId: row['employeeId*'] || 'N/A',
+          error: error instanceof Error ? error.message : 'Unknown error',
+        });
+      }
+    }
+
+    res.json({
+      success: true,
+      message: `Bulk upload completed. ${results.successful} employees created, ${results.failed} failed.`,
+      results,
+    });
+  } catch (error) {
+    console.error('Bulk upload error:', error);
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to process bulk upload',
     });
   }
 });
@@ -632,12 +973,13 @@ router.post('/reconciliation/approve', async (req: Request, res: Response) => {
 
 /**
  * POST /api/payroll/calculate-paye
- * Calculate PAYE for a given gross salary
+ * Calculate PAYE for a given gross salary with jurisdiction-specific configuration
  */
 router.post('/calculate-paye', async (req: Request, res: Response) => {
   try {
-    const { grossSalary, includeNSSF = true } = req.body;
+    const { grossSalary, includeNSSF = true, jurisdiction } = req.body;
 
+    // Validate required parameters
     if (!grossSalary) {
       return res.status(400).json({
         success: false,
@@ -645,8 +987,62 @@ router.post('/calculate-paye', async (req: Request, res: Response) => {
       });
     }
 
+    if (!jurisdiction) {
+      return res.status(400).json({
+        success: false,
+        error: 'jurisdiction is required - PAYE calculations require explicit tax configuration',
+      });
+    }
+
+    // Get active tax configuration for jurisdiction
+    const taxConfig = await prisma.taxConfiguration.findFirst({
+      where: {
+        jurisdiction: jurisdiction,
+        taxType: 'income_tax',
+        isActive: true,
+      },
+      orderBy: {
+        effectiveFrom: 'desc',
+      },
+    });
+
+    if (!taxConfig || !taxConfig.taxBrackets) {
+      return res.status(404).json({
+        success: false,
+        error: `No active PAYE tax configuration found for jurisdiction ${jurisdiction}. Please configure tax brackets in Tax Management before processing payroll.`,
+      });
+    }
+
+    // Get social security configuration (NSSF - primary pension scheme)
+    const ssConfig = await prisma.socialSecurityConfiguration.findFirst({
+      where: {
+        jurisdiction: jurisdiction,
+        isActive: true,
+        OR: [
+          { isDefault: true },
+          { schemeName: { contains: 'NSSF', mode: 'insensitive' } },
+        ],
+      },
+      orderBy: [
+        { isDefault: 'desc' },
+        { effectiveFrom: 'desc' },
+      ],
+    });
+
+    if (!ssConfig || ssConfig.employeeRate === null || ssConfig.employeeRate === undefined) {
+      return res.status(404).json({
+        success: false,
+        error: `No active social security (NSSF) configuration found for jurisdiction ${jurisdiction}. Please configure social security rates in Tax Management before processing payroll.`,
+      });
+    }
+
+    const nssfRate = Number(ssConfig.employeeRate);
+    const taxBrackets = taxConfig.taxBrackets as any[];
+
     const calculation = PAYECalculator.calculatePAYEFromGrossSalary(
-      grossSalary,
+      Number(grossSalary),
+      nssfRate,
+      taxBrackets,
       includeNSSF
     );
 
@@ -655,7 +1051,8 @@ router.post('/calculate-paye', async (req: Request, res: Response) => {
       calculation,
     });
   } catch (error) {
-    res.status(400).json({
+    console.error('PAYE calculation error:', error);
+    res.status(500).json({
       success: false,
       error: error instanceof Error ? error.message : 'Failed to calculate PAYE',
     });
@@ -929,6 +1326,73 @@ router.post('/advances/:advanceId/repayment', async (req: Request, res: Response
 });
 
 /**
+ * PUT /api/payroll/advances/:advanceId
+ * Update a salary advance
+ * Can only update advances that have not started repayment
+ */
+router.put('/advances/:advanceId', async (req: Request, res: Response) => {
+  try {
+    const { advanceId } = req.params;
+    const {
+      advanceAmount,
+      repaymentMonths,
+      interestRate,
+      startRepaymentDate,
+      advanceDate,
+      reason,
+      approvedBy,
+      approvalRef,
+    } = req.body;
+
+    const updateData: any = {};
+
+    if (advanceAmount !== undefined) updateData.advanceAmount = advanceAmount;
+    if (repaymentMonths !== undefined) updateData.repaymentMonths = repaymentMonths;
+    if (interestRate !== undefined) updateData.interestRate = interestRate;
+    if (startRepaymentDate) updateData.startRepaymentDate = new Date(startRepaymentDate);
+    if (advanceDate) updateData.advanceDate = new Date(advanceDate);
+    if (reason !== undefined) updateData.reason = reason;
+    if (approvedBy !== undefined) updateData.approvedBy = approvedBy;
+    if (approvalRef !== undefined) updateData.approvalRef = approvalRef;
+
+    const advance = await salaryAdvanceService.updateSalaryAdvance(advanceId, updateData);
+
+    res.json({
+      success: true,
+      advance,
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to update advance',
+    });
+  }
+});
+
+/**
+ * DELETE /api/payroll/advances/:advanceId
+ * Delete a salary advance
+ * Can only delete advances that have not started repayment
+ */
+router.delete('/advances/:advanceId', async (req: Request, res: Response) => {
+  try {
+    const { advanceId } = req.params;
+
+    await salaryAdvanceService.deleteSalaryAdvance(advanceId);
+
+    res.json({
+      success: true,
+      message: 'Salary advance deleted successfully',
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to delete advance',
+    });
+  }
+});
+
+/**
  * POST /api/payroll/advances/:advanceId/write-off
  * Write off an advance
  */
@@ -996,4 +1460,379 @@ router.get('/advances/repayment/:employeeId', async (req: Request, res: Response
   }
 });
 
+// ============================================
+// PAYROLL STATUS WORKFLOW ROUTES
+// ============================================
+
+/**
+ * DELETE /api/payroll/records/:id
+ * Delete a draft payroll record
+ */
+router.delete('/records/:id', async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const userId = req.body.userId || 'system';
+
+    const result = await PayrollStatusService.deleteDraft(id, userId);
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to delete draft',
+    });
+  }
+});
+
+/**
+ * POST /api/payroll/records/:id/process
+ * Process (finalize) a draft payroll record
+ */
+router.post('/records/:id/process', async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const userId = req.body.userId || 'system';
+
+    const record = await PayrollStatusService.processDraft(id, userId);
+
+    res.json({
+      success: true,
+      message: 'Payroll record processed and submitted for review',
+      record,
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to process draft',
+    });
+  }
+});
+
+/**
+ * POST /api/payroll/records/:id/approve
+ * Approve a processed payroll record
+ */
+router.post('/records/:id/approve', async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const userId = req.body.userId;
+
+    if (!userId) {
+      return res.status(400).json({
+        success: false,
+        error: 'userId is required for approval',
+      });
+    }
+
+    const record = await PayrollStatusService.approve(id, userId);
+
+    res.json({
+      success: true,
+      message: 'Payroll record approved and ready for payment',
+      record,
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to approve record',
+    });
+  }
+});
+
+/**
+ * POST /api/payroll/records/:id/reverse
+ * Reverse a payroll record with audit trail
+ */
+router.post('/records/:id/reverse', async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { reason, userId, createCorrection = true } = req.body;
+
+    if (!reason) {
+      return res.status(400).json({
+        success: false,
+        error: 'Reversal reason is required',
+      });
+    }
+
+    if (!userId) {
+      return res.status(400).json({
+        success: false,
+        error: 'userId is required for reversal',
+      });
+    }
+
+    const result = await PayrollStatusService.reverse(id, reason, userId, createCorrection);
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to reverse record',
+    });
+  }
+});
+
+/**
+ * POST /api/payroll/bulk/process
+ * Bulk process all draft records for a period
+ */
+router.post('/bulk/process', async (req: Request, res: Response) => {
+  try {
+    const { companyId, period, userId } = req.body;
+
+    if (!companyId || !period) {
+      return res.status(400).json({
+        success: false,
+        error: 'companyId and period are required',
+      });
+    }
+
+    const result = await PayrollStatusService.bulkProcess(companyId, period, userId);
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to bulk process',
+    });
+  }
+});
+
+/**
+ * POST /api/payroll/bulk/approve
+ * Bulk approve all processed records for a period
+ */
+router.post('/bulk/approve', async (req: Request, res: Response) => {
+  try {
+    const { companyId, period, userId } = req.body;
+
+    if (!companyId || !period || !userId) {
+      return res.status(400).json({
+        success: false,
+        error: 'companyId, period, and userId are required',
+      });
+    }
+
+    const result = await PayrollStatusService.bulkApprove(companyId, period, userId);
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to bulk approve',
+    });
+  }
+});
+
+/**
+ * GET /api/payroll/period-summary/:companyId/:period
+ * Get period summary with status breakdown
+ */
+router.get('/period-summary/:companyId/:period', async (req: Request, res: Response) => {
+  try {
+    const { companyId, period } = req.params;
+
+    const summary = await PayrollStatusService.getPeriodSummary(companyId, period);
+
+    res.json({
+      success: true,
+      summary,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to get period summary',
+    });
+  }
+});
+
+/**
+ * GET /api/payroll/audit/reversals/:companyId
+ * Get reversal audit trail
+ */
+router.get('/audit/reversals/:companyId', async (req: Request, res: Response) => {
+  try {
+    const { companyId } = req.params;
+    const { period } = req.query;
+
+    const reversals = await PayrollStatusService.getReversalAuditTrail(
+      companyId,
+      period as string | undefined
+    );
+
+    res.json({
+      success: true,
+      reversals,
+      count: reversals.length,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to get reversal audit trail',
+    });
+  }
+});
+
+// ============================================
+// BANK FILE GENERATION ROUTES (LOCK POINT)
+// ============================================
+
+/**
+ * POST /api/payroll/bank-file/generate
+ * Generate bank file for approved payroll
+ * THIS IS THE LOCK POINT - Records become PAID and IMMUTABLE
+ */
+router.post('/bank-file/generate', async (req: Request, res: Response) => {
+  try {
+    const { companyId, period, paymentMethod, bankName, userId, payDate } = req.body;
+
+    if (!companyId || !period || !paymentMethod || !userId) {
+      return res.status(400).json({
+        success: false,
+        error: 'companyId, period, paymentMethod, and userId are required',
+      });
+    }
+
+    if (!['bank_transfer', 'mobile_money'].includes(paymentMethod)) {
+      return res.status(400).json({
+        success: false,
+        error: 'paymentMethod must be either bank_transfer or mobile_money',
+      });
+    }
+
+    const result = await BankFileService.generateBankFile({
+      companyId,
+      period,
+      paymentMethod,
+      bankName,
+      userId,
+      payDate: payDate ? new Date(payDate) : undefined,
+    });
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to generate bank file',
+    });
+  }
+});
+
+/**
+ * GET /api/payroll/bank-file/:fileId
+ * Get bank file by ID
+ */
+router.get('/bank-file/:fileId', async (req: Request, res: Response) => {
+  try {
+    const { fileId } = req.params;
+
+    const bankFile = await BankFileService.getBankFile(fileId);
+
+    res.json({
+      success: true,
+      bankFile,
+    });
+  } catch (error) {
+    res.status(404).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Bank file not found',
+    });
+  }
+});
+
+/**
+ * GET /api/payroll/bank-files/:companyId
+ * Get all bank files for a company
+ */
+router.get('/bank-files/:companyId', async (req: Request, res: Response) => {
+  try {
+    const { companyId } = req.params;
+    const { period } = req.query;
+
+    const bankFiles = await BankFileService.getBankFiles(companyId, period as string | undefined);
+
+    res.json({
+      success: true,
+      bankFiles,
+      count: bankFiles.length,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to get bank files',
+    });
+  }
+});
+
+/**
+ * GET /api/payroll/bank-file/:fileId/download
+ * Download bank file content
+ */
+router.get('/bank-file/:fileId/download', async (req: Request, res: Response) => {
+  try {
+    const { fileId } = req.params;
+
+    const file = await BankFileService.downloadBankFile(fileId);
+
+    // Set headers for file download
+    res.setHeader('Content-Type', 'text/plain');
+    res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
+    res.send(file.content);
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to download bank file',
+    });
+  }
+});
+
+/**
+ * POST /api/payroll/bank-file/:fileId/mark-uploaded
+ * Mark bank file as uploaded to bank
+ */
+router.post('/bank-file/:fileId/mark-uploaded', async (req: Request, res: Response) => {
+  try {
+    const { fileId } = req.params;
+    const { userId } = req.body;
+
+    const result = await BankFileService.markAsUploaded(fileId, userId);
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to mark as uploaded',
+    });
+  }
+});
+
+/**
+ * POST /api/payroll/bank-file/:fileId/update-status
+ * Update bank file processing status
+ */
+router.post('/bank-file/:fileId/update-status', async (req: Request, res: Response) => {
+  try {
+    const { fileId } = req.params;
+    const { status } = req.body;
+
+    if (!['pending', 'uploaded', 'processed', 'failed'].includes(status)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid status. Must be: pending, uploaded, processed, or failed',
+      });
+    }
+
+    const result = await BankFileService.updateProcessingStatus(fileId, status);
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to update status',
+    });
+  }
+});
+
 export default router;
+

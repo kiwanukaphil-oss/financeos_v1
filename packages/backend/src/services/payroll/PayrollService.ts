@@ -34,6 +34,7 @@ export interface PayrollCalculation {
   grossSalary: number;
   nssf: number;
   paye: number;
+  wht: number;
   totalDeductions: number;
   netPay: number;
   expenseFunction: string;
@@ -156,6 +157,7 @@ export class PayrollService {
       grossSalary,
       nssf,
       paye,
+      wht,
       totalDeductions,
       netPay,
       expenseFunction: employee.expenseClassification,
@@ -210,8 +212,8 @@ export class PayrollService {
       data
     );
 
-    // WHT is already calculated in calculatePayroll
-    const wht = employee.employmentType === 'contractor' ? calculation.paye : 0;
+    // WHT is already calculated in calculatePayroll and included in calculation.wht
+    const wht = calculation.wht;
 
     // Calculate automatic deductions from templates
     let otherDeductions = data.otherDeductions ?? 0;
@@ -320,7 +322,7 @@ export class PayrollService {
       otherDeductions;
     const finalNetPay = calculation.grossSalary - totalDeductions;
 
-    // Create record
+    // Create record with draft status by default
     const payrollRecord = await prisma.payrollRecord.create({
       data: {
         employeeId: data.employeeId,
@@ -337,6 +339,8 @@ export class PayrollService {
         otherDeductions: new Prisma.Decimal(otherDeductions),
         expenseFunction: calculation.expenseFunction,
         glPeriod: data.period, // For GL reconciliation
+        // Status workflow - start as draft
+        status: 'draft',
         // Historical accuracy fields
         employeeSnapshot: employeeSnapshot,
         calculationVersion: '1.0',

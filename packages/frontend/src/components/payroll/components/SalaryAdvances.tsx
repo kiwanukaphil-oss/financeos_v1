@@ -65,6 +65,7 @@ const SalaryAdvances: React.FC<SalaryAdvancesProps> = ({ companyId }) => {
   const [searchTerm, setSearchTerm] = useState("");
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedAdvance, setSelectedAdvance] = useState<SalaryAdvance | null>(null);
+  const [editingAdvance, setEditingAdvance] = useState<SalaryAdvance | null>(null);
 
   const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
@@ -442,27 +443,37 @@ const SalaryAdvances: React.FC<SalaryAdvancesProps> = ({ companyId }) => {
         </div>
       )}
 
-      {/* Create Form */}
-      {showCreateModal && (
+      {/* Create/Edit Form */}
+      {(showCreateModal || editingAdvance) && (
         <SalaryAdvanceForm
           companyId={companyId}
-          onClose={() => setShowCreateModal(false)}
+          onClose={() => {
+            setShowCreateModal(false);
+            setEditingAdvance(null);
+          }}
           onSuccess={() => {
             setShowCreateModal(false);
+            setEditingAdvance(null);
+            setSelectedAdvance(null);
             loadAdvances();
             loadStats();
           }}
+          editingAdvance={editingAdvance}
         />
       )}
 
       {/* Detail View */}
-      {selectedAdvance && (
+      {selectedAdvance && !editingAdvance && (
         <SalaryAdvanceDetail
           advance={selectedAdvance}
           onClose={() => setSelectedAdvance(null)}
           onUpdate={() => {
             loadAdvances();
             loadStats();
+            setSelectedAdvance(null);
+          }}
+          onEdit={() => {
+            setEditingAdvance(selectedAdvance);
           }}
         />
       )}
