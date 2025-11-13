@@ -50,10 +50,19 @@ interface FormData {
   isDefault: boolean;
 }
 
+interface Jurisdiction {
+  id: string;
+  code: string;
+  name: string;
+  flagEmoji?: string;
+  isActive: boolean;
+}
+
 export default function TaxConfigurationManager() {
   const [view, setView] = useState<View>('list');
   const [selectedConfig, setSelectedConfig] = useState<TaxConfiguration | null>(null);
   const [configs, setConfigs] = useState<TaxConfiguration[]>([]);
+  const [jurisdictions, setJurisdictions] = useState<Jurisdiction[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [filter, setFilter] = useState({ jurisdiction: 'all', taxType: 'all' });
@@ -77,10 +86,27 @@ export default function TaxConfigurationManager() {
   ]);
 
   useEffect(() => {
+    fetchJurisdictions();
+  }, []);
+
+  useEffect(() => {
     if (view === 'list') {
       fetchConfigs();
     }
   }, [view, filter]);
+
+  const fetchJurisdictions = async () => {
+    try {
+      const response = await fetch('/api/admin/jurisdictions/active');
+      const data = await response.json();
+
+      if (data.success) {
+        setJurisdictions(data.jurisdictions || []);
+      }
+    } catch (error) {
+      console.error('Error fetching jurisdictions:', error);
+    }
+  };
 
   const fetchConfigs = async () => {
     setLoading(true);
@@ -442,12 +468,11 @@ export default function TaxConfigurationManager() {
                 required
               >
                 <option value="">Select jurisdiction</option>
-                <option value="UG">Uganda (UG)</option>
-                <option value="KE">Kenya (KE)</option>
-                <option value="RW">Rwanda (RW)</option>
-                <option value="TZ">Tanzania (TZ)</option>
-                <option value="NG">Nigeria (NG)</option>
-                <option value="GH">Ghana (GH)</option>
+                {jurisdictions.map((jurisdiction) => (
+                  <option key={jurisdiction.id} value={jurisdiction.code}>
+                    {jurisdiction.flagEmoji ? `${jurisdiction.flagEmoji} ` : ''}{jurisdiction.name} ({jurisdiction.code})
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -744,10 +769,11 @@ export default function TaxConfigurationManager() {
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
             >
               <option value="all">All Jurisdictions</option>
-              <option value="UG">Uganda</option>
-              <option value="KE">Kenya</option>
-              <option value="RW">Rwanda</option>
-              <option value="TZ">Tanzania</option>
+              {jurisdictions.map((jurisdiction) => (
+                <option key={jurisdiction.id} value={jurisdiction.code}>
+                  {jurisdiction.flagEmoji ? `${jurisdiction.flagEmoji} ` : ''}{jurisdiction.name}
+                </option>
+              ))}
             </select>
           </div>
           <div>
