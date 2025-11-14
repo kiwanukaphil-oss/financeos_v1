@@ -1,6 +1,9 @@
 // FILE: packages/frontend/src/components/payroll/components/modals/EmployeeFormModal.tsx
 import React, { useState, useEffect } from "react";
-import { X } from "lucide-react";
+import { X, AlertCircle } from "lucide-react";
+import { employeeSchema } from "../../validation/schemas";
+import { useToast } from "../../../ui/toast";
+import type { z } from "zod";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
@@ -59,8 +62,10 @@ const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   companyDefaultCurrency,
   companyJurisdiction,
 }) => {
+  const { addToast } = useToast();
   const [banks, setBanks] = useState<Bank[]>([]);
   const [loadingBanks, setLoadingBanks] = useState(false);
+  const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
 
   // Fetch banks when modal opens or jurisdiction changes
   useEffect(() => {
@@ -93,36 +98,89 @@ const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setValidationErrors({}); // Clear previous errors
+
     const formData = new FormData(e.currentTarget);
 
-    const data = {
+    // Prepare data for validation
+    const rawData = {
       employeeId: formData.get("employeeId") as string,
       firstName: formData.get("firstName") as string,
       lastName: formData.get("lastName") as string,
-      email: formData.get("email") as string || undefined,
-      phone: formData.get("phone") as string || undefined,
-      tin: formData.get("tin") as string || undefined,
-      nssfNumber: formData.get("nssfNumber") as string || undefined,
-      gender: formData.get("gender") as string || undefined,
-      hireDate: new Date(formData.get("hireDate") as string),
-      jobTitle: formData.get("jobTitle") as string || undefined,
-      department: formData.get("department") as string || undefined,
+      email: formData.get("email") as string || '',
+      phone: formData.get("phone") as string || '',
+      tin: formData.get("tin") as string || '',
+      nssfNumber: formData.get("nssfNumber") as string || '',
+      gender: formData.get("gender") as string || '',
+      hireDate: formData.get("hireDate") ? new Date(formData.get("hireDate") as string) : new Date(),
+      jobTitle: formData.get("jobTitle") as string || '',
+      department: formData.get("department") as string || '',
       employmentType: formData.get("employmentType") as string,
       expenseClassification: formData.get("expenseClassification") as string,
-      salaryType: formData.get("salaryType") as string || undefined,
-      baseSalary: formData.get("baseSalary") ? Number((formData.get("baseSalary") as string).replace(/,/g, '')) : undefined,
+      salaryType: formData.get("salaryType") as string || '',
+      baseSalary: formData.get("baseSalary") ? Number((formData.get("baseSalary") as string).replace(/,/g, '')) : NaN,
       currency: formData.get("currency") as string || companyDefaultCurrency,
       contractStartDate: formData.get("contractStartDate") ? new Date(formData.get("contractStartDate") as string) : undefined,
       contractEndDate: formData.get("contractEndDate") ? new Date(formData.get("contractEndDate") as string) : undefined,
-      bankId: formData.get("bankId") as string || undefined,
-      bankBranch: formData.get("bankBranch") as string || undefined,
-      bankAccountNumber: formData.get("bankAccountNumber") as string || undefined,
-      bankAccountName: formData.get("bankAccountName") as string || undefined,
-      mobileMoneyNumber: formData.get("mobileMoneyNumber") as string || undefined,
-      mobileMoneyName: formData.get("mobileMoneyName") as string || undefined,
+      bankId: formData.get("bankId") as string || '',
+      bankBranch: formData.get("bankBranch") as string || '',
+      bankAccountNumber: formData.get("bankAccountNumber") as string || '',
+      bankAccountName: formData.get("bankAccountName") as string || '',
+      mobileMoneyNumber: formData.get("mobileMoneyNumber") as string || '',
+      mobileMoneyName: formData.get("mobileMoneyName") as string || '',
     };
 
-    await onSubmit(data);
+    // Validate with Zod
+    const validation = employeeSchema.safeParse(rawData);
+
+    if (!validation.success) {
+      // Format and display validation errors
+      const errors: Record<string, string> = {};
+      validation.error.issues.forEach((issue) => {
+        const path = issue.path.join('.');
+        errors[path] = issue.message;
+      });
+
+      setValidationErrors(errors);
+
+      // Show toast notification
+      addToast({
+        type: 'error',
+        title: 'Validation Error',
+        description: `Please fix ${validation.error.issues.length} error(s) in the form`,
+        duration: 5000,
+      });
+
+      // Scroll to first error
+      const firstErrorField = document.querySelector('[data-error="true"]');
+      if (firstErrorField) {
+        firstErrorField.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+
+      return; // Stop submission
+    }
+
+    // Validation passed, prepare data for API
+    const validatedData = validation.data;
+    const submitData = {
+      ...validatedData,
+      email: validatedData.email || undefined,
+      phone: validatedData.phone || undefined,
+      tin: validatedData.tin || undefined,
+      nssfNumber: validatedData.nssfNumber || undefined,
+      gender: validatedData.gender || undefined,
+      jobTitle: validatedData.jobTitle || undefined,
+      department: validatedData.department || undefined,
+      salaryType: validatedData.salaryType || undefined,
+      baseSalary: isNaN(validatedData.baseSalary || NaN) ? undefined : validatedData.baseSalary,
+      bankBranch: validatedData.bankBranch || undefined,
+      bankAccountNumber: validatedData.bankAccountNumber || undefined,
+      bankAccountName: validatedData.bankAccountName || undefined,
+      mobileMoneyNumber: validatedData.mobileMoneyNumber || undefined,
+      mobileMoneyName: validatedData.mobileMoneyName || undefined,
+    };
+
+    await onSubmit(submitData);
   };
 
   return (
