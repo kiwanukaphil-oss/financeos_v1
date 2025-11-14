@@ -27,6 +27,7 @@ import { useToast } from "../../ui/toast";
 import { useUserId } from "../../../contexts/AuthContext";
 import { PayrollTableSkeleton, CompanyLoadingSkeleton, SummaryCardsSkeleton } from "./skeletons/PayrollSkeletons";
 import PayrollVirtualizedTable from "./PayrollVirtualizedTable";
+import { Pagination } from "../../ui/Pagination";
 
 interface PayrollRecord {
   id: string;
@@ -123,6 +124,11 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
   const [reverseReason, setReverseReason] = useState("");
   const [periodStatusSummary, setPeriodStatusSummary] = useState<any>(null);
 
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
+  const [totalRecords, setTotalRecords] = useState(0);
+
   const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
   // Update selected period when initialPeriod changes (from parent)
@@ -144,19 +150,27 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
     return periods;
   };
 
-  // Load payroll records
+  // Load payroll records with pagination
   const loadPayroll = async () => {
     if (!selectedCompanyId || !selectedPeriod) return;
 
     setLoading(true);
     try {
+      const params = new URLSearchParams({
+        companyId: selectedCompanyId,
+        page: currentPage.toString(),
+        pageSize: pageSize.toString(),
+        status: statusFilter,
+      });
+
       const response = await fetch(
-        `${API_URL}/api/payroll/records/${selectedPeriod}?companyId=${selectedCompanyId}`
+        `${API_URL}/api/payroll/records/${selectedPeriod}?${params}`
       );
       const data = await response.json();
 
       if (data.success) {
         setRecords(data.records);
+        setTotalRecords(data.pagination?.total || data.records.length);
       }
     } catch (error) {
       console.error("Failed to load payroll:", error);
@@ -205,7 +219,12 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
   useEffect(() => {
     loadPayroll();
     loadSummary();
-  }, [selectedCompanyId, selectedPeriod]);
+  }, [selectedCompanyId, selectedPeriod, currentPage, pageSize, statusFilter]);
+
+  // Reset to page 1 when period, company, or status filter changes
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedCompanyId, selectedPeriod, statusFilter]);
 
   useEffect(() => {
     loadCompany();
@@ -306,6 +325,16 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
     }
   };
 
+  // Pagination handlers
+  const handlePageChange = (page: number) => {
+    setCurrentPage(page);
+  };
+
+  const handlePageSizeChange = (newPageSize: number) => {
+    setPageSize(newPageSize);
+    setCurrentPage(1); // Reset to first page when changing page size
+  };
+
   const handleDeletePeriodPayroll = async () => {
     if (!selectedCompanyId || !selectedPeriod) {
       addToast({
@@ -396,13 +425,11 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
     );
   };
 
-  // Filter records - MEMOIZED to prevent re-filtering on every render
-  // Only recalculates when records or statusFilter changes
+  // Filtered records (server-side filtering via API)
+  // Since filtering is now done server-side in loadPayroll, we just use records directly
   const filteredRecords = useMemo(() => {
-    return statusFilter === "all"
-      ? records
-      : records.filter(r => r.status === statusFilter);
-  }, [records, statusFilter]);
+    return records;
+  }, [records]);
 
   // Status counts - MEMOIZED expensive reduce operation
   // Only recalculates when records array changes
@@ -1082,6 +1109,19 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
             getStatusBadge={getStatusBadge}
             loading={loading}
           />
+
+          {/* Pagination Controls */}
+          {!loading && totalRecords > 0 && (
+            <Pagination
+              currentPage={currentPage}
+              totalPages={Math.ceil(totalRecords / pageSize)}
+              pageSize={pageSize}
+              totalItems={totalRecords}
+              onPageChange={handlePageChange}
+              onPageSizeChange={handlePageSizeChange}
+              pageSizeOptions={[25, 50, 100, 200]}
+            />
+          )}
 
           {/* Totals Summary - displayed below table */}
           {filteredRecords.length > 0 && (

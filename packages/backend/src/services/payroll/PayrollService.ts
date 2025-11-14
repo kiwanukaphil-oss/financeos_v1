@@ -453,6 +453,63 @@ export class PayrollService {
   }
 
   /**
+   * Get payroll records for a period with pagination
+   */
+  async getPayrollByPeriodPaginated(
+    companyId: string,
+    period: string,
+    page: number = 1,
+    pageSize: number = 50,
+    status?: string
+  ): Promise<{
+    records: PayrollRecord[];
+    pagination: {
+      page: number;
+      pageSize: number;
+      total: number;
+      totalPages: number;
+    };
+  }> {
+    const where: any = {
+      companyId,
+      period,
+    };
+
+    // Add status filter if provided
+    if (status && status !== 'all') {
+      where.status = status;
+    }
+
+    // Get total count for pagination
+    const total = await prisma.payrollRecord.count({ where });
+
+    // Get paginated records
+    const records = await prisma.payrollRecord.findMany({
+      where,
+      include: {
+        employee: true,
+      },
+      orderBy: {
+        employee: {
+          employeeId: 'asc',
+        },
+      },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    });
+
+    return {
+      records,
+      pagination: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.ceil(total / pageSize),
+      },
+    };
+  }
+
+  /**
    * Get payroll record for specific employee and period
    */
   async getEmployeePayroll(

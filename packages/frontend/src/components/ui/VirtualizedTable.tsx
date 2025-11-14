@@ -11,8 +11,8 @@
  * - Automatic height calculation
  */
 
-import React, { useMemo, CSSProperties } from 'react';
-import { FixedSizeList as List } from 'react-window';
+import React, { useMemo } from 'react';
+import { List, type RowComponentProps } from 'react-window';
 
 export interface Column<T> {
   key: string;
@@ -31,6 +31,13 @@ interface VirtualizedTableProps<T> {
   onRowClick?: (item: T, index: number) => void;
   className?: string;
   emptyMessage?: string;
+}
+
+interface RowProps {
+  item: any;
+  isEven: boolean;
+  columns: Column<any>[];
+  onRowClick?: (item: any, index: number) => void;
 }
 
 /**
@@ -74,14 +81,14 @@ export function VirtualizedTable<T>({
     return columns.reduce((sum, col) => sum + (col.width || 200), 0);
   }, [columns]);
 
-  // Row renderer for react-window
-  const Row = ({ index, style }: { index: number; style: CSSProperties }) => {
+  // Row renderer component for react-window v2
+  const RowComponent = ({ index, ...props }: RowComponentProps<RowProps>) => {
     const item = data[index];
     const isEven = index % 2 === 0;
 
     return (
       <div
-        style={style}
+        {...props}
         className={`flex border-b border-gray-200 ${
           isEven ? 'bg-white' : 'bg-gray-50'
         } hover:bg-blue-50 transition-colors ${
@@ -147,14 +154,13 @@ export function VirtualizedTable<T>({
 
       {/* Virtualized Rows */}
       <List
-        height={height}
-        itemCount={data.length}
-        itemSize={rowHeight}
-        width={width}
+        defaultHeight={height}
+        rowCount={data.length}
+        rowHeight={rowHeight}
+        rowComponent={RowComponent}
+        rowProps={{}}
         className="scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-200"
-      >
-        {Row}
-      </List>
+      />
 
       {/* Footer with count */}
       <div className="px-4 py-2 bg-gray-50 border-t border-gray-200 text-sm text-gray-600">

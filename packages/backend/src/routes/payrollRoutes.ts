@@ -745,7 +745,7 @@ router.get('/export/:period', async (req: Request, res: Response) => {
  */
 router.get('/records/:period', async (req: Request, res: Response) => {
   try {
-    const { companyId } = req.query;
+    const { companyId, page = '1', pageSize = '50', status } = req.query;
 
     if (!companyId) {
       return res.status(400).json({
@@ -758,15 +758,28 @@ router.get('/records/:period', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'period must be YYYY-MM' });
     }
 
-    const records = await payrollService.getPayrollByPeriod(
+    const pageNum = parseInt(page as string);
+    const pageSizeNum = parseInt(pageSize as string);
+
+    // Validate pagination parameters
+    if (isNaN(pageNum) || pageNum < 1) {
+      return res.status(400).json({ success: false, error: 'page must be a positive number' });
+    }
+    if (isNaN(pageSizeNum) || pageSizeNum < 1 || pageSizeNum > 500) {
+      return res.status(400).json({ success: false, error: 'pageSize must be between 1 and 500' });
+    }
+
+    const result = await payrollService.getPayrollByPeriodPaginated(
       companyId as string,
-      req.params.period
+      req.params.period,
+      pageNum,
+      pageSizeNum,
+      status as string | undefined
     );
 
     res.json({
       success: true,
-      records,
-      count: records.length,
+      ...result,
     });
   } catch (error) {
     res.status(500).json({
