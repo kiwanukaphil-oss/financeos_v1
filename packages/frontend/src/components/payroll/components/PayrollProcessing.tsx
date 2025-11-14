@@ -24,6 +24,7 @@ import DeletePeriodConfirmModal from "./modals/DeletePeriodConfirmModal";
 import PayslipViewerModal from "./modals/PayslipViewerModal";
 import BankFileGenerationModal from "./modals/BankFileGenerationModal";
 import { useToast } from "../../ui/toast";
+import { useUserId } from "../../../contexts/AuthContext";
 
 interface PayrollRecord {
   id: string;
@@ -96,6 +97,7 @@ interface PayrollProcessingProps {
 
 const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId, initialPeriod }) => {
   const { addToast } = useToast();
+  const userId = useUserId();
   const [records, setRecords] = useState<PayrollRecord[]>([]);
   const [summary, setSummary] = useState<PayrollSummary | null>(null);
   const [loading, setLoading] = useState(false);
@@ -415,7 +417,7 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
         body: JSON.stringify({
           companyId: selectedCompanyId,
           period: selectedPeriod,
-          userId: "system",
+          userId: userId || "system",
         }),
       });
 
@@ -462,7 +464,7 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
         body: JSON.stringify({
           companyId: selectedCompanyId,
           period: selectedPeriod,
-          userId: "system",
+          userId: userId || "system",
         }),
       });
 
@@ -509,7 +511,7 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
           companyId: selectedCompanyId,
           period: selectedPeriod,
           paymentMethod,
-          userId: "system",
+          userId: userId || "system",
           payDate: new Date().toISOString(),
         }),
       });
@@ -1240,7 +1242,7 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
         onClose={() => setShowBankFileModal(false)}
         companyId={selectedCompanyId}
         period={selectedPeriod}
-        userId="current-user-id" // TODO: Replace with actual user ID from auth context
+        userId={userId || "system"}
         onSuccess={() => {
           loadPayroll();
           loadSummary();

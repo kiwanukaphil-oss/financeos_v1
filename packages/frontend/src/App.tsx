@@ -30,6 +30,8 @@ import PayrollManagement from "./components/payroll/PayrollManagement";
 import TaxConfigurationManager from "./components/admin/TaxConfigurationManager";
 import JurisdictionManagement from "./components/admin/JurisdictionManagement";
 import BankConfigurationManager from "./components/admin/BankConfigurationManager";
+import { ToastProvider } from "./components/ui/toast";
+import { AuthProvider } from "./contexts/AuthContext";
 
 const App = () => {
   const [activeModule, setActiveModule] = useState("dashboard");
@@ -144,7 +146,9 @@ const App = () => {
   const activeModuleInfo = modules.find((m) => m.id === activeModule);
 
   return (
-    <div className="min-h-screen bg-gray-50 flex">
+    <AuthProvider>
+      <ToastProvider>
+        <div className="min-h-screen bg-gray-50 flex">
       {/* Sidebar */}
       <div
         className={`fixed inset-y-0 left-0 z-50 w-64 bg-white shadow-lg transform transition-transform duration-300 ease-in-out ${
@@ -265,6 +269,8 @@ const App = () => {
         <main className="flex-1 overflow-y-auto">{renderActiveModule()}</main>
       </div>
     </div>
+      </ToastProvider>
+    </AuthProvider>
   );
 };
 
