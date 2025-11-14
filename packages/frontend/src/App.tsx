@@ -276,7 +276,7 @@ const App = () => {
           </ToastProvider>
         </AuthProvider>
         {/* React Query DevTools - only in development */}
-        <ReactQueryDevtools initialIsOpen={false} position="bottom-right" />
+        <ReactQueryDevtools initialIsOpen={false} position="bottom" />
       </QueryClientProvider>
     );
   };

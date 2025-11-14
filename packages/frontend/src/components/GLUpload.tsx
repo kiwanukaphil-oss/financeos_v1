@@ -552,6 +552,9 @@ const GLUpload = () => {
         accountName: acc.accountName,
         suggestedType: acc.selectedType,
         suggestedFunction: acc.selectedFunction || undefined,
+        suggestedNormalBalance: acc.suggestedNormalBalance,
+        transactionCount: acc.transactionCount,
+        totalAmount: acc.totalAmount,
       }));
 
       // Update the approval state with edited accounts

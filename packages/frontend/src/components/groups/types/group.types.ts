@@ -110,6 +110,7 @@ export interface ConsolidationResult {
     totalLiabilities?: number;
     totalEquity?: number;
     revenue?: number;
+    totalExpenses?: number;
     netIncome?: number;
   };
   participatingCompanies: string[];

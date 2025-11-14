@@ -11,6 +11,7 @@ export interface Company {
   currency: string;
   functionalCurrency: string;
   presentationCurrency: string;
+  defaultPayrollCurrency: string;
   countryCode: string;
   companyType: string;
   consolidationStatus: string;
@@ -18,6 +19,7 @@ export interface Company {
   parentCompanies?: number;
   subsidiaryCount?: number;
   ownershipDetails?: string;
+  parentCompanyName?: string;
 }
 
 export interface CompanyFormData {

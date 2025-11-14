@@ -14,7 +14,9 @@ const Select: React.FC<{
   value?: string
   onValueChange?: (value: string) => void
   children: React.ReactNode
-}> = ({ value, onValueChange, children }) => {
+  disabled?: boolean
+  className?: string
+}> = ({ value, onValueChange, children, disabled, className }) => {
   const [placeholder, setPlaceholder] = React.useState<string>("")
 
   // Extract placeholder, options, and className from children
@@ -31,7 +33,7 @@ const Select: React.FC<{
           if (React.isValidElement(triggerChild)) {
             // Extract placeholder from SelectValue
             if ((triggerChild.type as any)?.displayName === 'SelectValue') {
-              placeholderText = triggerChild.props.placeholder || "Select..."
+              placeholderText = (triggerChild.props as any).placeholder || "Select..."
             }
           }
         })
@@ -54,10 +56,12 @@ const Select: React.FC<{
         className={cn(
           "flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
           !value && "text-muted-foreground",
-          triggerClassName
+          triggerClassName,
+          className
         )}
         value={value || ""}
         onChange={(e) => onValueChange?.(e.target.value)}
+        disabled={disabled}
       >
         {!value && (
           <option value="" disabled>

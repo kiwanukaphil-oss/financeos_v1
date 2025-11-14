@@ -33,13 +33,6 @@ interface VirtualizedTableProps<T> {
   emptyMessage?: string;
 }
 
-interface RowProps {
-  item: any;
-  isEven: boolean;
-  columns: Column<any>[];
-  onRowClick?: (item: any, index: number) => void;
-}
-
 /**
  * VirtualizedTable Component
  *
@@ -82,7 +75,7 @@ export function VirtualizedTable<T>({
   }, [columns]);
 
   // Row renderer component for react-window v2
-  const RowComponent = ({ index, ...props }: RowComponentProps<RowProps>) => {
+  const RowComponent = ({ index, ...props }: RowComponentProps<object>) => {
     const item = data[index];
     const isEven = index % 2 === 0;
 
