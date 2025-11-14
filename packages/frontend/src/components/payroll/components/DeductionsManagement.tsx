@@ -10,6 +10,7 @@ import React, { useState, useEffect } from 'react';
 import { Plus, Edit, Trash2, Save, X, Percent, DollarSign, Building2, UserPlus } from 'lucide-react';
 import BulkAssignDeductionModal from './modals/BulkAssignDeductionModal';
 import { useToast } from '../../ui/toast';
+import { DeductionTableSkeleton } from './skeletons/PayrollSkeletons';
 
 interface DeductionTemplate {
   id: string;
@@ -273,9 +274,7 @@ const DeductionsManagement: React.FC<DeductionsManagementProps> = ({
 
       {/* Templates List */}
       {loading ? (
-        <div className="text-center py-8">
-          <p className="text-gray-600">Loading deduction templates...</p>
-        </div>
+        <DeductionTableSkeleton />
       ) : templates.length === 0 ? (
         <div className="bg-gray-50 border border-gray-200 rounded-lg p-8 text-center">
           <Building2 className="w-16 h-16 text-gray-400 mx-auto mb-4" />

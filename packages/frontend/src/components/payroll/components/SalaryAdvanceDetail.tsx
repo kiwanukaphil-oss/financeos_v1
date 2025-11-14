@@ -17,6 +17,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../..
 import { Button } from "../../ui/button";
 import { Badge } from "../../ui/badge";
 import { useToast } from "../../ui/toast";
+import { ScheduleTableSkeleton } from "./skeletons/PayrollSkeletons";
 
 interface SalaryAdvance {
   id: string;
@@ -365,10 +366,7 @@ const SalaryAdvanceDetail: React.FC<SalaryAdvanceDetailProps> = ({
             </CardHeader>
             <CardContent>
               {loadingSchedule ? (
-                <div className="text-center py-8 text-gray-500">
-                  <Clock className="h-8 w-8 mx-auto mb-2 animate-spin" />
-                  <p className="text-sm">Loading schedule...</p>
-                </div>
+                <ScheduleTableSkeleton />
               ) : schedule.length > 0 ? (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">

@@ -21,6 +21,7 @@ import { Input } from "../../ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui/select";
 import SalaryAdvanceForm from "./SalaryAdvanceForm";
 import SalaryAdvanceDetail from "./SalaryAdvanceDetail";
+import { AdvanceCardsSkeleton } from "./skeletons/PayrollSkeletons";
 
 interface SalaryAdvancesProps {
   companyId: string;
@@ -301,14 +302,7 @@ const SalaryAdvances: React.FC<SalaryAdvancesProps> = ({ companyId }) => {
 
       {/* Loading State */}
       {loading && advances.length === 0 && (
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-center py-12">
-              <RefreshCw className="h-8 w-8 text-blue-600 animate-spin" />
-              <span className="ml-3 text-gray-600">Loading salary advances...</span>
-            </div>
-          </CardContent>
-        </Card>
+        <AdvanceCardsSkeleton />
       )}
 
       {/* Empty State */}

@@ -3,6 +3,7 @@ import React, { useState, useEffect } from "react";
 import { Upload, TrendingDown, Users, DollarSign, Download, Plus, Trash2, ArrowUp, ArrowDown, Minus, ChevronDown, ChevronUp } from "lucide-react";
 import PersonalSavingsUploadModal from "./modals/PersonalSavingsUploadModal";
 import { useToast } from "../../ui/toast";
+import { PersonalSavingsTableSkeleton } from "./skeletons/PayrollSkeletons";
 
 interface PersonalSavingsProps {
   companyId: string;
@@ -554,10 +555,7 @@ const PersonalSavings: React.FC<PersonalSavingsProps> = ({
 
         <div className="overflow-x-auto">
           {loading ? (
-            <div className="text-center py-12">
-              <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-              <p className="text-gray-500 mt-4">Loading deductions...</p>
-            </div>
+            <PersonalSavingsTableSkeleton />
           ) : deductions.length === 0 ? (
             <div className="text-center py-12">
               <TrendingDown className="h-12 w-12 text-gray-400 mx-auto mb-4" />

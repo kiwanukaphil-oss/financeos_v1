@@ -25,6 +25,7 @@ import PayslipViewerModal from "./modals/PayslipViewerModal";
 import BankFileGenerationModal from "./modals/BankFileGenerationModal";
 import { useToast } from "../../ui/toast";
 import { useUserId } from "../../../contexts/AuthContext";
+import { PayrollTableSkeleton, CompanyLoadingSkeleton, SummaryCardsSkeleton } from "./skeletons/PayrollSkeletons";
 
 interface PayrollRecord {
   id: string;
@@ -1091,11 +1092,7 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
               </thead>
               <tbody className="bg-white divide-y divide-gray-200">
                 {loading ? (
-                  <tr>
-                    <td colSpan={12} className="px-6 py-12 text-center text-gray-500">
-                      Loading payroll records...
-                    </td>
-                  </tr>
+                  <PayrollTableSkeleton />
                 ) : filteredRecords.length === 0 ? (
                   <tr>
                     <td colSpan={12} className="px-6 py-12 text-center text-gray-500">
