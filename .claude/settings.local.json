@@ -48,7 +48,8 @@
       "Bash(npx tsc --noEmit)",
       "Bash(timeout 10 npm run dev:*)",
       "Bash(timeout 15 bash:*)",
-      "Bash(done)"
+      "Bash(done)",
+      "Bash(if exist \"packages\\frontend\\src\\components\\payroll\\components\\NUL\" del \"packages\\frontend\\src\\components\\payroll\\components\\NUL\")"
     ],
     "deny": [],
     "ask": []
