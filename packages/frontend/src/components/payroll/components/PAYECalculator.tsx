@@ -1,6 +1,7 @@
 // FILE: packages/frontend/src/components/payroll/components/PAYECalculator.tsx
 import React, { useState, useEffect } from "react";
 import { Calculator, TrendingUp, Info, AlertCircle } from "lucide-react";
+import { useToast } from "../../ui/toast";
 
 interface PAYEResult {
   grossSalary: number;
@@ -37,6 +38,7 @@ interface PAYECalculatorProps {
 }
 
 const PAYECalculator: React.FC<PAYECalculatorProps> = ({ selectedCompanyId }) => {
+  const { addToast } = useToast();
   const [grossSalary, setGrossSalary] = useState<string>("");
   const [includeNSSF, setIncludeNSSF] = useState<boolean>(true);
   const [result, setResult] = useState<PAYEResult | null>(null);
@@ -102,12 +104,20 @@ const PAYECalculator: React.FC<PAYECalculatorProps> = ({ selectedCompanyId }) =>
 
   const calculatePAYE = async () => {
     if (!grossSalary || Number(grossSalary) <= 0) {
-      alert("Please enter a valid gross salary");
+      addToast({
+        type: "warning",
+        title: "Invalid Input",
+        description: "Please enter a valid gross salary",
+      });
       return;
     }
 
     if (!jurisdiction) {
-      alert("Jurisdiction not found for this company");
+      addToast({
+        type: "error",
+        title: "Configuration Error",
+        description: "Jurisdiction not found for this company",
+      });
       return;
     }
 
@@ -128,11 +138,19 @@ const PAYECalculator: React.FC<PAYECalculatorProps> = ({ selectedCompanyId }) =>
       if (data.success) {
         setResult(data.calculation);
       } else {
-        alert(data.error || "Calculation failed");
+        addToast({
+          type: "error",
+          title: "Calculation Failed",
+          description: data.error || "Failed to calculate PAYE",
+        });
       }
     } catch (error) {
       console.error("Failed to calculate PAYE:", error);
-      alert("Calculation failed");
+      addToast({
+        type: "error",
+        title: "Calculation Failed",
+        description: "An unexpected error occurred",
+      });
     } finally {
       setLoading(false);
     }

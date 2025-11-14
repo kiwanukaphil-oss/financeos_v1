@@ -9,6 +9,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Edit, Trash2, Save, X, Percent, DollarSign, Building2, UserPlus } from 'lucide-react';
 import BulkAssignDeductionModal from './modals/BulkAssignDeductionModal';
+import { useToast } from '../../ui/toast';
 
 interface DeductionTemplate {
   id: string;
@@ -32,6 +33,7 @@ interface DeductionsManagementProps {
 const DeductionsManagement: React.FC<DeductionsManagementProps> = ({
   selectedCompanyId,
 }) => {
+  const { addToast } = useToast();
   const [templates, setTemplates] = useState<DeductionTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -106,16 +108,28 @@ const DeductionsManagement: React.FC<DeductionsManagementProps> = ({
       const data = await response.json();
 
       if (data.success) {
-        alert('Deduction template created successfully');
+        addToast({
+          type: 'success',
+          title: 'Template Created',
+          description: 'Deduction template created successfully',
+        });
         setShowCreateModal(false);
         resetForm();
         loadTemplates();
       } else {
-        alert(data.error || 'Failed to create template');
+        addToast({
+          type: 'error',
+          title: 'Creation Failed',
+          description: data.error || 'Failed to create template',
+        });
       }
     } catch (error) {
       console.error('Failed to create template:', error);
-      alert('Failed to create template');
+      addToast({
+        type: 'error',
+        title: 'Creation Failed',
+        description: 'An unexpected error occurred',
+      });
     }
   };
 
@@ -139,16 +153,28 @@ const DeductionsManagement: React.FC<DeductionsManagementProps> = ({
       const data = await response.json();
 
       if (data.success) {
-        alert('Deduction template updated successfully');
+        addToast({
+          type: 'success',
+          title: 'Template Updated',
+          description: 'Deduction template updated successfully',
+        });
         setShowCreateModal(false);
         resetForm();
         loadTemplates();
       } else {
-        alert(data.error || 'Failed to update template');
+        addToast({
+          type: 'error',
+          title: 'Update Failed',
+          description: data.error || 'Failed to update template',
+        });
       }
     } catch (error) {
       console.error('Failed to update template:', error);
-      alert('Failed to update template');
+      addToast({
+        type: 'error',
+        title: 'Update Failed',
+        description: 'An unexpected error occurred',
+      });
     }
   };
 
@@ -165,14 +191,26 @@ const DeductionsManagement: React.FC<DeductionsManagementProps> = ({
       const data = await response.json();
 
       if (data.success) {
-        alert('Deduction template deleted successfully');
+        addToast({
+          type: 'success',
+          title: 'Template Deleted',
+          description: 'Deduction template deleted successfully',
+        });
         loadTemplates();
       } else {
-        alert(data.error || 'Failed to delete template');
+        addToast({
+          type: 'error',
+          title: 'Delete Failed',
+          description: data.error || 'Failed to delete template',
+        });
       }
     } catch (error) {
       console.error('Failed to delete template:', error);
-      alert('Failed to delete template');
+      addToast({
+        type: 'error',
+        title: 'Delete Failed',
+        description: 'An unexpected error occurred',
+      });
     }
   };
 

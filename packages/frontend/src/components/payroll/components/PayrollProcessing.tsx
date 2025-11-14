@@ -23,6 +23,7 @@ import BulkImportPayrollModal from "./modals/BulkImportPayrollModal";
 import DeletePeriodConfirmModal from "./modals/DeletePeriodConfirmModal";
 import PayslipViewerModal from "./modals/PayslipViewerModal";
 import BankFileGenerationModal from "./modals/BankFileGenerationModal";
+import { useToast } from "../../ui/toast";
 
 interface PayrollRecord {
   id: string;
@@ -94,6 +95,7 @@ interface PayrollProcessingProps {
 }
 
 const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId, initialPeriod }) => {
+  const { addToast } = useToast();
   const [records, setRecords] = useState<PayrollRecord[]>([]);
   const [summary, setSummary] = useState<PayrollSummary | null>(null);
   const [loading, setLoading] = useState(false);
@@ -207,7 +209,11 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
 
   const handleBulkImport = async () => {
     if (!bulkImportFile || !selectedCompanyId || !selectedPeriod) {
-      alert("Please select a file, company, and period");
+      addToast({
+        type: "warning",
+        title: "Missing Information",
+        description: "Please select a file, company, and period",
+      });
       return;
     }
 
@@ -226,9 +232,12 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
       const data = await response.json();
 
       if (data.success) {
-        alert(
-          `Import complete: ${data.data.success} succeeded, ${data.data.failed} failed`
-        );
+        addToast({
+          type: data.data.failed > 0 ? "warning" : "success",
+          title: "Import Complete",
+          description: `${data.data.success} succeeded, ${data.data.failed} failed`,
+          duration: 7000,
+        });
         if (data.data.errors.length > 0) {
           console.error("Import errors:", data.data.errors);
         }
@@ -237,11 +246,19 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
         setShowBulkImport(false);
         setBulkImportFile(null);
       } else {
-        alert(data.error || "Import failed");
+        addToast({
+          type: "error",
+          title: "Import Failed",
+          description: data.error || "Failed to import payroll data",
+        });
       }
     } catch (error) {
       console.error("Failed to import payroll:", error);
-      alert("Import failed");
+      addToast({
+        type: "error",
+        title: "Import Failed",
+        description: "An unexpected error occurred during import",
+      });
     }
   };
 
@@ -261,21 +278,37 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
       const data = await response.json();
 
       if (data.success) {
-        alert(`Payroll record deleted successfully.\n\nYou can now reprocess payroll for ${record.employee.firstName} ${record.employee.lastName}.`);
+        addToast({
+          type: "success",
+          title: "Record Deleted",
+          description: `Payroll record for ${record.employee.firstName} ${record.employee.lastName} deleted successfully`,
+        });
         loadPayroll();
         loadSummary();
       } else {
-        alert(data.error || "Failed to delete record");
+        addToast({
+          type: "error",
+          title: "Delete Failed",
+          description: data.error || "Failed to delete record",
+        });
       }
     } catch (error) {
       console.error("Failed to delete record:", error);
-      alert("Failed to delete record");
+      addToast({
+        type: "error",
+        title: "Delete Failed",
+        description: "An unexpected error occurred",
+      });
     }
   };
 
   const handleDeletePeriodPayroll = async () => {
     if (!selectedCompanyId || !selectedPeriod) {
-      alert("Please select a period");
+      addToast({
+        type: "warning",
+        title: "Missing Information",
+        description: "Please select a period",
+      });
       return;
     }
 
@@ -306,13 +339,19 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
       }
 
       if (failCount === 0) {
-        alert(
-          `Successfully deleted all ${successCount} payroll records for period ${selectedPeriod}.\n\nYou can now correct any errors and reprocess payroll for this period.`
-        );
+        addToast({
+          type: "success",
+          title: "All Records Deleted",
+          description: `Successfully deleted all ${successCount} payroll records for period ${selectedPeriod}`,
+          duration: 7000,
+        });
       } else {
-        alert(
-          `Deleted ${successCount} records, ${failCount} failed.\n\nPlease check the console for details.`
-        );
+        addToast({
+          type: "warning",
+          title: "Partial Deletion",
+          description: `Deleted ${successCount} records, ${failCount} failed. Check console for details.`,
+          duration: 7000,
+        });
       }
 
       setShowDeleteConfirm(false);
@@ -320,7 +359,11 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
       loadSummary();
     } catch (error) {
       console.error("Failed to delete payroll records:", error);
-      alert("Failed to delete payroll records");
+      addToast({
+        type: "error",
+        title: "Delete Failed",
+        description: "Failed to delete payroll records",
+      });
     } finally {
       setDeleting(false);
     }
@@ -379,15 +422,27 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
       const data = await response.json();
 
       if (data.success) {
-        alert(`Successfully processed ${data.count} payroll records`);
+        addToast({
+          type: "success",
+          title: "Records Processed",
+          description: `Successfully processed ${data.count} payroll records`,
+        });
         loadPayroll();
         loadSummary();
       } else {
-        alert(data.error || "Failed to process records");
+        addToast({
+          type: "error",
+          title: "Processing Failed",
+          description: data.error || "Failed to process records",
+        });
       }
     } catch (error) {
       console.error("Failed to bulk process:", error);
-      alert("Failed to process records");
+      addToast({
+        type: "error",
+        title: "Processing Failed",
+        description: "An unexpected error occurred",
+      });
     } finally {
       setProcessingBulk(false);
     }
@@ -414,15 +469,27 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
       const data = await response.json();
 
       if (data.success) {
-        alert(`Successfully approved ${data.count} payroll records`);
+        addToast({
+          type: "success",
+          title: "Records Approved",
+          description: `Successfully approved ${data.count} payroll records`,
+        });
         loadPayroll();
         loadSummary();
       } else {
-        alert(data.error || "Failed to approve records");
+        addToast({
+          type: "error",
+          title: "Approval Failed",
+          description: data.error || "Failed to approve records",
+        });
       }
     } catch (error) {
       console.error("Failed to bulk approve:", error);
-      alert("Failed to approve records");
+      addToast({
+        type: "error",
+        title: "Approval Failed",
+        description: "An unexpected error occurred",
+      });
     } finally {
       setApprovingBulk(false);
     }
@@ -450,16 +517,29 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
       const data = await response.json();
 
       if (data.success) {
-        alert(`Bank file generated successfully!\n\n${data.message}\n\nFile: ${data.bankFile.fileName}\nRecords locked: ${data.recordCount}\nTotal amount: ${formatCurrency(Number(data.totalAmount))}`);
+        addToast({
+          type: "success",
+          title: "Bank File Generated",
+          description: `${data.recordCount} records locked | Total: ${formatCurrency(Number(data.totalAmount))} | File: ${data.bankFile.fileName}`,
+          duration: 10000,
+        });
         setShowBankFileModal(false);
         loadPayroll();
         loadSummary();
       } else {
-        alert(data.error || "Failed to generate bank file");
+        addToast({
+          type: "error",
+          title: "Generation Failed",
+          description: data.error || "Failed to generate bank file",
+        });
       }
     } catch (error) {
       console.error("Failed to generate bank file:", error);
-      alert("Failed to generate bank file");
+      addToast({
+        type: "error",
+        title: "Generation Failed",
+        description: "An unexpected error occurred",
+      });
     }
   };
 
@@ -535,7 +615,11 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
       await html2pdf().set(opt).from(element).save();
     } catch (error) {
       console.error("Failed to export PDF:", error);
-      alert("Failed to export PDF. Please try again.");
+      addToast({
+        type: "error",
+        title: "Export Failed",
+        description: "Failed to export PDF. Please try again.",
+      });
     } finally {
       setExportingPdf(false);
     }
@@ -543,7 +627,11 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
 
   const handleExportPayroll = async () => {
     if (!selectedCompanyId || !selectedPeriod || filteredRecords.length === 0) {
-      alert("No payroll records to export");
+      addToast({
+        type: "warning",
+        title: "No Data to Export",
+        description: "No payroll records found for export",
+      });
       return;
     }
 
@@ -560,9 +648,17 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
         const contentType = response.headers.get("content-type");
         if (contentType && contentType.includes("application/json")) {
           const errorData = await response.json();
-          alert(errorData.error || "Failed to export payroll");
+          addToast({
+            type: "error",
+            title: "Export Failed",
+            description: errorData.error || "Failed to export payroll",
+          });
         } else {
-          alert("Failed to export payroll. Please try again.");
+          addToast({
+            type: "error",
+            title: "Export Failed",
+            description: "Failed to export payroll. Please try again.",
+          });
         }
         return;
       }
@@ -576,9 +672,19 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
       a.click();
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
+
+      addToast({
+        type: "success",
+        title: "Export Complete",
+        description: "Payroll data exported to Excel successfully",
+      });
     } catch (error) {
       console.error("Failed to export payroll:", error);
-      alert("Failed to export payroll. Please try again.");
+      addToast({
+        type: "error",
+        title: "Export Failed",
+        description: "An unexpected error occurred during export",
+      });
     }
   };
 

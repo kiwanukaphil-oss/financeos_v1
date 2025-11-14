@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Calendar,
 } from "lucide-react";
+import { useToast } from "../../ui/toast";
 
 interface ReconciliationResult {
   companyId: string;
@@ -50,6 +51,7 @@ interface PayrollReconciliationProps {
 }
 
 const PayrollReconciliation: React.FC<PayrollReconciliationProps> = ({ selectedCompanyId }) => {
+  const { addToast } = useToast();
   const [result, setResult] = useState<ReconciliationResult | null>(null);
   const [history, setHistory] = useState<ReconciliationRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -73,7 +75,11 @@ const PayrollReconciliation: React.FC<PayrollReconciliationProps> = ({ selectedC
   // Run reconciliation
   const runReconciliation = async () => {
     if (!selectedCompanyId || !selectedPeriod) {
-      alert("Please select company and period");
+      addToast({
+        type: "warning",
+        title: "Missing Information",
+        description: "Please select company and period",
+      });
       return;
     }
 
@@ -94,12 +100,25 @@ const PayrollReconciliation: React.FC<PayrollReconciliationProps> = ({ selectedC
       if (data.success) {
         setResult(data.reconciliation);
         loadHistory();
+        addToast({
+          type: "success",
+          title: "Reconciliation Complete",
+          description: `Variance: ${data.reconciliation.variancePercent.toFixed(2)}%`,
+        });
       } else {
-        alert(data.error || "Reconciliation failed");
+        addToast({
+          type: "error",
+          title: "Reconciliation Failed",
+          description: data.error || "Failed to reconcile payroll",
+        });
       }
     } catch (error) {
       console.error("Failed to run reconciliation:", error);
-      alert("Reconciliation failed");
+      addToast({
+        type: "error",
+        title: "Reconciliation Failed",
+        description: "An unexpected error occurred",
+      });
     } finally {
       setLoading(false);
     }
