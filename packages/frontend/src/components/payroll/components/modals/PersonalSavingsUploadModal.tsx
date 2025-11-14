@@ -1,6 +1,7 @@
 // FILE: packages/frontend/src/components/payroll/components/modals/PersonalSavingsUploadModal.tsx
 import React, { useState } from "react";
 import { X, Upload, Download, AlertCircle, CheckCircle, FileSpreadsheet } from "lucide-react";
+import { useToast } from "../../../ui/toast";
 
 interface PersonalSavingsUploadModalProps {
   isOpen: boolean;
@@ -28,6 +29,7 @@ const PersonalSavingsUploadModal: React.FC<PersonalSavingsUploadModalProps> = ({
   period,
   onUploadComplete,
 }) => {
+  const { addToast } = useToast();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadResult, setUploadResult] = useState<UploadResult | null>(null);
@@ -72,7 +74,11 @@ const PersonalSavingsUploadModal: React.FC<PersonalSavingsUploadModalProps> = ({
       document.body.removeChild(a);
     } catch (error) {
       console.error("Failed to download template:", error);
-      alert("Failed to download template. Please try again.");
+      addToast({
+        type: "error",
+        title: "Download Failed",
+        description: "Failed to download template. Please try again.",
+      });
     } finally {
       setDownloadingTemplate(false);
     }
@@ -80,7 +86,11 @@ const PersonalSavingsUploadModal: React.FC<PersonalSavingsUploadModalProps> = ({
 
   const handleUpload = async () => {
     if (!selectedFile) {
-      alert("Please select a file to upload");
+      addToast({
+        type: "warning",
+        title: "No File Selected",
+        description: "Please select a file to upload",
+      });
       return;
     }
 

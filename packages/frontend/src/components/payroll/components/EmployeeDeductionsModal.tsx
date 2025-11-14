@@ -7,6 +7,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { X, Plus, Trash2, Pause, Play } from 'lucide-react';
+import { useToast } from '../../ui/toast';
 
 interface DeductionTemplate {
   id: string;
@@ -48,6 +49,7 @@ const EmployeeDeductionsModal: React.FC<EmployeeDeductionsModalProps> = ({
   companyId,
   onClose,
 }) => {
+  const { addToast } = useToast();
   const [deductions, setDeductions] = useState<EmployeeDeduction[]>([]);
   const [templates, setTemplates] = useState<DeductionTemplate[]>([]);
   const [loading, setLoading] = useState(true);
@@ -98,7 +100,11 @@ const EmployeeDeductionsModal: React.FC<EmployeeDeductionsModalProps> = ({
 
   const handleAdd = async () => {
     if (!formData.templateId || !formData.startDate) {
-      alert('Please select a deduction template and start date');
+      addToast({
+        type: 'warning',
+        title: 'Missing Information',
+        description: 'Please select a deduction template and start date',
+      });
       return;
     }
 
@@ -120,7 +126,11 @@ const EmployeeDeductionsModal: React.FC<EmployeeDeductionsModalProps> = ({
       const data = await response.json();
 
       if (data.success) {
-        alert('Deduction assigned successfully');
+        addToast({
+          type: 'success',
+          title: 'Deduction Assigned',
+          description: 'Deduction assigned successfully',
+        });
         setShowAddForm(false);
         setFormData({
           templateId: '',
@@ -132,11 +142,19 @@ const EmployeeDeductionsModal: React.FC<EmployeeDeductionsModalProps> = ({
         });
         loadDeductions();
       } else {
-        alert(data.error || 'Failed to assign deduction');
+        addToast({
+          type: 'error',
+          title: 'Assignment Failed',
+          description: data.error || 'Failed to assign deduction',
+        });
       }
     } catch (error) {
       console.error('Failed to assign deduction:', error);
-      alert('Failed to assign deduction');
+      addToast({
+        type: 'error',
+        title: 'Assignment Failed',
+        description: 'An unexpected error occurred',
+      });
     }
   };
 

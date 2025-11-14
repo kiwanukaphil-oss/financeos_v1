@@ -10,6 +10,7 @@
 
 import React, { useState, useEffect } from "react";
 import { X, AlertCircle, CheckCircle, Download, FileText, AlertTriangle } from "lucide-react";
+import { useToast } from "../../../ui/toast";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
@@ -73,6 +74,7 @@ const BankFileGenerationModal: React.FC<BankFileGenerationModalProps> = ({
   userId,
   onSuccess,
 }) => {
+  const { addToast } = useToast();
   const [step, setStep] = useState<Step>("validation");
   const [validation, setValidation] = useState<ValidationResult | null>(null);
   const [validating, setValidating] = useState(false);
@@ -104,11 +106,19 @@ const BankFileGenerationModal: React.FC<BankFileGenerationModalProps> = ({
         setValidation(data.validation);
       } else {
         const error = await response.json();
-        alert(error.error || "Validation failed");
+        addToast({
+          type: "error",
+          title: "Validation Failed",
+          description: error.error || "Validation failed",
+        });
       }
     } catch (error) {
       console.error("Validation failed:", error);
-      alert("Failed to run validation");
+      addToast({
+        type: "error",
+        title: "Validation Failed",
+        description: "Failed to run validation",
+      });
     } finally {
       setValidating(false);
     }
@@ -116,7 +126,11 @@ const BankFileGenerationModal: React.FC<BankFileGenerationModalProps> = ({
 
   const handleGenerate = async () => {
     if (!validation?.isValid) {
-      alert("Cannot generate files. Please fix all validation errors first.");
+      addToast({
+        type: "warning",
+        title: "Validation Errors Exist",
+        description: "Cannot generate files. Please fix all validation errors first.",
+      });
       return;
     }
 
@@ -139,11 +153,19 @@ const BankFileGenerationModal: React.FC<BankFileGenerationModalProps> = ({
         setStep("download");
       } else {
         const error = await response.json();
-        alert(error.error || "Failed to generate bank files");
+        addToast({
+          type: "error",
+          title: "Generation Failed",
+          description: error.error || "Failed to generate bank files",
+        });
       }
     } catch (error) {
       console.error("Failed to generate files:", error);
-      alert("Failed to generate bank files");
+      addToast({
+        type: "error",
+        title: "Generation Failed",
+        description: "An unexpected error occurred",
+      });
     } finally {
       setGenerating(false);
     }
@@ -164,11 +186,19 @@ const BankFileGenerationModal: React.FC<BankFileGenerationModalProps> = ({
         window.URL.revokeObjectURL(url);
         document.body.removeChild(a);
       } else {
-        alert("Failed to download file");
+        addToast({
+          type: "error",
+          title: "Download Failed",
+          description: "Failed to download file",
+        });
       }
     } catch (error) {
       console.error("Failed to download file:", error);
-      alert("Failed to download file");
+      addToast({
+        type: "error",
+        title: "Download Failed",
+        description: "An unexpected error occurred",
+      });
     }
   };
 
@@ -185,13 +215,25 @@ const BankFileGenerationModal: React.FC<BankFileGenerationModalProps> = ({
       });
 
       if (response.ok) {
-        alert("File marked as uploaded successfully");
+        addToast({
+          type: "success",
+          title: "File Uploaded",
+          description: "File marked as uploaded successfully",
+        });
       } else {
-        alert("Failed to mark file as uploaded");
+        addToast({
+          type: "error",
+          title: "Update Failed",
+          description: "Failed to mark file as uploaded",
+        });
       }
     } catch (error) {
       console.error("Failed to mark as uploaded:", error);
-      alert("Failed to mark file as uploaded");
+      addToast({
+        type: "error",
+        title: "Update Failed",
+        description: "An unexpected error occurred",
+      });
     }
   };
 

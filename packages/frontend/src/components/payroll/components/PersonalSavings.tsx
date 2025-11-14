@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from "react";
 import { Upload, TrendingDown, Users, DollarSign, Download, Plus, Trash2, ArrowUp, ArrowDown, Minus, ChevronDown, ChevronUp } from "lucide-react";
 import PersonalSavingsUploadModal from "./modals/PersonalSavingsUploadModal";
+import { useToast } from "../../ui/toast";
 
 interface PersonalSavingsProps {
   companyId: string;
@@ -46,6 +47,7 @@ const PersonalSavings: React.FC<PersonalSavingsProps> = ({
   period,
   setPeriod,
 }) => {
+  const { addToast } = useToast();
   const [deductions, setDeductions] = useState<Deduction[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(false);
@@ -210,14 +212,26 @@ const PersonalSavings: React.FC<PersonalSavingsProps> = ({
 
       const data = await response.json();
       if (data.success) {
-        alert(data.message);
+        addToast({
+          type: "success",
+          title: "Deductions Cleared",
+          description: data.message,
+        });
         loadData();
       } else {
-        alert(data.error || "Failed to clear deductions");
+        addToast({
+          type: "error",
+          title: "Clear Failed",
+          description: data.error || "Failed to clear deductions",
+        });
       }
     } catch (error) {
       console.error("Failed to clear deductions:", error);
-      alert("Failed to clear deductions");
+      addToast({
+        type: "error",
+        title: "Clear Failed",
+        description: "An unexpected error occurred",
+      });
     }
   };
 
@@ -242,7 +256,11 @@ const PersonalSavings: React.FC<PersonalSavingsProps> = ({
       document.body.removeChild(a);
     } catch (error) {
       console.error("Failed to download template:", error);
-      alert("Failed to download template");
+      addToast({
+        type: "error",
+        title: "Download Failed",
+        description: "Failed to download template",
+      });
     }
   };
 

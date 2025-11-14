@@ -1,6 +1,7 @@
 // FILE: packages/frontend/src/components/payroll/components/modals/BulkAssignDeductionModal.tsx
 import React, { useState, useEffect } from "react";
 import { X, UserPlus, Calendar, DollarSign, CheckCircle, AlertCircle, Search, Filter } from "lucide-react";
+import { useToast } from "../../../ui/toast";
 
 interface DeductionTemplate {
   id: string;
@@ -37,6 +38,7 @@ const BulkAssignDeductionModal: React.FC<BulkAssignDeductionModalProps> = ({
   companyId,
   templates,
 }) => {
+  const { addToast } = useToast();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(false);
   const [processing, setProcessing] = useState(false);
@@ -103,7 +105,11 @@ const BulkAssignDeductionModal: React.FC<BulkAssignDeductionModalProps> = ({
 
   const handleSubmit = async () => {
     if (!selectedTemplateId || selectedEmployeeIds.size === 0 || !startDate) {
-      alert("Please select a deduction template, employees, and start date");
+      addToast({
+        type: "warning",
+        title: "Missing Information",
+        description: "Please select a deduction template, employees, and start date",
+      });
       return;
     }
 
@@ -142,11 +148,19 @@ const BulkAssignDeductionModal: React.FC<BulkAssignDeductionModalProps> = ({
           }, 2000);
         }
       } else {
-        alert(data.error || "Failed to assign deductions");
+        addToast({
+          type: "error",
+          title: "Assignment Failed",
+          description: data.error || "Failed to assign deductions",
+        });
       }
     } catch (error) {
       console.error("Failed to bulk assign:", error);
-      alert("An unexpected error occurred");
+      addToast({
+        type: "error",
+        title: "Assignment Failed",
+        description: "An unexpected error occurred",
+      });
     } finally {
       setProcessing(false);
     }

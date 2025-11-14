@@ -47,7 +47,8 @@
       "Bash(del NUL)",
       "Bash(npx tsc --noEmit)",
       "Bash(timeout 10 npm run dev:*)",
-      "Bash(timeout 15 bash:*)"
+      "Bash(timeout 15 bash:*)",
+      "Bash(done)"
     ],
     "deny": [],
     "ask": []
