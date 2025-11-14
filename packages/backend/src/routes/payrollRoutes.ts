@@ -18,6 +18,9 @@ import { PAYECalculator } from '../services/payroll/PAYECalculator';
 import { salaryAdvanceService } from '../services/payroll/SalaryAdvanceService';
 import { PayrollStatusService } from '../services/payroll/PayrollStatusService';
 import { BankFileService } from '../services/payroll/BankFileService';
+import { BankConfigurationService } from '../services/payroll/BankConfigurationService';
+import { BankFileValidationService } from '../services/payroll/BankFileValidationService';
+import { BankFileGenerationService } from '../services/payroll/BankFileGenerationService';
 import { isNonNegNumber, isValidPeriod } from '../utils/validation';
 import { bulkImportSchema, createPayrollRecordSchema, reconcileSchema } from '../validation/payrollSchemas';
 import prisma from '../config/database';
@@ -233,8 +236,8 @@ router.get('/employees/template/:companyId', async (req: Request, res: Response)
       ['1. Fill in the "Employee Data" sheet with your employee information'],
       ['2. Required fields are marked with * and must not be empty'],
       ['3. Date format: YYYY-MM-DD (e.g., 2024-01-15)'],
-      ['4. Employment Type: permanent, contract, casual, intern'],
-      ['5. Expense Classification: opex or capex'],
+      ['4. Employment Type: full_time (PAYE+NSSF) or contractor (WHT only)'],
+      ['5. Expense Classification: R&D, S&M, or G&A'],
       ['6. Salary Type: monthly, hourly, daily'],
       ['7. Status: active or inactive'],
       ['8. hasSavings: TRUE or FALSE'],
@@ -250,8 +253,8 @@ router.get('/employees/template/:companyId', async (req: Request, res: Response)
       ['hireDate* - Date employee was hired (YYYY-MM-DD)'],
       ['jobTitle - Job title or position (optional)'],
       ['department - Department name (optional)'],
-      ['employmentType* - Type of employment (permanent/contract/casual/intern)'],
-      ['expenseClassification* - Expense classification (opex/capex)'],
+      ['employmentType* - Type of employment: full_time (PAYE+NSSF) or contractor (WHT only)'],
+      ['expenseClassification* - Expense classification: R&D (Research & Development), S&M (Sales & Marketing), or G&A (General & Administrative)'],
       ['salaryType - Salary type (monthly/hourly/daily)'],
       ['baseSalary - Base salary amount (numbers only, no currency symbols)'],
       ['contractStartDate - Contract start date for contract employees (YYYY-MM-DD)'],
@@ -456,19 +459,21 @@ router.post('/employees/bulk-upload', upload.single('file'), async (req: Request
           throw new Error('Invalid hire date');
         }
 
-        // Validate employment type
-        const validEmploymentTypes = ['permanent', 'contract', 'casual', 'intern'];
+        // Validate employment type - only accept full_time or contractor
+        const validEmploymentTypes = ['full_time', 'contractor'];
         const employmentType = String(row['employmentType*']).toLowerCase().trim();
         if (!validEmploymentTypes.includes(employmentType)) {
-          throw new Error(`Invalid employment type. Must be one of: ${validEmploymentTypes.join(', ')}`);
+          throw new Error(`Invalid employment type. Must be either: full_time or contractor`);
         }
 
         // Validate expense classification
-        const validExpenseClassifications = ['opex', 'capex'];
-        const expenseClassification = String(row['expenseClassification*']).toLowerCase().trim();
-        if (!validExpenseClassifications.includes(expenseClassification)) {
-          throw new Error(`Invalid expense classification. Must be one of: ${validExpenseClassifications.join(', ')}`);
+        const validExpenseClassifications = ['r&d', 's&m', 'g&a'];
+        const rawExpenseClassification = String(row['expenseClassification*']).toLowerCase().trim();
+        if (!validExpenseClassifications.includes(rawExpenseClassification)) {
+          throw new Error(`Invalid expense classification. Must be one of: R&D, S&M, or G&A`);
         }
+        // Convert to proper case for database (R&D, S&M, G&A)
+        const expenseClassification = rawExpenseClassification.toUpperCase();
 
         // Parse boolean
         const parseBoolean = (value: any): boolean => {
@@ -617,6 +622,119 @@ router.post('/bulk-import', async (req: Request, res: Response) => {
     res.status(500).json({
       success: false,
       error: error instanceof Error ? error.message : 'Failed to import payroll',
+    });
+  }
+});
+
+/**
+ * GET /api/payroll/export/:period
+ * Export payroll records for a period to Excel
+ * IMPORTANT: This route must come BEFORE /records/:period to avoid conflicts
+ */
+router.get('/export/:period', async (req: Request, res: Response) => {
+  try {
+    const { period } = req.params;
+    const { companyId } = req.query;
+
+    if (!isValidPeriod(period)) {
+      return res.status(400).json({ success: false, error: 'period must be YYYY-MM' });
+    }
+
+    if (!companyId) {
+      return res.status(400).json({ success: false, error: 'companyId is required' });
+    }
+
+    // Get payroll records (companyId first, then period)
+    const records = await payrollService.getPayrollByPeriod(
+      companyId as string,
+      period
+    );
+
+    if (!records || records.length === 0) {
+      return res.status(404).json({
+        success: false,
+        error: 'No payroll records found for this period',
+      });
+    }
+
+    // Prepare data for Excel export
+    const exportData = records.map((record: any) => ({
+      'Employee ID': record.employee.employeeId,
+      'First Name': record.employee.firstName,
+      'Last Name': record.employee.lastName,
+      'Function': record.employee.expenseClassification,
+      'Employment Type': record.employee.employmentType === 'full_time' ? 'Full Time' : 'Contractor',
+      'Status': record.status || 'draft',
+      'Gross Salary': Number(record.grossSalary),
+      'NSSF': Number(record.nssf),
+      'PAYE': Number(record.paye),
+      'WHT': Number(record.wht),
+      'Personal Savings': Number(record.savings),
+      'Advance Repayment': Number(record.advanceRepayment),
+      'Other Deductions': Number(record.otherDeductions),
+      'Total Deductions': Number(record.nssf) + Number(record.paye) + Number(record.wht) +
+                          Number(record.savings) + Number(record.advanceRepayment) + Number(record.otherDeductions),
+      'Net Pay': Number(record.netPay),
+    }));
+
+    // Add totals row
+    const totals = {
+      'Employee ID': 'TOTALS',
+      'First Name': `${records.length} employees`,
+      'Last Name': '',
+      'Function': '',
+      'Employment Type': '',
+      'Status': '',
+      'Gross Salary': exportData.reduce((sum: number, r: any) => sum + r['Gross Salary'], 0),
+      'NSSF': exportData.reduce((sum: number, r: any) => sum + r['NSSF'], 0),
+      'PAYE': exportData.reduce((sum: number, r: any) => sum + r['PAYE'], 0),
+      'WHT': exportData.reduce((sum: number, r: any) => sum + r['WHT'], 0),
+      'Personal Savings': exportData.reduce((sum: number, r: any) => sum + r['Personal Savings'], 0),
+      'Advance Repayment': exportData.reduce((sum: number, r: any) => sum + r['Advance Repayment'], 0),
+      'Other Deductions': exportData.reduce((sum: number, r: any) => sum + r['Other Deductions'], 0),
+      'Total Deductions': exportData.reduce((sum: number, r: any) => sum + r['Total Deductions'], 0),
+      'Net Pay': exportData.reduce((sum: number, r: any) => sum + r['Net Pay'], 0),
+    };
+    exportData.push(totals);
+
+    // Create workbook and worksheet
+    const wb = xlsx.utils.book_new();
+    const ws = xlsx.utils.json_to_sheet(exportData);
+
+    // Set column widths
+    ws['!cols'] = [
+      { wch: 12 }, // Employee ID
+      { wch: 15 }, // First Name
+      { wch: 15 }, // Last Name
+      { wch: 10 }, // Function
+      { wch: 15 }, // Employment Type
+      { wch: 10 }, // Status
+      { wch: 15 }, // Gross Salary
+      { wch: 12 }, // NSSF
+      { wch: 12 }, // PAYE
+      { wch: 12 }, // WHT
+      { wch: 15 }, // Personal Savings
+      { wch: 17 }, // Advance Repayment
+      { wch: 15 }, // Other Deductions
+      { wch: 15 }, // Total Deductions
+      { wch: 15 }, // Net Pay
+    ];
+
+    xlsx.utils.book_append_sheet(wb, ws, `Payroll ${period}`);
+
+    // Generate buffer
+    const buffer = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+
+    // Set headers and send file
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename=Payroll_${period}_${new Date().toISOString().split('T')[0]}.xlsx`);
+    res.send(buffer);
+
+  } catch (error) {
+    console.error('Export error:', error);
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to export payroll',
     });
   }
 });
@@ -1438,18 +1556,28 @@ router.get('/advances/stats/:companyId', async (req: Request, res: Response) => 
 });
 
 /**
- * GET /api/payroll/advances/repayment/:employeeId
- * Get total monthly repayment for an employee
+ * GET /api/payroll/advances/repayment/:employeeId?period=YYYY-MM
+ * Get total monthly repayment for an employee for a specific period
+ * Only includes advances where repayment has started by the specified period
  */
 router.get('/advances/repayment/:employeeId', async (req: Request, res: Response) => {
   try {
     const { employeeId } = req.params;
+    const { period } = req.query;
 
-    const totalRepayment = await salaryAdvanceService.getTotalMonthlyRepayment(employeeId);
+    if (!period || typeof period !== 'string') {
+      return res.status(400).json({
+        success: false,
+        error: 'Period parameter is required (format: YYYY-MM)',
+      });
+    }
+
+    const totalRepayment = await salaryAdvanceService.getTotalMonthlyRepayment(employeeId, period);
 
     res.json({
       success: true,
       employeeId,
+      period,
       totalMonthlyRepayment: totalRepayment,
     });
   } catch (error) {
@@ -1648,6 +1776,110 @@ router.get('/period-summary/:companyId/:period', async (req: Request, res: Respo
 });
 
 /**
+ * GET /api/payroll/periods/processed/:companyId
+ * Get list of periods that have payroll records (any status)
+ */
+router.get('/periods/processed/:companyId', async (req: Request, res: Response) => {
+  try {
+    const { companyId } = req.params;
+
+    const periods = await prisma.payrollRecord.findMany({
+      where: { companyId },
+      select: { period: true },
+      distinct: ['period'],
+      orderBy: { period: 'desc' },
+    });
+
+    res.json({
+      success: true,
+      periods: periods.map(p => p.period),
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to get processed periods',
+    });
+  }
+});
+
+/**
+ * GET /api/payroll/status-summary/:companyId
+ * Get summary of payroll records by status
+ */
+router.get('/status-summary/:companyId', async (req: Request, res: Response) => {
+  try {
+    const { companyId } = req.params;
+
+    const summary = await prisma.payrollRecord.groupBy({
+      by: ['status', 'period'],
+      where: { companyId },
+      _count: true,
+      orderBy: [
+        { period: 'desc' },
+        { status: 'asc' },
+      ],
+    });
+
+    res.json({
+      success: true,
+      summary,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to get status summary',
+    });
+  }
+});
+
+/**
+ * GET /api/payroll/pending/:companyId
+ * Get all pending (draft + processed) payroll records with employee details
+ */
+router.get('/pending/:companyId', async (req: Request, res: Response) => {
+  try {
+    const { companyId } = req.params;
+
+    const pendingRecords = await prisma.payrollRecord.findMany({
+      where: {
+        companyId,
+        status: {
+          in: ['draft', 'processed'],
+        },
+      },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            employeeId: true,
+            firstName: true,
+            lastName: true,
+            department: true,
+            jobTitle: true,
+          },
+        },
+      },
+      orderBy: [
+        { period: 'desc' },
+        { status: 'asc' },
+        { employee: { lastName: 'asc' } },
+      ],
+    });
+
+    res.json({
+      success: true,
+      records: pendingRecords,
+      count: pendingRecords.length,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to get pending payroll records',
+    });
+  }
+});
+
+/**
  * GET /api/payroll/audit/reversals/:companyId
  * Get reversal audit trail
  */
@@ -1830,6 +2062,927 @@ router.post('/bank-file/:fileId/update-status', async (req: Request, res: Respon
     res.status(400).json({
       success: false,
       error: error instanceof Error ? error.message : 'Failed to update status',
+    });
+  }
+});
+
+// ==================== PERSONAL SAVINGS DEDUCTIONS ====================
+
+/**
+ * Get personal savings deductions for a period
+ * GET /api/payroll/personal-savings/:companyId/:period
+ */
+router.get('/personal-savings/:companyId/:period', async (req: Request, res: Response) => {
+  try {
+    const { companyId, period } = req.params;
+    const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
+
+    const deductions = await personalSavingsService.getDeductionsForPeriod(companyId, period);
+
+    res.json({
+      success: true,
+      deductions,
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to fetch personal savings deductions',
+    });
+  }
+});
+
+/**
+ * Get period summary for personal savings
+ * GET /api/payroll/personal-savings/summary/:companyId/:period
+ */
+router.get('/personal-savings/summary/:companyId/:period', async (req: Request, res: Response) => {
+  try {
+    const { companyId, period } = req.params;
+    const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
+
+    const summary = await personalSavingsService.getPeriodSummary(companyId, period);
+
+    res.json({
+      success: true,
+      summary,
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to fetch summary',
+    });
+  }
+});
+
+/**
+ * Bulk upload personal savings deductions for a period
+ * POST /api/payroll/personal-savings/bulk-upload
+ */
+router.post('/personal-savings/bulk-upload', upload.single('file'), async (req: Request, res: Response) => {
+  try {
+    const { companyId, period, uploadedBy } = req.body;
+
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        error: 'No file uploaded',
+      });
+    }
+
+    if (!companyId || !period || !uploadedBy) {
+      return res.status(400).json({
+        success: false,
+        error: 'Missing required fields: companyId, period, uploadedBy',
+      });
+    }
+
+    // Check if payroll processing exists for this period
+    const existingPayroll = await prisma.payrollRecord.findFirst({
+      where: {
+        companyId,
+        period,
+      },
+    });
+
+    if (existingPayroll) {
+      return res.status(400).json({
+        success: false,
+        error: `Cannot upload personal savings for period ${period}. Payroll processing already exists for this period (Status: ${existingPayroll.status}). Please delete the payroll records first or choose a different period.`,
+      });
+    }
+
+    // Parse the Excel file
+    const workbook = xlsx.read(req.file.buffer);
+    const sheetName = workbook.SheetNames[0];
+    const worksheet = workbook.Sheets[sheetName];
+    const rows = xlsx.utils.sheet_to_json(worksheet);
+
+    if (rows.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'No data found in file',
+      });
+    }
+
+    // Transform rows to deduction inputs
+    const deductions = rows.map((row: any) => ({
+      employeeId: String(row['employeeId*']).trim(),
+      amount: Number(row['amount*']),
+      accountReference: row['accountReference'] ? String(row['accountReference']).trim() : undefined,
+      notes: row['notes'] ? String(row['notes']).trim() : undefined,
+    }));
+
+    const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
+    const result = await personalSavingsService.bulkUpload(
+      companyId,
+      period,
+      deductions,
+      uploadedBy
+    );
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to upload personal savings',
+    });
+  }
+});
+
+/**
+ * Generate upload template for personal savings
+ * GET /api/payroll/personal-savings/template/:companyId/:period
+ */
+router.get('/personal-savings/template/:companyId/:period', async (req: Request, res: Response) => {
+  try {
+    const { companyId, period } = req.params;
+
+    // Get company info for the template
+    const company = await prisma.company.findUnique({
+      where: { id: companyId },
+    });
+
+    if (!company) {
+      return res.status(404).json({
+        success: false,
+        error: 'Company not found',
+      });
+    }
+
+    const currency = company.defaultPayrollCurrency || company.currency;
+
+    // Get all active employees for the company
+    const employees = await prisma.employee.findMany({
+      where: {
+        companyId,
+        status: 'active',
+      },
+      select: {
+        id: true,
+        employeeId: true,
+        firstName: true,
+        lastName: true,
+      },
+      orderBy: {
+        employeeId: 'asc',
+      },
+    });
+
+    // Create workbook
+    const wb = xlsx.utils.book_new();
+
+    // Instructions sheet
+    const instructions = [
+      ['Personal Savings/Investment Deductions Upload Template'],
+      [''],
+      ['INSTRUCTIONS:'],
+      ['1. Fill in the "Deductions Data" sheet with employee savings deductions for the period'],
+      ['2. Required fields are marked with * and must not be empty'],
+      ['3. Employee ID must match existing employee records in the system'],
+      ['4. Amount must be a positive number (no currency symbols)'],
+      ['5. Period format: YYYY-MM (e.g., 2025-01)'],
+      ['6. Currency: ' + currency],
+      ['7. The "employeeName" column is pre-filled for reference only - do not modify it'],
+      ['8. Save the file and upload it through the personal savings management interface'],
+      [''],
+      ['FIELD DESCRIPTIONS:'],
+      ['employeeId* - Employee ID (e.g., EMP001, EMP002)'],
+      ['employeeName - Full name of employee (pre-filled for reference, not used in upload)'],
+      ['amount* - Deduction amount for this period (numbers only, no currency symbols)'],
+      ['accountReference - Investment account number, SACCO account, unit trust account, etc. (optional)'],
+      ['notes - Additional notes about this deduction (optional)'],
+      [''],
+      ['IMPORTANT NOTES:'],
+      ['- This upload is period-specific. Each month requires a new upload.'],
+      ['- Uploading will replace/update any existing deductions for this period.'],
+      ['- Employees not in the file will have 0 personal savings deduction for this period.'],
+      ['- These deductions are separate from template-based deductions and salary advances.'],
+    ];
+
+    const instructionsSheet = xlsx.utils.aoa_to_sheet(instructions);
+    instructionsSheet['!cols'] = [{ wch: 90 }];
+    xlsx.utils.book_append_sheet(wb, instructionsSheet, 'Instructions');
+
+    // Template sheet with headers and employee data
+    const headers = [
+      'employeeId*',
+      'employeeName',
+      'amount*',
+      'accountReference',
+      'notes',
+    ];
+
+    const templateData = [headers];
+
+    // Add a row for each active employee
+    employees.forEach((employee) => {
+      templateData.push([
+        employee.employeeId,
+        `${employee.firstName} ${employee.lastName}`,
+        '', // amount (to be filled by user)
+        '', // accountReference (optional)
+        '', // notes (optional)
+      ]);
+    });
+
+    const templateSheet = xlsx.utils.aoa_to_sheet(templateData);
+    templateSheet['!cols'] = [
+      { wch: 25 }, // employeeId
+      { wch: 30 }, // employeeName
+      { wch: 15 }, // amount
+      { wch: 25 }, // accountReference
+      { wch: 40 }, // notes
+    ];
+
+    xlsx.utils.book_append_sheet(wb, templateSheet, 'Deductions Data');
+
+    // Generate buffer
+    const buffer = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+
+    // Send file
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename=personal-savings-template-${period}.xlsx`
+    );
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.send(buffer);
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to generate template',
+    });
+  }
+});
+
+/**
+ * Set/update individual deduction
+ * POST /api/payroll/personal-savings/set
+ */
+router.post('/personal-savings/set', async (req: Request, res: Response) => {
+  try {
+    const { companyId, employeeId, period, amount, accountReference, notes, uploadedBy } = req.body;
+
+    if (!companyId || !employeeId || !period || amount === undefined || !uploadedBy) {
+      return res.status(400).json({
+        success: false,
+        error: 'Missing required fields',
+      });
+    }
+
+    const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
+    const deduction = await personalSavingsService.setDeduction(
+      companyId,
+      employeeId,
+      period,
+      amount,
+      uploadedBy,
+      accountReference,
+      notes
+    );
+
+    res.json({
+      success: true,
+      deduction,
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to set deduction',
+    });
+  }
+});
+
+/**
+ * Delete deduction for an employee in a period
+ * DELETE /api/payroll/personal-savings/:employeeId/:period
+ */
+router.delete('/personal-savings/:employeeId/:period', async (req: Request, res: Response) => {
+  try {
+    const { employeeId, period } = req.params;
+    const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
+
+    await personalSavingsService.deleteDeduction(employeeId, period);
+
+    res.json({
+      success: true,
+      message: 'Deduction deleted successfully',
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to delete deduction',
+    });
+  }
+});
+
+/**
+ * Clear all deductions for a period
+ * DELETE /api/payroll/personal-savings/clear/:companyId/:period
+ */
+router.delete('/personal-savings/clear/:companyId/:period', async (req: Request, res: Response) => {
+  try {
+    const { companyId, period } = req.params;
+
+    // Check if payroll processing exists for this period
+    const existingPayroll = await prisma.payrollRecord.findFirst({
+      where: {
+        companyId,
+        period,
+      },
+    });
+
+    if (existingPayroll) {
+      return res.status(400).json({
+        success: false,
+        error: `Cannot clear personal savings for period ${period}. Payroll processing already exists for this period (Status: ${existingPayroll.status}). Please delete the payroll records first.`,
+      });
+    }
+
+    const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
+    const count = await personalSavingsService.clearPeriod(companyId, period);
+
+    res.json({
+      success: true,
+      message: `${count} deductions cleared for period ${period}`,
+      count,
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to clear deductions',
+    });
+  }
+});
+
+/**
+ * Get employee's savings deduction history
+ * GET /api/payroll/personal-savings/employee/:employeeId
+ */
+router.get('/personal-savings/employee/:employeeId', async (req: Request, res: Response) => {
+  try {
+    const { employeeId } = req.params;
+    const limit = req.query.limit ? Number(req.query.limit) : 12;
+    const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
+
+    const history = await personalSavingsService.getEmployeeHistory(employeeId, limit);
+
+    res.json({
+      success: true,
+      history,
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to fetch employee history',
+    });
+  }
+});
+
+// ============================================
+// BANK CONFIGURATION ROUTES
+// ============================================
+
+/**
+ * GET /api/payroll/banks
+ * Get all active banks
+ */
+router.get('/banks', async (req: Request, res: Response) => {
+  try {
+    const { country } = req.query;
+
+    const banks = await BankConfigurationService.getAllBanks(country as string | undefined);
+
+    res.json({
+      success: true,
+      banks,
+      count: banks.length,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to get banks',
+    });
+  }
+});
+
+/**
+ * POST /api/payroll/banks
+ * Create a new bank
+ */
+router.post('/banks', async (req: Request, res: Response) => {
+  try {
+    const result = await BankConfigurationService.createBank(req.body);
+
+    res.status(201).json(result);
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to create bank',
+    });
+  }
+});
+
+/**
+ * PUT /api/payroll/banks/:bankId
+ * Update a bank
+ */
+router.put('/banks/:bankId', async (req: Request, res: Response) => {
+  try {
+    const { bankId } = req.params;
+
+    const result = await BankConfigurationService.updateBank(bankId, req.body);
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to update bank',
+    });
+  }
+});
+
+/**
+ * DELETE /api/payroll/banks/:bankId
+ * Delete (deactivate) a bank
+ */
+router.delete('/banks/:bankId', async (req: Request, res: Response) => {
+  try {
+    const { bankId } = req.params;
+
+    const result = await BankConfigurationService.deleteBank(bankId);
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to delete bank',
+    });
+  }
+});
+
+/**
+ * GET /api/payroll/company-payment-config/:companyId
+ * Get company payment configuration
+ */
+router.get('/company-payment-config/:companyId', async (req: Request, res: Response) => {
+  try {
+    const { companyId } = req.params;
+
+    const config = await BankConfigurationService.getCompanyPaymentConfig(companyId);
+
+    if (!config) {
+      return res.json({
+        success: true,
+        config: null,
+        message: 'No payment configuration found. Please configure payment settings.',
+      });
+    }
+
+    res.json({
+      success: true,
+      config,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to get company payment configuration',
+    });
+  }
+});
+
+/**
+ * POST /api/payroll/company-payment-config
+ * Create or update company payment configuration
+ */
+router.post('/company-payment-config', async (req: Request, res: Response) => {
+  try {
+    const result = await BankConfigurationService.upsertCompanyPaymentConfig(req.body);
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to save company payment configuration',
+    });
+  }
+});
+
+/**
+ * POST /api/payroll/validate-bank-file-generation
+ * Validate before bank file generation
+ */
+router.post('/validate-bank-file-generation', async (req: Request, res: Response) => {
+  try {
+    const { companyId, period } = req.body;
+
+    if (!companyId || !period) {
+      return res.status(400).json({
+        success: false,
+        error: 'companyId and period are required',
+      });
+    }
+
+    const validation = await BankFileValidationService.validateBeforeGeneration(
+      companyId,
+      period
+    );
+
+    res.json({
+      success: true,
+      validation,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Validation failed',
+    });
+  }
+});
+
+/**
+ * POST /api/payroll/generate-bank-files
+ * Generate dual bank files (primary bank + other banks)
+ * THIS IS THE LOCK POINT - Records become PAID and IMMUTABLE
+ */
+router.post('/generate-bank-files', async (req: Request, res: Response) => {
+  try {
+    const { companyId, period, userId } = req.body;
+
+    if (!companyId || !period || !userId) {
+      return res.status(400).json({
+        success: false,
+        error: 'companyId, period, and userId are required',
+      });
+    }
+
+    const result = await BankFileGenerationService.generateBankFiles({
+      companyId,
+      period,
+      userId,
+    });
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to generate bank files',
+    });
+  }
+});
+
+/**
+ * GET /api/payroll/bank-files-v2/:companyId
+ * Get all bank files for a company (v2 - includes new file structure)
+ */
+router.get('/bank-files-v2/:companyId', async (req: Request, res: Response) => {
+  try {
+    const { companyId } = req.params;
+    const { period } = req.query;
+
+    const bankFiles = await BankFileGenerationService.getBankFiles(
+      companyId,
+      period as string | undefined
+    );
+
+    res.json({
+      success: true,
+      bankFiles,
+      count: bankFiles.length,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to get bank files',
+    });
+  }
+});
+
+/**
+ * GET /api/payroll/download-bank-file/:fileId
+ * Download bank file content (v2 - new format)
+ */
+router.get('/download-bank-file/:fileId', async (req: Request, res: Response) => {
+  try {
+    const { fileId } = req.params;
+
+    const file = await BankFileGenerationService.downloadBankFile(fileId);
+
+    // Set headers for TXT download (text/plain preserves leading zeros)
+    res.setHeader('Content-Type', 'text/plain');
+    res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
+    res.send(file.content);
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to download bank file',
+    });
+  }
+});
+
+/**
+ * POST /api/payroll/mark-bank-file-uploaded/:fileId
+ * Mark bank file as uploaded (v2)
+ */
+router.post('/mark-bank-file-uploaded/:fileId', async (req: Request, res: Response) => {
+  try {
+    const { fileId } = req.params;
+    const { userId } = req.body;
+
+    if (!userId) {
+      return res.status(400).json({
+        success: false,
+        error: 'userId is required',
+      });
+    }
+
+    const result = await BankFileGenerationService.markAsUploaded(fileId, userId);
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to mark as uploaded',
+    });
+  }
+});
+
+/**
+ * GET /api/payroll/period-status-summary/:companyId
+ * Get payroll period status summary for all periods (YTD)
+ */
+router.get('/period-status-summary/:companyId', async (req: Request, res: Response) => {
+  try {
+    const { companyId } = req.params;
+
+    // Get all periods with payroll records
+    const payrollRecords = await prisma.payrollRecord.groupBy({
+      by: ['period'],
+      where: {
+        companyId,
+      },
+      _count: {
+        id: true,
+      },
+      orderBy: {
+        period: 'desc',
+      },
+    });
+
+    const periods = await Promise.all(
+      payrollRecords.map(async (periodGroup) => {
+        const period = periodGroup.period;
+
+        // Get detailed status counts
+        const statusCounts = await prisma.payrollRecord.groupBy({
+          by: ['status'],
+          where: {
+            companyId,
+            period,
+          },
+          _count: {
+            id: true,
+          },
+        });
+
+        // Get financial totals
+        const totals = await prisma.payrollRecord.aggregate({
+          where: {
+            companyId,
+            period,
+          },
+          _sum: {
+            grossSalary: true,
+            netPay: true,
+            paye: true,
+            wht: true,
+          },
+        });
+
+        // Check if bank files generated
+        const bankFiles = await prisma.bankFile.count({
+          where: {
+            companyId,
+            period,
+          },
+        });
+
+        const draftCount = statusCounts.find((s) => s.status === 'draft')?._count.id || 0;
+        const approvedCount = statusCounts.find((s) => s.status === 'approved')?._count.id || 0;
+        const paidCount = statusCounts.find((s) => s.status === 'paid')?._count.id || 0;
+        const totalEmployees = periodGroup._count.id;
+
+        // Determine overall status
+        let status: 'not_started' | 'in_progress' | 'approved' | 'paid' | 'partial';
+        if (paidCount === totalEmployees) {
+          status = 'paid';
+        } else if (paidCount > 0) {
+          status = 'partial';
+        } else if (approvedCount === totalEmployees) {
+          status = 'approved';
+        } else if (approvedCount > 0 || draftCount > 0) {
+          status = 'in_progress';
+        } else {
+          status = 'not_started';
+        }
+
+        const totalTax = Number(totals._sum?.paye || 0) + Number(totals._sum?.wht || 0);
+
+        return {
+          period,
+          totalEmployees,
+          draftCount,
+          approvedCount,
+          paidCount,
+          totalGross: Number(totals._sum?.grossSalary || 0),
+          totalNet: Number(totals._sum?.netPay || 0),
+          totalTax,
+          status,
+          bankFilesGenerated: bankFiles > 0,
+          lastUpdated: new Date().toISOString(),
+        };
+      })
+    );
+
+    res.json({
+      success: true,
+      periods,
+      count: periods.length,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to get period status summary',
+    });
+  }
+});
+
+/**
+ * GET /api/payroll/employee-warnings/:companyId
+ * Get employee configuration warnings (missing bank info, tax info, etc.)
+ */
+router.get('/employee-warnings/:companyId', async (req: Request, res: Response) => {
+  try {
+    const { companyId } = req.params;
+
+    const employees = await prisma.employee.findMany({
+      where: {
+        companyId,
+        status: 'active',
+      },
+      select: {
+        id: true,
+        employeeId: true,
+        firstName: true,
+        lastName: true,
+        department: true,
+        bankAccountNumber: true,
+        bankId: true,
+        tin: true,
+        nssfNumber: true,
+        contractEndDate: true,
+        employmentType: true,
+      },
+    });
+
+    const warnings: any[] = [];
+    const now = new Date();
+    const thirtyDaysFromNow = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+    for (const employee of employees) {
+      const issues: string[] = [];
+      let severity: 'critical' | 'warning' = 'warning';
+
+      // Critical: Missing bank account
+      if (!employee.bankAccountNumber || !employee.bankId) {
+        issues.push('Missing bank account information');
+        severity = 'critical';
+      }
+
+      // Warning: Missing TIN
+      if (!employee.tin) {
+        issues.push('Missing TIN (Tax Identification Number)');
+      }
+
+      // Warning: Missing NSSF
+      if (!employee.nssfNumber) {
+        issues.push('Missing NSSF number');
+      }
+
+      // Warning: Expiring contract (within 30 days)
+      if (
+        employee.employmentType === 'contractor' &&
+        employee.contractEndDate &&
+        new Date(employee.contractEndDate) <= thirtyDaysFromNow
+      ) {
+        issues.push(
+          `Contract expiring on ${new Date(employee.contractEndDate).toLocaleDateString()}`
+        );
+        severity = 'warning';
+      }
+
+      // Only add to warnings if there are issues
+      if (issues.length > 0) {
+        warnings.push({
+          employeeId: employee.id,
+          employeeNumber: employee.employeeId,
+          name: `${employee.firstName} ${employee.lastName}`,
+          department: employee.department,
+          issues,
+          severity,
+        });
+      }
+    }
+
+    // Sort by severity (critical first) and then by name
+    warnings.sort((a, b) => {
+      if (a.severity === 'critical' && b.severity !== 'critical') return -1;
+      if (a.severity !== 'critical' && b.severity === 'critical') return 1;
+      return a.name.localeCompare(b.name);
+    });
+
+    res.json({
+      success: true,
+      warnings,
+      count: warnings.length,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to get employee warnings',
+    });
+  }
+});
+
+/**
+ * GET /api/payroll/configuration-summary/:companyId
+ * Get employee configuration summary statistics
+ */
+router.get('/configuration-summary/:companyId', async (req: Request, res: Response) => {
+  try {
+    const { companyId } = req.params;
+
+    const total = await prisma.employee.count({
+      where: { companyId, status: 'active' },
+    });
+
+    const missingBankAccount = await prisma.employee.count({
+      where: {
+        companyId,
+        status: 'active',
+        OR: [{ bankAccountNumber: null }, { bankId: null }],
+      },
+    });
+
+    const missingTaxInfo = await prisma.employee.count({
+      where: {
+        companyId,
+        status: 'active',
+        tin: null,
+      },
+    });
+
+    const missingNSSF = await prisma.employee.count({
+      where: {
+        companyId,
+        status: 'active',
+        nssfNumber: null,
+      },
+    });
+
+    const now = new Date();
+    const thirtyDaysFromNow = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+    const expiringContracts = await prisma.employee.count({
+      where: {
+        companyId,
+        status: 'active',
+        employmentType: 'contractor',
+        contractEndDate: {
+          lte: thirtyDaysFromNow,
+          gte: now,
+        },
+      },
+    });
+
+    const inactive = await prisma.employee.count({
+      where: { companyId, status: { not: 'active' } },
+    });
+
+    res.json({
+      success: true,
+      summary: {
+        total,
+        missingBankAccount,
+        missingTaxInfo,
+        missingNSSF,
+        expiringContracts,
+        inactive,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to get configuration summary',
     });
   }
 });

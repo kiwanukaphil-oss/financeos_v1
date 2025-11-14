@@ -29,6 +29,7 @@ import ChartOfAccounts from "./components/ChartOfAccounts";
 import PayrollManagement from "./components/payroll/PayrollManagement";
 import TaxConfigurationManager from "./components/admin/TaxConfigurationManager";
 import JurisdictionManagement from "./components/admin/JurisdictionManagement";
+import BankConfigurationManager from "./components/admin/BankConfigurationManager";
 
 const App = () => {
   const [activeModule, setActiveModule] = useState("dashboard");
@@ -96,6 +97,12 @@ const App = () => {
       description: "Manage tax jurisdictions",
     },
     {
+      id: "bank-config",
+      name: "Bank Configuration",
+      icon: Building2,
+      description: "Manage banks and payment settings",
+    },
+    {
       id: "reports",
       name: "Reports",
       icon: FileText,
@@ -125,6 +132,8 @@ const App = () => {
         return <TaxConfigurationManager />;
       case "jurisdictions":
         return <JurisdictionManagement />;
+      case "bank-config":
+        return <BankConfigurationManager />;
       case "reports":
         return <ReportsDashboard />;
       default:

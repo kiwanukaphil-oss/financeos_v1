@@ -90,13 +90,14 @@ interface PayrollSummary {
 
 interface PayrollProcessingProps {
   selectedCompanyId: string;
+  initialPeriod?: string;
 }
 
-const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId }) => {
+const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId, initialPeriod }) => {
   const [records, setRecords] = useState<PayrollRecord[]>([]);
   const [summary, setSummary] = useState<PayrollSummary | null>(null);
   const [loading, setLoading] = useState(false);
-  const [selectedPeriod, setSelectedPeriod] = useState<string>("");
+  const [selectedPeriod, setSelectedPeriod] = useState<string>(initialPeriod || "");
   const [bulkImportFile, setBulkImportFile] = useState<File | null>(null);
   const [showBulkImport, setShowBulkImport] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -117,6 +118,13 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
   const [periodStatusSummary, setPeriodStatusSummary] = useState<any>(null);
 
   const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
+
+  // Update selected period when initialPeriod changes (from parent)
+  useEffect(() => {
+    if (initialPeriod && initialPeriod !== selectedPeriod) {
+      setSelectedPeriod(initialPeriod);
+    }
+  }, [initialPeriod]);
 
   // Generate period options (last 12 months)
   const getPeriodOptions = () => {
@@ -533,6 +541,47 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
     }
   };
 
+  const handleExportPayroll = async () => {
+    if (!selectedCompanyId || !selectedPeriod || filteredRecords.length === 0) {
+      alert("No payroll records to export");
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        `${API_URL}/api/payroll/export/${selectedPeriod}?companyId=${selectedCompanyId}`,
+        {
+          method: "GET",
+        }
+      );
+
+      if (!response.ok) {
+        // Try to parse error message from response
+        const contentType = response.headers.get("content-type");
+        if (contentType && contentType.includes("application/json")) {
+          const errorData = await response.json();
+          alert(errorData.error || "Failed to export payroll");
+        } else {
+          alert("Failed to export payroll. Please try again.");
+        }
+        return;
+      }
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Payroll_${selectedPeriod}_${new Date().toISOString().split('T')[0]}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    } catch (error) {
+      console.error("Failed to export payroll:", error);
+      alert("Failed to export payroll. Please try again.");
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Period Selector */}
@@ -565,13 +614,12 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
               Bulk Import
             </button>
             <button
-              onClick={() => {
-                /* Export logic */
-              }}
-              className="flex items-center px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition-colors"
+              onClick={handleExportPayroll}
+              disabled={!selectedPeriod || filteredRecords.length === 0}
+              className="flex items-center px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Download className="h-4 w-4 mr-2" />
-              Export
+              Export to Excel
             </button>
             {records.length > 0 && selectedPeriod && (
               <button
@@ -598,6 +646,80 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
               <p className="text-sm text-gray-600 mt-1">
                 Draft → Processed → Approved → Paid (Locked)
               </p>
+            </div>
+          </div>
+
+          {/* Visual Progress Indicator */}
+          <div className="mb-6">
+            <div className="flex items-center justify-between">
+              {/* Draft */}
+              <div className="flex-1 flex flex-col items-center">
+                <div className={`w-10 h-10 rounded-full flex items-center justify-center ${
+                  statusCounts.draft > 0 ? 'bg-gray-600 ring-4 ring-gray-200' : 'bg-gray-300'
+                }`}>
+                  <FileText className="h-5 w-5 text-white" />
+                </div>
+                <div className="text-xs font-medium text-gray-700 mt-2">Draft</div>
+                {statusCounts.draft > 0 && (
+                  <div className="text-xs text-gray-600 mt-1 bg-white px-2 py-1 rounded-full shadow-sm">
+                    {statusCounts.draft} records
+                  </div>
+                )}
+              </div>
+
+              {/* Arrow */}
+              <div className={`flex-1 h-1 ${statusCounts.processed > 0 || statusCounts.approved > 0 || statusCounts.paid > 0 ? 'bg-blue-400' : 'bg-gray-300'}`}></div>
+
+              {/* Processed */}
+              <div className="flex-1 flex flex-col items-center">
+                <div className={`w-10 h-10 rounded-full flex items-center justify-center ${
+                  statusCounts.processed > 0 ? 'bg-blue-600 ring-4 ring-blue-200' : 'bg-gray-300'
+                }`}>
+                  <Send className="h-5 w-5 text-white" />
+                </div>
+                <div className="text-xs font-medium text-gray-700 mt-2">Processed</div>
+                {statusCounts.processed > 0 && (
+                  <div className="text-xs text-gray-600 mt-1 bg-white px-2 py-1 rounded-full shadow-sm">
+                    {statusCounts.processed} records
+                  </div>
+                )}
+              </div>
+
+              {/* Arrow */}
+              <div className={`flex-1 h-1 ${statusCounts.approved > 0 || statusCounts.paid > 0 ? 'bg-green-400' : 'bg-gray-300'}`}></div>
+
+              {/* Approved */}
+              <div className="flex-1 flex flex-col items-center">
+                <div className={`w-10 h-10 rounded-full flex items-center justify-center ${
+                  statusCounts.approved > 0 ? 'bg-green-600 ring-4 ring-green-200' : 'bg-gray-300'
+                }`}>
+                  <CheckCircle className="h-5 w-5 text-white" />
+                </div>
+                <div className="text-xs font-medium text-gray-700 mt-2">Approved</div>
+                {statusCounts.approved > 0 && (
+                  <div className="text-xs text-gray-600 mt-1 bg-white px-2 py-1 rounded-full shadow-sm">
+                    {statusCounts.approved} records
+                  </div>
+                )}
+              </div>
+
+              {/* Arrow */}
+              <div className={`flex-1 h-1 ${statusCounts.paid > 0 ? 'bg-purple-400' : 'bg-gray-300'}`}></div>
+
+              {/* Paid */}
+              <div className="flex-1 flex flex-col items-center">
+                <div className={`w-10 h-10 rounded-full flex items-center justify-center ${
+                  statusCounts.paid > 0 ? 'bg-purple-600 ring-4 ring-purple-200' : 'bg-gray-300'
+                }`}>
+                  <Check className="h-5 w-5 text-white" />
+                </div>
+                <div className="text-xs font-medium text-gray-700 mt-2">Paid</div>
+                {statusCounts.paid > 0 && (
+                  <div className="text-xs text-gray-600 mt-1 bg-white px-2 py-1 rounded-full shadow-sm">
+                    {statusCounts.paid} records
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -843,7 +965,7 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
                     WHT
                   </th>
                   <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Savings
+                    Personal Savings
                   </th>
                   <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Advance
@@ -873,64 +995,97 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
                     </td>
                   </tr>
                 ) : (
-                  filteredRecords.map((record) => (
-                    <tr key={record.id} className="hover:bg-gray-50">
-                      <td className="px-4 py-4 whitespace-nowrap">
-                        <div className="text-sm font-medium text-gray-900">
-                          {record.employee.firstName} {record.employee.lastName}
-                        </div>
-                        <div className="text-xs text-gray-500">{record.employee.employeeId}</div>
+                  <>
+                    {filteredRecords.map((record) => (
+                      <tr key={record.id} className="hover:bg-gray-50">
+                        <td className="px-4 py-4 whitespace-nowrap">
+                          <div className="text-sm font-medium text-gray-900">
+                            {record.employee.firstName} {record.employee.lastName}
+                          </div>
+                          <div className="text-xs text-gray-500">{record.employee.employeeId}</div>
+                        </td>
+                        <td className="px-4 py-4 whitespace-nowrap">
+                          {getStatusBadge(record.status || "draft")}
+                        </td>
+                        <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-900">
+                          {record.employee.expenseClassification}
+                        </td>
+                        <td className="px-4 py-4 whitespace-nowrap text-sm text-right font-medium text-gray-900">
+                          {formatCurrency(Number(record.grossSalary))}
+                        </td>
+                        <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-600">
+                          {Number(record.paye) > 0 ? `-${formatCurrency(Number(record.paye))}` : "-"}
+                        </td>
+                        <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-600">
+                          {Number(record.nssf) > 0 ? `-${formatCurrency(Number(record.nssf))}` : "-"}
+                        </td>
+                        <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-600">
+                          {Number(record.wht) > 0 ? `-${formatCurrency(Number(record.wht))}` : "-"}
+                        </td>
+                        <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-600">
+                          {Number(record.savings) > 0 ? `-${formatCurrency(Number(record.savings))}` : "-"}
+                        </td>
+                        <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-orange-600">
+                          {Number(record.advanceRepayment) > 0 ? `-${formatCurrency(Number(record.advanceRepayment))}` : "-"}
+                        </td>
+                        <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-600">
+                          {Number(record.otherDeductions) > 0 ? `-${formatCurrency(Number(record.otherDeductions))}` : "-"}
+                        </td>
+                        <td className="px-4 py-4 whitespace-nowrap text-sm text-right font-semibold text-blue-600">
+                          {formatCurrency(Number(record.netPay))}
+                        </td>
+                        <td className="px-4 py-4 whitespace-nowrap text-center">
+                          <div className="flex items-center justify-center gap-2">
+                            <button
+                              onClick={() => handleViewPayslip(record)}
+                              className="text-blue-600 hover:text-blue-900"
+                              title="View payslip"
+                            >
+                              <Eye className="h-4 w-4" />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteRecord(record)}
+                              className="text-red-600 hover:text-red-900"
+                              title="Delete this record"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    {/* Totals Row */}
+                    <tr className="bg-gray-100 font-bold border-t-2 border-gray-400">
+                      <td className="px-4 py-4 text-sm text-gray-900" colSpan={3}>
+                        TOTALS ({filteredRecords.length} employees)
                       </td>
-                      <td className="px-4 py-4 whitespace-nowrap">
-                        {getStatusBadge(record.status || "draft")}
+                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-gray-900">
+                        {formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.grossSalary), 0))}
                       </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-900">
-                        {record.employee.expenseClassification}
+                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-700">
+                        -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.paye), 0))}
                       </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right font-medium text-gray-900">
-                        {formatCurrency(Number(record.grossSalary))}
+                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-700">
+                        -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.nssf), 0))}
                       </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-600">
-                        {Number(record.paye) > 0 ? `-${formatCurrency(Number(record.paye))}` : "-"}
+                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-700">
+                        -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.wht), 0))}
                       </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-600">
-                        {Number(record.nssf) > 0 ? `-${formatCurrency(Number(record.nssf))}` : "-"}
+                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-700">
+                        -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.savings), 0))}
                       </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-600">
-                        {Number(record.wht) > 0 ? `-${formatCurrency(Number(record.wht))}` : "-"}
+                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-orange-700">
+                        -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.advanceRepayment), 0))}
                       </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-600">
-                        {Number(record.savings) > 0 ? `-${formatCurrency(Number(record.savings))}` : "-"}
+                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-700">
+                        -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.otherDeductions), 0))}
                       </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-orange-600">
-                        {Number(record.advanceRepayment) > 0 ? `-${formatCurrency(Number(record.advanceRepayment))}` : "-"}
+                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-blue-700">
+                        {formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.netPay), 0))}
                       </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-600">
-                        {Number(record.otherDeductions) > 0 ? `-${formatCurrency(Number(record.otherDeductions))}` : "-"}
-                      </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right font-semibold text-blue-600">
-                        {formatCurrency(Number(record.netPay))}
-                      </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-center">
-                        <div className="flex items-center justify-center gap-2">
-                          <button
-                            onClick={() => handleViewPayslip(record)}
-                            className="text-blue-600 hover:text-blue-900"
-                            title="View payslip"
-                          >
-                            <Eye className="h-4 w-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteRecord(record)}
-                            className="text-red-600 hover:text-red-900"
-                            title="Delete this record"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </td>
+                      <td className="px-4 py-4"></td>
                     </tr>
-                  ))
+                  </>
                 )}
               </tbody>
             </table>
@@ -977,11 +1132,13 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
       <BankFileGenerationModal
         isOpen={showBankFileModal}
         onClose={() => setShowBankFileModal(false)}
-        onGenerate={handleGenerateBankFile}
-        summary={summary}
-        records={records}
-        statusCounts={statusCounts}
-        formatCurrency={formatCurrency}
+        companyId={selectedCompanyId}
+        period={selectedPeriod}
+        userId="current-user-id" // TODO: Replace with actual user ID from auth context
+        onSuccess={() => {
+          loadPayroll();
+          loadSummary();
+        }}
       />
     </div>
   );

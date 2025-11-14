@@ -11,6 +11,7 @@ import {
   Wallet,
   ArrowLeft,
   CheckCircle,
+  TrendingDown,
 } from "lucide-react";
 import EmployeeList from "./components/EmployeeList";
 import PayrollProcessing from "./components/PayrollProcessing";
@@ -19,8 +20,10 @@ import PAYECalculator from "./components/PAYECalculator";
 import PayrollReports from "./components/PayrollReports";
 import DeductionsManagement from "./components/DeductionsManagement";
 import SalaryAdvances from "./components/SalaryAdvances";
+import PersonalSavings from "./components/PersonalSavings";
+import PendingPayrollsModal from "./components/modals/PendingPayrollsModal";
 
-type PayrollTab = "employees" | "payroll" | "deductions" | "advances" | "reconciliation" | "calculator" | "reports";
+type PayrollTab = "employees" | "payroll" | "deductions" | "advances" | "savings" | "reconciliation" | "calculator" | "reports";
 type View = "company-selection" | "payroll-workspace";
 
 interface Company {
@@ -38,6 +41,9 @@ const PayrollManagement = () => {
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>("");
   const [companies, setCompanies] = useState<Company[]>([]);
   const [loadingCompanies, setLoadingCompanies] = useState(true);
+  const [selectedPeriod, setSelectedPeriod] = useState<string>(""); // Shared period state
+  const [draftPayrollCount, setDraftPayrollCount] = useState<number>(0);
+  const [showPendingModal, setShowPendingModal] = useState(false);
 
   const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
@@ -59,6 +65,33 @@ const PayrollManagement = () => {
 
     loadCompanies();
   }, []);
+
+  // Fetch draft/pending payroll status summary
+  useEffect(() => {
+    const fetchStatusSummary = async () => {
+      if (!selectedCompanyId || view !== "payroll-workspace") return;
+
+      try {
+        const response = await fetch(`${API_URL}/api/payroll/status-summary/${selectedCompanyId}`);
+        const data = await response.json();
+        if (data.success) {
+          // Count draft and processed (pending approval) records
+          const draftCount = data.summary
+            .filter((item: any) => item.status === 'draft' || item.status === 'processed')
+            .reduce((sum: number, item: any) => sum + item._count, 0);
+          setDraftPayrollCount(draftCount);
+        }
+      } catch (error) {
+        console.error("Failed to fetch status summary:", error);
+      }
+    };
+
+    fetchStatusSummary();
+
+    // Refresh every 30 seconds when in payroll workspace
+    const interval = setInterval(fetchStatusSummary, 30000);
+    return () => clearInterval(interval);
+  }, [selectedCompanyId, view, API_URL]);
 
   const tabs = [
     {
@@ -84,6 +117,12 @@ const PayrollManagement = () => {
       name: "Salary Advances",
       icon: Wallet,
       description: "Manage employee advances",
+    },
+    {
+      id: "savings" as PayrollTab,
+      name: "Personal Savings",
+      icon: TrendingDown,
+      description: "Variable savings & investments",
     },
     {
       id: "reconciliation" as PayrollTab,
@@ -116,16 +155,39 @@ const PayrollManagement = () => {
     setSelectedCompanyId("");
   };
 
+  const handleProcessPayroll = (period: string) => {
+    setSelectedPeriod(period);
+    setActiveTab("payroll");
+  };
+
   const renderTabContent = () => {
     switch (activeTab) {
       case "employees":
-        return <EmployeeList selectedCompanyId={selectedCompanyId} />;
+        return (
+          <EmployeeList
+            selectedCompanyId={selectedCompanyId}
+            onProcessPayroll={handleProcessPayroll}
+          />
+        );
       case "payroll":
-        return <PayrollProcessing selectedCompanyId={selectedCompanyId} />;
+        return (
+          <PayrollProcessing
+            selectedCompanyId={selectedCompanyId}
+            initialPeriod={selectedPeriod}
+          />
+        );
       case "deductions":
         return <DeductionsManagement selectedCompanyId={selectedCompanyId} />;
       case "advances":
         return <SalaryAdvances companyId={selectedCompanyId} />;
+      case "savings":
+        return (
+          <PersonalSavings
+            companyId={selectedCompanyId}
+            period={selectedPeriod}
+            setPeriod={setSelectedPeriod}
+          />
+        );
       case "reconciliation":
         return <PayrollReconciliation selectedCompanyId={selectedCompanyId} />;
       case "calculator":
@@ -133,7 +195,12 @@ const PayrollManagement = () => {
       case "reports":
         return <PayrollReports companyId={selectedCompanyId} />;
       default:
-        return <EmployeeList selectedCompanyId={selectedCompanyId} />;
+        return (
+          <EmployeeList
+            selectedCompanyId={selectedCompanyId}
+            onProcessPayroll={handleProcessPayroll}
+          />
+        );
     }
   };
 
@@ -262,12 +329,13 @@ const PayrollManagement = () => {
             {tabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
+              const showBadge = tab.id === "payroll" && draftPayrollCount > 0;
 
               return (
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-colors ${
+                  className={`relative flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-colors ${
                     isActive
                       ? "bg-blue-50 text-blue-700 border border-blue-200"
                       : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
@@ -277,7 +345,30 @@ const PayrollManagement = () => {
                     className={`mr-2 h-4 w-4 ${isActive ? "text-blue-600" : "text-gray-400"}`}
                   />
                   <div className="text-left">
-                    <div>{tab.name}</div>
+                    <div className="flex items-center gap-2">
+                      {tab.name}
+                      {showBadge && (
+                        <span
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setShowPendingModal(true);
+                          }}
+                          className="flex items-center justify-center h-5 min-w-[20px] px-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-full transition-colors cursor-pointer"
+                          title="Click to view pending payrolls"
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setShowPendingModal(true);
+                            }
+                          }}
+                        >
+                          {draftPayrollCount}
+                        </span>
+                      )}
+                    </div>
                     {isActive && (
                       <div className="text-xs text-gray-500 mt-0.5">{tab.description}</div>
                     )}
@@ -291,6 +382,19 @@ const PayrollManagement = () => {
         {/* Tab Content */}
         <div className="p-6">{renderTabContent()}</div>
       </div>
+
+      {/* Pending Payrolls Modal */}
+      <PendingPayrollsModal
+        isOpen={showPendingModal}
+        onClose={() => setShowPendingModal(false)}
+        companyId={selectedCompanyId}
+        onSelectRecord={(record) => {
+          // Switch to payroll tab and set the period
+          setSelectedPeriod(record.period);
+          setActiveTab("payroll");
+          setShowPendingModal(false);
+        }}
+      />
     </div>
   );
 };

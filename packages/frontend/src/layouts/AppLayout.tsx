@@ -108,6 +108,13 @@ export default function AppLayout() {
       description: 'Manage tax jurisdictions',
     },
     {
+      id: 'bank-config',
+      name: 'Bank Configuration',
+      path: '/admin/bank-configuration',
+      icon: Building2,
+      description: 'Manage banks and payment settings',
+    },
+    {
       id: 'reports',
       name: 'Reports',
       path: '/reports',

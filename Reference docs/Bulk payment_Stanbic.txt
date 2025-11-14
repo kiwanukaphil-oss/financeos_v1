@@ -1,0 +1,27 @@
+Aeko Ongodia,9030000161704,040147,9623000,XENO SALARY Aeko Ongodia
+Mutyaba Krista,9030025189646,040147,3078000,XENO SALARY Mutyaba Krista
+Joel Niwogaba,9030015444265,040147,11498000,XENO SALARY Joel Niwogaba
+Philip Kiwanuka,9030014007686,040147,8623000,XENO SALARY Philip Kiwanuka
+Daniel Musumba,9030010962160,040147,4193000,XENO SALARY Daniel Musumba
+Ssekitoleko Brian,9030013983886,040147,3948000,XENO SALARY Ssekitoleko Brian
+Nahabwe Brian,9030025470000,040147,7148000,XENO SALARY Nahabwe Brian
+Joanita Nassiwa,9030026009927,040147,5298000,XENO SALARY Joanita Nassiwa
+Ismail Debele Asega,9030015502494,040147,6181334,XENO SALARY Ismail Debele Asega
+XENO Uganda Client Inflows Account,9030013821932,040147,400000,Investment Krista Mutyaba
+XENO Uganda Client Inflows Account,9030013821932,040147,1000000,Investment Philip Kiwanuka 701_1132696762a
+XENO Uganda Client Inflows Account,9030013821932,040147,1000000,Investment Victor Kakama 701_5698123746a
+XENO Uganda Client Inflows Account,9030013821932,040147,50000,Investment Brian Ssekitoleko 701_8608719596b
+XENO Uganda Client Inflows Account,9030013821932,040147,500000,Investment Maria Musimenta
+XENO Uganda Client Inflows Account,9030013821932,040147,450000,Investment Nahabwe Brian 701_1324779599b
+XENO Uganda Client Inflows Account,9030013821932,040147,200000,Investment Alex Mutebi 701_7500793092a
+XENO Uganda Client Inflows Account,9030013821932,040147,1000000,Investment Ismail Debele Asega
+XENO Uganda Client Inflows Account,9030013821932,040147,200000,Investment Umar Kayondo
+XENO Uganda Client Inflows Account,9030013821932,040147,2325000,Savings Aeko Ongodia 701_7215723101a
+XENO Uganda Client Inflows Account,9030013821932,040147,780000,Savings Krista Mutyaba 701_21213739665b
+XENO Uganda Client Inflows Account,9030013821932,040147,2325000,Savings Philip Kiwanuka 701_1132696762a
+XENO Uganda Client Inflows Account,9030013821932,040147,945000,Savings Daniel Musumba 701_28880251022b
+XENO Uganda Client Inflows Account,9030013821932,040147,900000,Savings Ssekitoleko Brian 701_4115836179a
+XENO Uganda Client Inflows Account,9030013821932,040147,450000,Savings Maria Musimenta 701_5200923945b
+XENO Uganda Client Inflows Account,9030013821932,040147,900000,Savings Alex Mutebi Kato 701_9202981709a
+XENO Uganda Client Inflows Account,9030013821932,040147,1200000,Savings Nassiwa Joanita 701_5416958955d
+XENO Uganda Client Inflows Account,9030013821932,040147,1500000,Savings Umar Kayondo 701_8582730789k

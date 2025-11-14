@@ -253,4 +253,33 @@ router.delete('/employee-deduction/:id', async (req, res) => {
   }
 });
 
+/**
+ * POST /api/deductions/bulk-assign
+ * Bulk assign deduction to multiple employees
+ */
+router.post('/bulk-assign', async (req, res) => {
+  try {
+    const result = await deductionService.bulkAssignToEmployees({
+      templateId: req.body.templateId,
+      employeeIds: req.body.employeeIds,
+      deductionAmount: req.body.deductionAmount,
+      deductionRate: req.body.deductionRate,
+      startDate: new Date(req.body.startDate),
+      endDate: req.body.endDate ? new Date(req.body.endDate) : undefined,
+      notes: req.body.notes,
+    });
+
+    res.json({
+      success: true,
+      ...result,
+    });
+  } catch (error) {
+    console.error('Failed to bulk assign deduction:', error);
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to bulk assign deduction',
+    });
+  }
+});
+
 export default router;

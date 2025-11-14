@@ -18,6 +18,7 @@ model Company {
   consolidationMethod          String                     @default("full")
   consolidationStatus          String                     @default("active")
   countryCode                  String?
+  jurisdiction                 String?
   fiscalYearEndMonth           Int                        @default(12)
   functionalCurrency           String                     @default("USD")
   incorporationDate            DateTime?
@@ -40,6 +41,7 @@ model Company {
   invalidRecords               InvalidTransactionRecord[]
   uploadBatches                UploadBatch[]
   bankFiles                    BankFile[]
+  paymentConfig                CompanyPaymentConfig?
 
   @@map("companies")
 }
@@ -218,52 +220,57 @@ model TransactionLine {
 }
 
 model Employee {
-  id                    String              @id @default(cuid())
-  companyId             String
-  employeeId            String              @unique
-  firstName             String
-  lastName              String
-  email                 String?
-  phone                 String?
-  hireDate              DateTime            @db.Date
-  jobTitle              String?
-  department            String?
-  employmentType        String
-  expenseClassification String
-  salaryType            String?
-  baseSalary            Decimal?            @db.Decimal(12, 2)
-  currency              String              @default("USD")
-  contractStartDate     DateTime?           @db.Date
-  contractEndDate       DateTime?           @db.Date
-  contractWarningDays   Int                 @default(30)
-  status                String              @default("active")
-  terminationDate       DateTime?           @db.Date
-  createdAt             DateTime            @default(now())
-  updatedAt             DateTime            @updatedAt
-  bankAccountName       String?
-  bankAccountNumber     String?
-  bankBranch            String?
-  bankName              String?
-  hasSavings            Boolean             @default(false)
-  mobileMoneyName       String?
-  mobileMoneyNumber     String?
-  savingsAmount         Decimal?            @db.Decimal(12, 2)
-  savingsRate           Decimal?            @db.Decimal(5, 2)
-  savingsType           String?             @default("fixed")
-  unitTrustAccountNo    String?
-  unitTrustFund         String?
-  gender                String?
-  nssfNumber            String?
-  tin                   String?
-  employeeDeductions    EmployeeDeduction[]
-  company               Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  payrollRecords        PayrollRecord[]
-  salaryAdvances        SalaryAdvance[]
+  id                        String                     @id @default(cuid())
+  companyId                 String
+  employeeId                String                     @unique
+  firstName                 String
+  lastName                  String
+  email                     String?
+  phone                     String?
+  hireDate                  DateTime                   @db.Date
+  jobTitle                  String?
+  department                String?
+  employmentType            String
+  expenseClassification     String
+  salaryType                String?
+  baseSalary                Decimal?                   @db.Decimal(12, 2)
+  currency                  String                     @default("USD")
+  contractStartDate         DateTime?                  @db.Date
+  contractEndDate           DateTime?                  @db.Date
+  contractWarningDays       Int                        @default(30)
+  status                    String                     @default("active")
+  terminationDate           DateTime?                  @db.Date
+  createdAt                 DateTime                   @default(now())
+  updatedAt                 DateTime                   @updatedAt
+  bankAccountName           String?
+  bankAccountNumber         String?
+  bankBranch                String?
+  bankName                  String?
+  hasSavings                Boolean                    @default(false)
+  mobileMoneyName           String?
+  mobileMoneyNumber         String?
+  savingsAmount             Decimal?                   @db.Decimal(12, 2)
+  savingsRate               Decimal?                   @db.Decimal(5, 2)
+  savingsType               String?                    @default("fixed")
+  unitTrustAccountNo        String?
+  unitTrustFund             String?
+  gender                    String?
+  nssfNumber                String?
+  tin                       String?
+  bankId                    String?
+  employeeDeductions        EmployeeDeduction[]
+  company                   Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bank                      Bank?                      @relation(fields: [bankId], references: [id])
+  payrollRecords            PayrollRecord[]
+  salaryAdvances            SalaryAdvance[]
+  personalSavingsDeductions PersonalSavingsDeduction[]
+  bankFileLineItems         BankFileLineItem[]
 
   @@index([companyId])
   @@index([status])
   @@index([expenseClassification])
   @@index([companyId, status])
+  @@index([bankId])
   @@map("employees")
 }
 
@@ -293,8 +300,8 @@ model PayrollRecord {
   taxRatesSnapshot     Json?
 
   // Status workflow
-  status               String   @default("draft")
-  processingNotes      String?
+  status          String  @default("draft")
+  processingNotes String?
 
   // Review & Approval
   submittedForReviewAt DateTime?
@@ -303,30 +310,30 @@ model PayrollRecord {
   approvedBy           String?
 
   // Bank file generation (THE LOCK POINT)
-  bankFileGenerated    Boolean  @default(false)
-  bankFileGeneratedAt  DateTime?
-  bankFileGeneratedBy  String?
-  bankFileName         String?
-  bankFileHash         String?
-  paymentMethod        String?
+  bankFileGenerated   Boolean   @default(false)
+  bankFileGeneratedAt DateTime?
+  bankFileGeneratedBy String?
+  bankFileName        String?
+  bankFileHash        String?
+  paymentMethod       String?
 
   // Payment confirmation
-  paidAt               DateTime?
-  paidBy               String?
-  paymentReference     String?
+  paidAt           DateTime?
+  paidBy           String?
+  paymentReference String?
 
   // Reversal & Audit Trail
-  isReversed           Boolean  @default(false)
-  reversedAt           DateTime?
-  reversedBy           String?
-  reversalReason       String?
-  reversalApprovedBy   String?
-  originalRecordId     String?
-  correctionRecordId   String?
+  isReversed         Boolean   @default(false)
+  reversedAt         DateTime?
+  reversedBy         String?
+  reversalReason     String?
+  reversalApprovedBy String?
+  originalRecordId   String?
+  correctionRecordId String?
 
   // Metadata
-  updatedAt            DateTime @default(now()) @updatedAt
-  employee             Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  updatedAt DateTime @default(now()) @updatedAt
+  employee  Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@unique([employeeId, period])
   @@index([employeeId])
@@ -834,24 +841,111 @@ model WithholdingTaxConfiguration {
   @@map("withholding_tax_configurations")
 }
 
+model Bank {
+  id                    String                 @id @default(cuid())
+  bankName              String                 @unique
+  sortCode              String                 @unique
+  bankCode              String?
+  country               String                 @default("Uganda")
+  isActive              Boolean                @default(true)
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  employees             Employee[]
+  bankFiles             BankFile[]
+  companyPaymentConfigs CompanyPaymentConfig[]
+
+  @@map("banks")
+}
+
+model CompanyPaymentConfig {
+  id                        String   @id @default(cuid())
+  companyId                 String   @unique
+  primaryBankId             String
+  investmentAccountNumber   String
+  investmentAccountName     String
+  salaryNarrationPrefix     String   @default("XENO SALARY")
+  savingsNarrationPrefix    String   @default("Savings")
+  investmentNarrationPrefix String   @default("Investment")
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+  company                   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  primaryBank               Bank     @relation(fields: [primaryBankId], references: [id])
+
+  @@map("company_payment_configs")
+}
+
 model BankFile {
-  id               String   @id @default(cuid())
-  companyId        String
-  period           String
-  fileName         String
-  fileHash         String
-  fileContent      String   @db.Text
-  paymentMethod    String
-  bankName         String?
-  recordCount      Int
-  totalAmount      Decimal  @db.Decimal(12, 2)
-  generatedAt      DateTime @default(now())
-  generatedBy      String
-  uploadedToBank   Boolean  @default(false)
-  uploadedAt       DateTime?
-  processingStatus String   @default("pending")
-  company          Company  @relation(fields: [companyId], references: [id])
+  id                 String             @id @default(cuid())
+  companyId          String
+  period             String
+  fileName           String
+  fileType           String             @default("primary_bank")
+  fileHash           String
+  fileContent        String             @db.Text
+  paymentMethod      String
+  bankName           String?
+  bankId             String?
+  recordCount        Int
+  salaryRecordCount  Int                @default(0)
+  savingsRecordCount Int                @default(0)
+  totalSalaryAmount  Decimal            @default(0) @db.Decimal(12, 2)
+  totalSavingsAmount Decimal            @default(0) @db.Decimal(12, 2)
+  totalAmount        Decimal            @db.Decimal(12, 2)
+  generatedAt        DateTime           @default(now())
+  generatedBy        String
+  approvedBy         String?
+  approvedAt         DateTime?
+  uploadedToBank     Boolean            @default(false)
+  uploadedAt         DateTime?
+  uploadedBy         String?
+  processingStatus   String             @default("pending")
+  validationErrors   Json?
+  company            Company            @relation(fields: [companyId], references: [id])
+  bank               Bank?              @relation(fields: [bankId], references: [id])
+  lineItems          BankFileLineItem[]
 
   @@index([companyId, period])
+  @@index([fileType])
   @@map("bank_files")
+}
+
+model BankFileLineItem {
+  id               String    @id @default(cuid())
+  bankFileId       String
+  lineNumber       Int
+  paymentType      String
+  employeeId       String?
+  payrollRecordId  String?
+  recipientName    String
+  accountNumber    String
+  sortCode         String
+  amount           Decimal   @db.Decimal(12, 2)
+  narration        String
+  accountReference String?
+  createdAt        DateTime  @default(now())
+  bankFile         BankFile  @relation(fields: [bankFileId], references: [id], onDelete: Cascade)
+  employee         Employee? @relation(fields: [employeeId], references: [id])
+
+  @@index([bankFileId])
+  @@index([employeeId])
+  @@map("bank_file_line_items")
+}
+
+model PersonalSavingsDeduction {
+  id               String   @id @default(cuid())
+  companyId        String
+  employeeId       String
+  period           String // Format: YYYY-MM
+  amount           Decimal  @db.Decimal(12, 2)
+  accountReference String? // Investment account number, SACCO account, etc.
+  notes            String?
+  uploadedBy       String
+  uploadedAt       DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  employee         Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, period])
+  @@index([companyId, period])
+  @@index([employeeId])
+  @@map("personal_savings_deductions")
 }

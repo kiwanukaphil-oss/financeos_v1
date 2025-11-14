@@ -7,7 +7,8 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { Plus, Edit, Trash2, Save, X, Percent, DollarSign, Building2 } from 'lucide-react';
+import { Plus, Edit, Trash2, Save, X, Percent, DollarSign, Building2, UserPlus } from 'lucide-react';
+import BulkAssignDeductionModal from './modals/BulkAssignDeductionModal';
 
 interface DeductionTemplate {
   id: string;
@@ -35,6 +36,7 @@ const DeductionsManagement: React.FC<DeductionsManagementProps> = ({
   const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<DeductionTemplate | null>(null);
+  const [showBulkAssignModal, setShowBulkAssignModal] = useState(false);
 
   const [formData, setFormData] = useState({
     deductionCode: '',
@@ -208,8 +210,8 @@ const DeductionsManagement: React.FC<DeductionsManagementProps> = ({
         </p>
       </div>
 
-      {/* Create Button */}
-      <div className="mb-6">
+      {/* Action Buttons */}
+      <div className="mb-6 flex gap-3">
         <button
           onClick={() => {
             resetForm();
@@ -220,6 +222,15 @@ const DeductionsManagement: React.FC<DeductionsManagementProps> = ({
           <Plus className="w-4 h-4" />
           Create Deduction Template
         </button>
+        {templates.length > 0 && (
+          <button
+            onClick={() => setShowBulkAssignModal(true)}
+            className="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700 flex items-center gap-2"
+          >
+            <UserPlus className="w-4 h-4" />
+            Bulk Assign to Employees
+          </button>
+        )}
       </div>
 
       {/* Templates List */}
@@ -511,6 +522,18 @@ const DeductionsManagement: React.FC<DeductionsManagementProps> = ({
           </div>
         </div>
       )}
+
+      {/* Bulk Assign Modal */}
+      <BulkAssignDeductionModal
+        isOpen={showBulkAssignModal}
+        onClose={() => setShowBulkAssignModal(false)}
+        onSuccess={() => {
+          setShowBulkAssignModal(false);
+          loadTemplates(); // Refresh in case template usage changes
+        }}
+        companyId={selectedCompanyId}
+        templates={templates}
+      />
     </div>
   );
 };

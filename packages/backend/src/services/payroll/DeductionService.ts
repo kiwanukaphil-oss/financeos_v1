@@ -31,6 +31,16 @@ export interface CreateEmployeeDeductionData {
   notes?: string;
 }
 
+export interface BulkAssignDeductionData {
+  templateId: string;
+  employeeIds: string[];
+  deductionAmount?: number;
+  deductionRate?: number;
+  startDate: Date;
+  endDate?: Date;
+  notes?: string;
+}
+
 export class DeductionService {
   /**
    * Create a deduction template
@@ -298,6 +308,96 @@ export class DeductionService {
         status: 'completed',
       },
     });
+  }
+
+  /**
+   * Bulk assign deduction to multiple employees
+   * @param data - Bulk assignment data with employee IDs
+   * @returns Object with success count, failed count, and error details
+   */
+  async bulkAssignToEmployees(data: BulkAssignDeductionData): Promise<{
+    successCount: number;
+    failedCount: number;
+    errors: Array<{ employeeId: string; error: string }>;
+    assignments: EmployeeDeduction[];
+  }> {
+    // Validate template exists
+    const template = await this.getTemplateById(data.templateId);
+    if (!template) {
+      throw new Error(`Deduction template ${data.templateId} not found`);
+    }
+
+    const assignments: EmployeeDeduction[] = [];
+    const errors: Array<{ employeeId: string; error: string }> = [];
+
+    for (const employeeId of data.employeeIds) {
+      try {
+        // Check if employee exists
+        const employee = await prisma.employee.findUnique({
+          where: { id: employeeId },
+        });
+
+        if (!employee) {
+          errors.push({ employeeId, error: 'Employee not found' });
+          continue;
+        }
+
+        // Check for existing active deduction of same template
+        const existingDeduction = await prisma.employeeDeduction.findFirst({
+          where: {
+            employeeId,
+            templateId: data.templateId,
+            isActive: true,
+            status: 'active',
+          },
+        });
+
+        if (existingDeduction) {
+          errors.push({
+            employeeId,
+            error: `Active deduction for ${template.deductionName} already exists`,
+          });
+          continue;
+        }
+
+        // Create the assignment
+        const assignment = await prisma.employeeDeduction.create({
+          data: {
+            employeeId,
+            templateId: data.templateId,
+            deductionAmount: data.deductionAmount ?? template.defaultAmount,
+            deductionRate: data.deductionRate ?? template.defaultRate,
+            startDate: data.startDate,
+            endDate: data.endDate,
+            notes: data.notes,
+          },
+          include: {
+            template: true,
+            employee: {
+              select: {
+                employeeId: true,
+                firstName: true,
+                lastName: true,
+              },
+            },
+          },
+        });
+
+        assignments.push(assignment);
+      } catch (error) {
+        errors.push({
+          employeeId,
+          error: error instanceof Error ? error.message : 'Unknown error',
+        });
+      }
+    }
+
+    return {
+      successCount: assignments.length,
+      failedCount: errors.length,
+      errors,
+      assignments,
+    };
   }
 }
 

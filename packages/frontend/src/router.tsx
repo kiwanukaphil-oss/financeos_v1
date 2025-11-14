@@ -29,6 +29,7 @@ import WithholdingTaxConfigurations from './pages/admin/WithholdingTaxConfigurat
 import WithholdingTaxConfigurationForm from './pages/admin/WithholdingTaxConfigurationForm';
 import TaxCalculator from './pages/admin/TaxCalculator';
 import JurisdictionManagement from './components/admin/JurisdictionManagement';
+import BankConfigurationManager from './components/admin/BankConfigurationManager';
 
 export const router = createBrowserRouter([
   {
@@ -83,6 +84,10 @@ export const router = createBrowserRouter([
       {
         path: 'admin/jurisdictions',
         element: <JurisdictionManagement />,
+      },
+      {
+        path: 'admin/bank-configuration',
+        element: <BankConfigurationManager />,
       },
       // PAYE/Tax Configuration Routes
       {

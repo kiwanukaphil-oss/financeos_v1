@@ -62,13 +62,15 @@ interface EmployeeStats {
 
 interface EmployeeListProps {
   selectedCompanyId: string;
+  onProcessPayroll?: (period: string) => void;
 }
 
-const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
+const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProcessPayroll }) => {
   const { addToast } = useToast();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [stats, setStats] = useState<EmployeeStats | null>(null);
   const [companyDefaultCurrency, setCompanyDefaultCurrency] = useState<string>("USD");
+  const [companyJurisdiction, setCompanyJurisdiction] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("all");
@@ -90,6 +92,7 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
   const [uploadingFile, setUploadingFile] = useState(false);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [uploadResults, setUploadResults] = useState<any | null>(null);
+  const [processedPeriods, setProcessedPeriods] = useState<string[]>([]);
 
   const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
@@ -102,12 +105,31 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
         const data = await response.json();
         if (data.success && data.company) {
           setCompanyDefaultCurrency(data.company.defaultPayrollCurrency || data.company.functionalCurrency || "USD");
+          setCompanyJurisdiction(data.company.jurisdiction);
         }
       } catch (error) {
         console.error("Failed to fetch company details:", error);
       }
     };
     fetchCompanyDetails();
+  }, [selectedCompanyId, API_URL]);
+
+  // Fetch processed periods for filtering bulk processing options
+  const fetchProcessedPeriods = async () => {
+    if (!selectedCompanyId) return;
+    try {
+      const response = await fetch(`${API_URL}/api/payroll/periods/processed/${selectedCompanyId}`);
+      const data = await response.json();
+      if (data.success) {
+        setProcessedPeriods(data.periods);
+      }
+    } catch (error) {
+      console.error("Failed to fetch processed periods:", error);
+    }
+  };
+
+  useEffect(() => {
+    fetchProcessedPeriods();
   }, [selectedCompanyId, API_URL]);
 
   // Generate period options (last 12 months)
@@ -120,6 +142,12 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
       periods.push(period);
     }
     return periods;
+  };
+
+  // Generate period options for bulk processing (exclude already processed periods)
+  const getBulkProcessPeriodOptions = () => {
+    const allPeriods = getPeriodOptions();
+    return allPeriods.filter(period => !processedPeriods.includes(period));
   };
 
   // Initialize processing modal with current period and base salary
@@ -164,6 +192,12 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
           title: "Payroll Processed Successfully",
           description: `Gross: UGX ${Number(processingGrossSalary).toLocaleString()} | Net: UGX ${data.record.netPay.toLocaleString()}`,
         });
+
+        // Call parent callback to switch to payroll tab with this period
+        if (onProcessPayroll) {
+          onProcessPayroll(processingPeriod);
+        }
+
         setProcessingEmployee(null);
         setProcessingPeriod("");
         setProcessingGrossSalary("");
@@ -264,6 +298,16 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
         description: message,
         duration: 7000,
       });
+
+      // Call parent callback to switch to payroll tab with this period
+      if (successCount > 0 && onProcessPayroll) {
+        onProcessPayroll(bulkProcessPeriod);
+      }
+
+      // Refetch processed periods to update the list
+      if (successCount > 0) {
+        await fetchProcessedPeriods();
+      }
 
       setShowBulkProcessModal(false);
       setBulkProcessPeriod("");
@@ -873,6 +917,7 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
         }}
         employee={editingEmployee}
         companyDefaultCurrency={companyDefaultCurrency}
+        companyJurisdiction={companyJurisdiction}
       />
 
       {/* Process Payroll Modal */}
@@ -905,7 +950,7 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId }) => {
         onProcess={handleBulkProcessPayroll}
         period={bulkProcessPeriod}
         setPeriod={setBulkProcessPeriod}
-        periodOptions={getPeriodOptions()}
+        periodOptions={getBulkProcessPeriodOptions()}
         isProcessing={bulkProcessing}
         employees={employees}
       />

@@ -461,7 +461,12 @@ const SalaryAdvanceDetail: React.FC<SalaryAdvanceDetailProps> = ({
               )}
               {!canDelete() && Number(advance.amountRepaid) > 0 && (
                 <p className="text-sm text-gray-500 italic">
-                  Cannot delete or edit: Repayment has started
+                  Cannot delete or edit: Repayment has started (amount repaid: {Number(advance.amountRepaid).toLocaleString()})
+                </p>
+              )}
+              {canDelete() && (
+                <p className="text-xs text-gray-400 italic">
+                  Note: Deletion not allowed if payroll records exist with this advance
                 </p>
               )}
             </div>
@@ -498,10 +503,14 @@ const SalaryAdvanceDetail: React.FC<SalaryAdvanceDetailProps> = ({
                 </strong>
                 ?
               </p>
-              <div className="bg-red-50 border border-red-200 rounded-lg p-3">
+              <div className="bg-red-50 border border-red-200 rounded-lg p-3 space-y-2">
                 <p className="text-sm text-red-800">
                   This action cannot be undone. The advance record and repayment schedule
                   will be permanently removed.
+                </p>
+                <p className="text-xs text-red-700">
+                  Note: Deletion will fail if any payroll records (including drafts) exist
+                  with deductions for this advance. Delete those payroll records first.
                 </p>
               </div>
               <div className="flex justify-end gap-2 pt-2">

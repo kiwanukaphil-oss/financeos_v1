@@ -1,6 +1,17 @@
 // FILE: packages/frontend/src/components/payroll/components/modals/EmployeeFormModal.tsx
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { X } from "lucide-react";
+
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
+
+interface Bank {
+  id: string;
+  bankName: string;
+  sortCode: string;
+  bankCode?: string;
+  country: string;
+  isActive: boolean;
+}
 
 interface Employee {
   id: string;
@@ -22,6 +33,7 @@ interface Employee {
   hireDate: string;
   contractStartDate?: string;
   contractEndDate?: string;
+  bankId?: string;
   bankName?: string;
   bankBranch?: string;
   bankAccountNumber?: string;
@@ -36,6 +48,7 @@ interface EmployeeFormModalProps {
   onSubmit: (data: any) => Promise<void>;
   employee: Employee | null;
   companyDefaultCurrency: string;
+  companyJurisdiction?: string;
 }
 
 const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
@@ -44,7 +57,38 @@ const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   onSubmit,
   employee,
   companyDefaultCurrency,
+  companyJurisdiction,
 }) => {
+  const [banks, setBanks] = useState<Bank[]>([]);
+  const [loadingBanks, setLoadingBanks] = useState(false);
+
+  // Fetch banks when modal opens or jurisdiction changes
+  useEffect(() => {
+    if (isOpen) {
+      fetchBanks();
+    }
+  }, [isOpen, companyJurisdiction]);
+
+  const fetchBanks = async () => {
+    setLoadingBanks(true);
+    try {
+      // Filter banks by company jurisdiction if available
+      const url = companyJurisdiction
+        ? `${API_URL}/api/payroll/banks?country=${encodeURIComponent(companyJurisdiction)}`
+        : `${API_URL}/api/payroll/banks`;
+
+      const response = await fetch(url);
+      if (response.ok) {
+        const data = await response.json();
+        setBanks(data.banks || []);
+      }
+    } catch (error) {
+      console.error("Failed to fetch banks:", error);
+    } finally {
+      setLoadingBanks(false);
+    }
+  };
+
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -57,6 +101,9 @@ const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
       lastName: formData.get("lastName") as string,
       email: formData.get("email") as string || undefined,
       phone: formData.get("phone") as string || undefined,
+      tin: formData.get("tin") as string || undefined,
+      nssfNumber: formData.get("nssfNumber") as string || undefined,
+      gender: formData.get("gender") as string || undefined,
       hireDate: new Date(formData.get("hireDate") as string),
       jobTitle: formData.get("jobTitle") as string || undefined,
       department: formData.get("department") as string || undefined,
@@ -67,7 +114,7 @@ const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
       currency: formData.get("currency") as string || companyDefaultCurrency,
       contractStartDate: formData.get("contractStartDate") ? new Date(formData.get("contractStartDate") as string) : undefined,
       contractEndDate: formData.get("contractEndDate") ? new Date(formData.get("contractEndDate") as string) : undefined,
-      bankName: formData.get("bankName") as string || undefined,
+      bankId: formData.get("bankId") as string || undefined,
       bankBranch: formData.get("bankBranch") as string || undefined,
       bankAccountNumber: formData.get("bankAccountNumber") as string || undefined,
       bankAccountName: formData.get("bankAccountName") as string || undefined,
@@ -153,6 +200,46 @@ const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   defaultValue={employee?.phone || ""}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  TIN (Tax Identification Number)
+                </label>
+                <input
+                  type="text"
+                  name="tin"
+                  defaultValue={employee?.tin || ""}
+                  placeholder="e.g., 1000123456"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  NSSF Number
+                </label>
+                <input
+                  type="text"
+                  name="nssfNumber"
+                  defaultValue={employee?.nssfNumber || ""}
+                  placeholder="e.g., SF123456789"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Gender</label>
+                <select
+                  name="gender"
+                  defaultValue={employee?.gender || ""}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">Select Gender</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                  <option value="Other">Other</option>
+                </select>
               </div>
 
               <div>
@@ -292,15 +379,25 @@ const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Bank Name
+                    Bank <span className="text-red-500">*</span>
                   </label>
-                  <input
-                    type="text"
-                    name="bankName"
-                    defaultValue={employee?.bankName || ""}
-                    placeholder="e.g., Stanbic Bank"
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
+                  <select
+                    name="bankId"
+                    defaultValue={employee?.bankId || ""}
+                    required
+                    disabled={loadingBanks}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
+                  >
+                    <option value="">Select Bank</option>
+                    {banks.map((bank) => (
+                      <option key={bank.id} value={bank.id}>
+                        {bank.bankName} - {bank.sortCode}
+                      </option>
+                    ))}
+                  </select>
+                  {loadingBanks && (
+                    <p className="text-xs text-gray-500 mt-1">Loading banks...</p>
+                  )}
                 </div>
 
                 <div>

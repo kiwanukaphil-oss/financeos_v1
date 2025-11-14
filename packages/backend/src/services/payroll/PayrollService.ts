@@ -236,15 +236,33 @@ export class PayrollService {
     }
 
     // Auto-include monthly salary advance repayments when not explicitly provided
+    // Only includes advances where repayment has started by this period
     let advanceRepayment = data.advanceRepayment ?? 0;
     if (data.advanceRepayment === undefined) {
       try {
         const autoRepayment = await salaryAdvanceService.getTotalMonthlyRepayment(
-          data.employeeId
+          data.employeeId,
+          data.period
         );
         advanceRepayment = autoRepayment;
       } catch (error) {
         console.error('Failed to calculate salary advance repayment:', error);
+      }
+    }
+
+    // Auto-include personal savings/investment deductions for this period
+    // These are period-specific variable deductions uploaded via bulk schedule
+    let personalSavings = data.savings ?? 0;
+    if (data.savings === undefined) {
+      try {
+        const { personalSavingsService } = await import('./PersonalSavingsService');
+        const autoSavings = await personalSavingsService.getDeductionForPeriod(
+          data.employeeId,
+          data.period
+        );
+        personalSavings = autoSavings;
+      } catch (error) {
+        console.error('Failed to calculate personal savings deduction:', error);
       }
     }
 
@@ -312,12 +330,12 @@ export class PayrollService {
       ? { deductionDetails: deductionDetails } // Store deduction breakdown even without manual adjustments
       : Prisma.JsonNull;
 
-    // Recalculate net pay with other deductions included
+    // Recalculate net pay with all deductions included (including personal savings)
     const totalDeductions =
       calculation.nssf +
       calculation.paye +
       wht +
-      (data.savings ?? 0) +
+      personalSavings +
       advanceRepayment +
       otherDeductions;
     const finalNetPay = calculation.grossSalary - totalDeductions;
@@ -334,7 +352,7 @@ export class PayrollService {
         nssf: new Prisma.Decimal(calculation.nssf),
         paye: new Prisma.Decimal(data.paye ?? calculation.paye),
         wht: new Prisma.Decimal(wht),
-        savings: new Prisma.Decimal(data.savings ?? 0),
+        savings: new Prisma.Decimal(personalSavings),
         advanceRepayment: new Prisma.Decimal(advanceRepayment),
         otherDeductions: new Prisma.Decimal(otherDeductions),
         expenseFunction: calculation.expenseFunction,
@@ -550,7 +568,32 @@ export class PayrollService {
   /**
    * Delete a payroll record
    */
+  /**
+   * Delete payroll record (DEPRECATED - use PayrollStatusService.deleteDraft instead)
+   * This method enforces status checks to prevent deletion of processed records
+   */
   async deletePayrollRecord(employeeId: string, period: string): Promise<void> {
+    // Find the record first to check status
+    const record = await prisma.payrollRecord.findUnique({
+      where: {
+        employeeId_period: {
+          employeeId,
+          period,
+        },
+      },
+    });
+
+    if (!record) {
+      throw new Error('Payroll record not found');
+    }
+
+    // Only allow deletion of draft records
+    if (record.status !== 'draft') {
+      throw new Error(
+        `Cannot delete payroll record with status '${record.status}'. Only draft records can be deleted. Use reversal for processed/approved/paid records.`
+      );
+    }
+
     await prisma.payrollRecord.delete({
       where: {
         employeeId_period: {

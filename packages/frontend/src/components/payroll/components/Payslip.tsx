@@ -1,6 +1,12 @@
 // FILE: packages/frontend/src/components/payroll/components/Payslip.tsx
 import React from "react";
-import { Building2, Calendar, User, DollarSign, FileText } from "lucide-react";
+
+interface DeductionDetail {
+  deductionCode: string;
+  deductionName: string;
+  amount: number;
+  calculationType?: string;
+}
 
 interface PayslipProps {
   payrollRecord: {
@@ -15,6 +21,7 @@ interface PayslipProps {
     advanceRepayment: number;
     otherDeductions: number;
     netPay: number;
+    adjustmentDetails?: any;
     employeeSnapshot: {
       employeeId: string;
       firstName: string;
@@ -63,6 +70,10 @@ const Payslip: React.FC<PayslipProps> = ({ payrollRecord, company }) => {
     return date.toLocaleDateString("en-US", { year: "numeric", month: "long" });
   };
 
+  // Extract deduction details from adjustmentDetails if available
+  const deductionDetails: DeductionDetail[] =
+    payrollRecord.adjustmentDetails?.deductionDetails || [];
+
   const totalDeductions =
     Number(payrollRecord.nssf) +
     Number(payrollRecord.paye) +
@@ -74,10 +85,12 @@ const Payslip: React.FC<PayslipProps> = ({ payrollRecord, company }) => {
   return (
     <div className="bg-white p-8 max-w-4xl mx-auto" id="payslip-content">
       {/* Header */}
-      <div className="border-b-4 border-blue-600 pb-6 mb-6">
+      <div className="border-b-2 border-gray-300 pb-6 mb-6">
         <div className="flex items-start justify-between">
           <div>
-            <h1 className="text-3xl font-bold text-gray-900 mb-2">{company.name}</h1>
+            <h1 className="text-2xl font-bold text-gray-900 mb-2">
+              {company.name}
+            </h1>
             {company.address && (
               <div className="text-sm text-gray-600 space-y-1">
                 <p>{company.address}</p>
@@ -92,24 +105,25 @@ const Payslip: React.FC<PayslipProps> = ({ payrollRecord, company }) => {
             )}
           </div>
           <div className="text-right">
-            <div className="bg-blue-600 text-white px-6 py-3 rounded-lg inline-block">
-              <p className="text-xs font-semibold uppercase tracking-wider mb-1">
+            <div className="border-2 border-gray-900 px-6 py-3">
+              <p className="text-xs font-semibold uppercase tracking-wider mb-1 text-gray-900">
                 Payslip
               </p>
-              <p className="text-xl font-bold">{formatPeriod(payrollRecord.period)}</p>
+              <p className="text-lg font-bold text-gray-900">
+                {formatPeriod(payrollRecord.period)}
+              </p>
             </div>
           </div>
         </div>
       </div>
 
       {/* Employee Information */}
-      <div className="grid grid-cols-2 gap-8 mb-8">
+      <div className="grid grid-cols-2 gap-8 mb-6">
         <div>
-          <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-3 flex items-center gap-2">
-            <User className="h-4 w-4" />
+          <h2 className="text-xs font-bold text-gray-900 uppercase tracking-wider mb-3 border-b border-gray-300 pb-2">
             Employee Information
           </h2>
-          <div className="space-y-2">
+          <div className="space-y-2 text-sm">
             <div className="flex justify-between">
               <span className="text-gray-600">Name:</span>
               <span className="font-semibold text-gray-900">
@@ -151,11 +165,10 @@ const Payslip: React.FC<PayslipProps> = ({ payrollRecord, company }) => {
         </div>
 
         <div>
-          <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-3 flex items-center gap-2">
-            <Calendar className="h-4 w-4" />
+          <h2 className="text-xs font-bold text-gray-900 uppercase tracking-wider mb-3 border-b border-gray-300 pb-2">
             Payment Details
           </h2>
-          <div className="space-y-2">
+          <div className="space-y-2 text-sm">
             <div className="flex justify-between">
               <span className="text-gray-600">Pay Period:</span>
               <span className="font-semibold text-gray-900">
@@ -181,25 +194,25 @@ const Payslip: React.FC<PayslipProps> = ({ payrollRecord, company }) => {
       </div>
 
       {/* Earnings and Deductions */}
-      <div className="grid grid-cols-2 gap-8 mb-8">
+      <div className="grid grid-cols-2 gap-6 mb-6">
         {/* Earnings Section */}
         <div>
-          <div className="bg-green-50 border-2 border-green-200 rounded-lg p-4 mb-4">
-            <h2 className="text-sm font-semibold text-green-800 uppercase tracking-wider mb-3">
+          <div className="border border-gray-300 p-4">
+            <h2 className="text-xs font-bold text-gray-900 uppercase tracking-wider mb-3 border-b border-gray-300 pb-2">
               Earnings
             </h2>
-            <div className="space-y-3">
-              <div className="flex justify-between items-center pb-3 border-b border-green-200">
+            <div className="space-y-2 text-sm">
+              <div className="flex justify-between items-center">
                 <span className="text-gray-700">Gross Salary</span>
-                <span className="text-lg font-bold text-green-900">
+                <span className="font-semibold text-gray-900">
                   {formatCurrency(Number(payrollRecord.grossSalary))}
                 </span>
               </div>
-              <div className="flex justify-between items-center pt-2">
-                <span className="text-sm font-semibold text-green-800">
+              <div className="flex justify-between items-center pt-2 border-t border-gray-200">
+                <span className="font-semibold text-gray-900">
                   Total Earnings
                 </span>
-                <span className="text-xl font-bold text-green-900">
+                <span className="font-bold text-gray-900">
                   {formatCurrency(Number(payrollRecord.grossSalary))}
                 </span>
               </div>
@@ -209,12 +222,13 @@ const Payslip: React.FC<PayslipProps> = ({ payrollRecord, company }) => {
 
         {/* Deductions Section */}
         <div>
-          <div className="bg-red-50 border-2 border-red-200 rounded-lg p-4 mb-4">
-            <h2 className="text-sm font-semibold text-red-800 uppercase tracking-wider mb-3">
+          <div className="border border-gray-300 p-4">
+            <h2 className="text-xs font-bold text-gray-900 uppercase tracking-wider mb-3 border-b border-gray-300 pb-2">
               Deductions
             </h2>
-            <div className="space-y-2">
-              {payrollRecord.employeeSnapshot.employmentType === "full_time" && (
+            <div className="space-y-2 text-sm">
+              {payrollRecord.employeeSnapshot.employmentType ===
+                "full_time" && (
                 <>
                   <div className="flex justify-between">
                     <span className="text-gray-700">NSSF</span>
@@ -231,7 +245,8 @@ const Payslip: React.FC<PayslipProps> = ({ payrollRecord, company }) => {
                 </>
               )}
 
-              {payrollRecord.employeeSnapshot.employmentType === "contractor" && (
+              {payrollRecord.employeeSnapshot.employmentType ===
+                "contractor" && (
                 <div className="flex justify-between">
                   <span className="text-gray-700">WHT</span>
                   <span className="font-semibold text-gray-900">
@@ -242,7 +257,7 @@ const Payslip: React.FC<PayslipProps> = ({ payrollRecord, company }) => {
 
               {Number(payrollRecord.savings) > 0 && (
                 <div className="flex justify-between">
-                  <span className="text-gray-700">Savings</span>
+                  <span className="text-gray-700">Personal Savings</span>
                   <span className="font-semibold text-gray-900">
                     {formatCurrency(Number(payrollRecord.savings))}
                   </span>
@@ -259,19 +274,41 @@ const Payslip: React.FC<PayslipProps> = ({ payrollRecord, company }) => {
               )}
 
               {Number(payrollRecord.otherDeductions) > 0 && (
-                <div className="flex justify-between">
-                  <span className="text-gray-700">Other Deductions</span>
-                  <span className="font-semibold text-gray-900">
-                    {formatCurrency(Number(payrollRecord.otherDeductions))}
-                  </span>
-                </div>
+                <>
+                  {deductionDetails.length > 0 ? (
+                    <>
+                      <div className="pt-2 border-t border-gray-200 mt-2">
+                        <span className="text-xs font-semibold text-gray-700 uppercase">
+                          Other Deductions
+                        </span>
+                      </div>
+                      {deductionDetails.map((deduction, index) => (
+                        <div key={index} className="flex justify-between pl-3">
+                          <span className="text-xs text-gray-600">
+                            • {deduction.deductionName}
+                          </span>
+                          <span className="text-xs font-semibold text-gray-900">
+                            {formatCurrency(Number(deduction.amount))}
+                          </span>
+                        </div>
+                      ))}
+                    </>
+                  ) : (
+                    <div className="flex justify-between">
+                      <span className="text-gray-700">Other Deductions</span>
+                      <span className="font-semibold text-gray-900">
+                        {formatCurrency(Number(payrollRecord.otherDeductions))}
+                      </span>
+                    </div>
+                  )}
+                </>
               )}
 
-              <div className="flex justify-between items-center pt-3 border-t-2 border-red-300">
-                <span className="text-sm font-semibold text-red-800">
+              <div className="flex justify-between items-center pt-2 border-t border-gray-300">
+                <span className="font-semibold text-gray-900">
                   Total Deductions
                 </span>
-                <span className="text-xl font-bold text-red-900">
+                <span className="font-bold text-gray-900">
                   {formatCurrency(totalDeductions)}
                 </span>
               </div>
@@ -281,27 +318,24 @@ const Payslip: React.FC<PayslipProps> = ({ payrollRecord, company }) => {
       </div>
 
       {/* Net Pay - Highlighted */}
-      <div className="bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-lg p-6 mb-8">
+      <div className="border-2 border-gray-900 bg-gray-50 p-6 mb-6">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="bg-white bg-opacity-20 rounded-full p-3">
-              <DollarSign className="h-8 w-8" />
-            </div>
-            <div>
-              <p className="text-sm font-medium opacity-90 uppercase tracking-wider">
-                Net Pay
-              </p>
-              <p className="text-xs opacity-75">Amount to be paid</p>
-            </div>
+          <div>
+            <p className="text-sm font-bold uppercase tracking-wider text-gray-900">
+              Net Pay
+            </p>
+            <p className="text-xs text-gray-600 mt-1">Amount to be paid</p>
           </div>
           <div className="text-right">
-            <p className="text-4xl font-bold">
+            <p className="text-3xl font-bold text-gray-900">
               {formatCurrency(Number(payrollRecord.netPay))}
             </p>
-            <p className="text-sm opacity-75 mt-1">
-              {((Number(payrollRecord.netPay) / Number(payrollRecord.grossSalary)) * 100).toFixed(
-                1
-              )}
+            <p className="text-xs text-gray-600 mt-1">
+              {(
+                (Number(payrollRecord.netPay) /
+                  Number(payrollRecord.grossSalary)) *
+                100
+              ).toFixed(1)}
               % of gross
             </p>
           </div>
@@ -309,44 +343,52 @@ const Payslip: React.FC<PayslipProps> = ({ payrollRecord, company }) => {
       </div>
 
       {/* Summary Table */}
-      <div className="border-2 border-gray-200 rounded-lg overflow-hidden mb-8">
+      <div className="border border-gray-300 overflow-hidden mb-6">
         <table className="w-full">
-          <thead className="bg-gray-100">
+          <thead className="bg-gray-100 border-b border-gray-300">
             <tr>
-              <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
+              <th className="px-4 py-2 text-left text-xs font-bold text-gray-900 uppercase tracking-wider">
                 Description
               </th>
-              <th className="px-4 py-3 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">
+              <th className="px-4 py-2 text-right text-xs font-bold text-gray-900 uppercase tracking-wider">
                 Amount
               </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-200">
-            <tr className="bg-green-50">
-              <td className="px-4 py-3 font-semibold text-gray-900">Gross Salary</td>
-              <td className="px-4 py-3 text-right font-semibold text-gray-900">
+            <tr>
+              <td className="px-4 py-2 font-semibold text-gray-900 text-sm">
+                Gross Salary
+              </td>
+              <td className="px-4 py-2 text-right font-semibold text-gray-900 text-sm">
                 {formatCurrency(Number(payrollRecord.grossSalary))}
               </td>
             </tr>
             <tr>
-              <td className="px-4 py-3 text-gray-700 pl-8">
-                Less: {payrollRecord.employeeSnapshot.employmentType === "full_time" ? "NSSF" : ""}
+              <td className="px-4 py-2 text-gray-700 pl-8 text-sm">
+                Less:{" "}
+                {payrollRecord.employeeSnapshot.employmentType === "full_time"
+                  ? "NSSF"
+                  : ""}
               </td>
-              <td className="px-4 py-3 text-right text-gray-700">
+              <td className="px-4 py-2 text-right text-gray-700 text-sm">
                 {payrollRecord.employeeSnapshot.employmentType === "full_time"
                   ? formatCurrency(Number(payrollRecord.nssf))
                   : "-"}
               </td>
             </tr>
             <tr>
-              <td className="px-4 py-3 text-gray-700 pl-8">
+              <td className="px-4 py-2 text-gray-700 pl-8 text-sm">
                 Less:{" "}
-                {payrollRecord.employeeSnapshot.employmentType === "full_time" ? "PAYE" : "WHT"}
+                {payrollRecord.employeeSnapshot.employmentType === "full_time"
+                  ? "PAYE"
+                  : "WHT"}
               </td>
-              <td className="px-4 py-3 text-right text-gray-700">
+              <td className="px-4 py-2 text-right text-gray-700 text-sm">
                 {formatCurrency(
                   Number(
-                    payrollRecord.employeeSnapshot.employmentType === "full_time"
+                    payrollRecord.employeeSnapshot.employmentType ===
+                      "full_time"
                       ? payrollRecord.paye
                       : payrollRecord.wht
                   )
@@ -355,31 +397,46 @@ const Payslip: React.FC<PayslipProps> = ({ payrollRecord, company }) => {
             </tr>
             {Number(payrollRecord.savings) > 0 && (
               <tr>
-                <td className="px-4 py-3 text-gray-700 pl-8">Less: Savings</td>
-                <td className="px-4 py-3 text-right text-gray-700">
+                <td className="px-4 py-2 text-gray-700 pl-8 text-sm">Less: Personal Savings</td>
+                <td className="px-4 py-2 text-right text-gray-700 text-sm">
                   {formatCurrency(Number(payrollRecord.savings))}
                 </td>
               </tr>
             )}
             {Number(payrollRecord.advanceRepayment) > 0 && (
               <tr>
-                <td className="px-4 py-3 text-gray-700 pl-8">Less: Advance Repayment</td>
-                <td className="px-4 py-3 text-right text-gray-700">
+                <td className="px-4 py-2 text-gray-700 pl-8 text-sm">
+                  Less: Advance Repayment
+                </td>
+                <td className="px-4 py-2 text-right text-gray-700 text-sm">
                   {formatCurrency(Number(payrollRecord.advanceRepayment))}
                 </td>
               </tr>
             )}
             {Number(payrollRecord.otherDeductions) > 0 && (
-              <tr>
-                <td className="px-4 py-3 text-gray-700 pl-8">Less: Other Deductions</td>
-                <td className="px-4 py-3 text-right text-gray-700">
-                  {formatCurrency(Number(payrollRecord.otherDeductions))}
-                </td>
-              </tr>
+              <>
+                <tr>
+                  <td className="px-4 py-2 text-gray-700 pl-8 text-sm">
+                    Less: Other Deductions
+                  </td>
+                  <td className="px-4 py-2 text-right text-gray-700 text-sm"></td>
+                </tr>
+                {deductionDetails.length > 0 &&
+                  deductionDetails.map((deduction, index) => (
+                    <tr key={index}>
+                      <td className="px-4 py-2 text-gray-600 pl-12 text-xs">
+                        • {deduction.deductionName}
+                      </td>
+                      <td className="px-4 py-2 text-right text-gray-600 text-xs">
+                        {formatCurrency(Number(deduction.amount))}
+                      </td>
+                    </tr>
+                  ))}
+              </>
             )}
-            <tr className="bg-blue-50 font-bold">
-              <td className="px-4 py-4 text-blue-900">NET PAY</td>
-              <td className="px-4 py-4 text-right text-blue-900 text-lg">
+            <tr className="bg-gray-100 font-bold border-t-2 border-gray-300">
+              <td className="px-4 py-3 text-gray-900">NET PAY</td>
+              <td className="px-4 py-3 text-right text-gray-900">
                 {formatCurrency(Number(payrollRecord.netPay))}
               </td>
             </tr>
@@ -388,10 +445,13 @@ const Payslip: React.FC<PayslipProps> = ({ payrollRecord, company }) => {
       </div>
 
       {/* Footer */}
-      <div className="border-t-2 border-gray-200 pt-6 mt-8">
+      <div className="border-t border-gray-300 pt-4 mt-6">
         <div className="flex items-start justify-between">
           <div className="text-xs text-gray-500 space-y-1">
-            <p>This is a computer-generated payslip and does not require a signature.</p>
+            <p>
+              This is a computer-generated payslip and does not require a
+              signature.
+            </p>
             <p>Payslip ID: {payrollRecord.id}</p>
             {payrollRecord.taxRatesSnapshot?.payeTaxConfig && (
               <p>Tax Config: {payrollRecord.taxRatesSnapshot.payeTaxConfig}</p>
@@ -399,8 +459,7 @@ const Payslip: React.FC<PayslipProps> = ({ payrollRecord, company }) => {
           </div>
           <div className="text-right text-xs text-gray-500">
             <p>Generated: {new Date().toLocaleDateString()}</p>
-            <p className="mt-2 text-gray-400">
-              <FileText className="h-3 w-3 inline mr-1" />
+            <p className="mt-1 font-semibold text-gray-600">
               Official Payslip
             </p>
           </div>

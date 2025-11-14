@@ -172,12 +172,31 @@ export class SalaryAdvanceService {
   }
 
   /**
-   * Get total monthly repayment due for an employee
+   * Get total monthly repayment due for an employee for a specific period
+   * Only includes advances where the repayment has started by the payroll period
+   *
+   * @param employeeId - Employee ID
+   * @param period - Payroll period in YYYY-MM format (e.g., "2025-01")
+   * @returns Total monthly repayment amount
    */
-  async getTotalMonthlyRepayment(employeeId: string): Promise<number> {
+  async getTotalMonthlyRepayment(employeeId: string, period: string): Promise<number> {
     const activeAdvances = await this.getActiveAdvances(employeeId);
+
+    // Parse period to get the period date range
+    const [year, month] = period.split('-').map(Number);
+    const periodStart = new Date(year, month - 1, 1); // First day of month
+    const periodEnd = new Date(year, month, 0); // Last day of month
+
     return activeAdvances.reduce((total, advance) => {
-      return total + Number(advance.monthlyRepayment);
+      // Only include advance if repayment has started by this period
+      // startRepaymentDate should be <= periodEnd (repayment starts on or before period end)
+      const startRepaymentDate = new Date(advance.startRepaymentDate);
+
+      if (startRepaymentDate <= periodEnd) {
+        return total + Number(advance.monthlyRepayment);
+      }
+
+      return total;
     }, 0);
   }
 
@@ -326,7 +345,7 @@ export class SalaryAdvanceService {
 
   /**
    * Delete a salary advance
-   * Can only delete advances that have not started repayment
+   * Can only delete advances that have not started repayment AND have no payroll records
    */
   async deleteSalaryAdvance(advanceId: string): Promise<void> {
     const advance = await prisma.salaryAdvance.findUnique({
@@ -341,6 +360,26 @@ export class SalaryAdvanceService {
     if (Number(advance.amountRepaid) > 0) {
       throw new Error(
         'Cannot delete advance that has started repayment. Use write-off instead.'
+      );
+    }
+
+    // Check if any payroll records exist (including draft) that have this advance deduction
+    // This prevents deletion if payroll has been processed with this advance, even in draft
+    const payrollWithAdvance = await prisma.payrollRecord.findFirst({
+      where: {
+        employeeId: advance.employeeId,
+        advanceRepayment: { gt: 0 },
+        period: {
+          // Only check periods from the advance start date onwards
+          gte: advance.startRepaymentDate.toISOString().substring(0, 7), // YYYY-MM
+        },
+      },
+    });
+
+    if (payrollWithAdvance) {
+      throw new Error(
+        `Cannot delete advance: Payroll records exist with this advance deduction (Period: ${payrollWithAdvance.period}, Status: ${payrollWithAdvance.status}). ` +
+        'Delete or modify the payroll records first, or use write-off for the advance.'
       );
     }
 
