@@ -1,5 +1,5 @@
 // FILE: packages/frontend/src/components/payroll/components/PayrollProcessing.tsx
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import {
   Upload,
   Download,
@@ -395,14 +395,22 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
     );
   };
 
-  const filteredRecords = statusFilter === "all"
-    ? records
-    : records.filter(r => r.status === statusFilter);
+  // Filter records - MEMOIZED to prevent re-filtering on every render
+  // Only recalculates when records or statusFilter changes
+  const filteredRecords = useMemo(() => {
+    return statusFilter === "all"
+      ? records
+      : records.filter(r => r.status === statusFilter);
+  }, [records, statusFilter]);
 
-  const statusCounts = records.reduce((acc: Record<string, number>, r) => {
-    acc[r.status] = (acc[r.status] || 0) + 1;
-    return acc;
-  }, {});
+  // Status counts - MEMOIZED expensive reduce operation
+  // Only recalculates when records array changes
+  const statusCounts = useMemo(() => {
+    return records.reduce((acc: Record<string, number>, r) => {
+      acc[r.status] = (acc[r.status] || 0) + 1;
+      return acc;
+    }, {});
+  }, [records]);
 
   // Bulk Process: draft → processed
   const handleBulkProcess = async () => {

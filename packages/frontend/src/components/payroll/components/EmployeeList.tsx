@@ -1,5 +1,5 @@
 // FILE: packages/frontend/src/components/payroll/components/EmployeeList.tsx
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import {
   Plus,
   Search,
@@ -133,8 +133,9 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
     fetchProcessedPeriods();
   }, [selectedCompanyId, API_URL]);
 
-  // Generate period options (last 12 months)
-  const getPeriodOptions = () => {
+  // Generate period options (last 12 months) - MEMOIZED
+  // Only recalculates when month changes (virtually never during a session)
+  const periodOptions = useMemo(() => {
     const periods = [];
     const today = new Date();
     for (let i = 0; i < 12; i++) {
@@ -143,13 +144,13 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
       periods.push(period);
     }
     return periods;
-  };
+  }, []); // Empty deps - only calculate once per component mount
 
-  // Generate period options for bulk processing (exclude already processed periods)
-  const getBulkProcessPeriodOptions = () => {
-    const allPeriods = getPeriodOptions();
-    return allPeriods.filter(period => !processedPeriods.includes(period));
-  };
+  // Generate period options for bulk processing (exclude already processed periods) - MEMOIZED
+  // Only recalculates when processedPeriods changes
+  const bulkProcessPeriodOptions = useMemo(() => {
+    return periodOptions.filter(period => !processedPeriods.includes(period));
+  }, [periodOptions, processedPeriods]);
 
   // Initialize processing modal with current period and base salary
   const handleProcessPayrollClick = (employee: Employee) => {
@@ -375,8 +376,9 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
     }
   };
 
-  // Load employees
-  const loadEmployees = async () => {
+  // Load employees - MEMOIZED with useCallback
+  // Prevents function recreation on every render, only when dependencies change
+  const loadEmployees = useCallback(async () => {
     if (!selectedCompanyId) return;
 
     setLoading(true);
@@ -401,10 +403,10 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedCompanyId, searchTerm, filterStatus, filterType, filterFunction, API_URL]);
 
-  // Load stats
-  const loadStats = async () => {
+  // Load stats - MEMOIZED with useCallback
+  const loadStats = useCallback(async () => {
     if (!selectedCompanyId) return;
 
     try {
@@ -419,12 +421,12 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
     } catch (error) {
       console.error("Failed to load stats:", error);
     }
-  };
+  }, [selectedCompanyId, API_URL]);
 
   useEffect(() => {
     loadEmployees();
     loadStats();
-  }, [selectedCompanyId, filterStatus, filterType, filterFunction]);
+  }, [loadEmployees, loadStats]); // Now safe to use in dependencies!
 
   const handleDelete = async (id: string) => {
     if (!confirm("Are you sure you want to delete this employee?")) return;
@@ -934,7 +936,7 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
           setPeriod={setProcessingPeriod}
           grossSalary={processingGrossSalary}
           setGrossSalary={setProcessingGrossSalary}
-          periodOptions={getPeriodOptions()}
+          periodOptions={periodOptions}
           isProcessing={isProcessing}
         />
       )}
@@ -949,7 +951,7 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
         onProcess={handleBulkProcessPayroll}
         period={bulkProcessPeriod}
         setPeriod={setBulkProcessPeriod}
-        periodOptions={getBulkProcessPeriodOptions()}
+        periodOptions={bulkProcessPeriodOptions}
         isProcessing={bulkProcessing}
         employees={employees}
       />
