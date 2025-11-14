@@ -42,9 +42,11 @@ interface SalaryAdvance {
   approvedBy?: string;
   approvalRef?: string;
   employee: {
+    id: string;
     employeeId: string;
     firstName: string;
     lastName: string;
+    baseSalary?: number;
     department?: string;
   };
 }
