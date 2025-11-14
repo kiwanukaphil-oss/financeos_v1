@@ -85,12 +85,12 @@ export const employeeSchema = z.object({
 
   employmentType: z
     .enum(['full_time', 'contractor'], {
-      errorMap: () => ({ message: 'Invalid employment type' })
+      message: 'Invalid employment type'
     }),
 
   expenseClassification: z
     .enum(['R&D', 'S&M', 'G&A'], {
-      errorMap: () => ({ message: 'Invalid expense classification' })
+      message: 'Invalid expense classification'
     }),
 
   salaryType: z
@@ -113,8 +113,7 @@ export const employeeSchema = z.object({
 
   hireDate: z
     .date({
-      required_error: 'Hire date is required',
-      invalid_type_error: 'Invalid hire date'
+      message: 'Hire date is required'
     })
     .refine((date) => date <= new Date(), 'Hire date cannot be in the future'),
 
@@ -205,16 +204,14 @@ export const salaryAdvanceSchema = z.object({
 
   advanceAmount: z
     .number({
-      required_error: 'Advance amount is required',
-      invalid_type_error: 'Advance amount must be a number'
+      message: 'Advance amount is required'
     })
     .positive('Advance amount must be positive')
     .max(100000000, 'Advance amount exceeds maximum allowed'),
 
   repaymentMonths: z
     .number({
-      required_error: 'Repayment period is required',
-      invalid_type_error: 'Repayment period must be a number'
+      message: 'Repayment period is required'
     })
     .int('Repayment months must be a whole number')
     .min(1, 'Repayment period must be at least 1 month')
@@ -222,16 +219,14 @@ export const salaryAdvanceSchema = z.object({
 
   interestRate: z
     .number({
-      required_error: 'Interest rate is required',
-      invalid_type_error: 'Interest rate must be a number'
+      message: 'Interest rate is required'
     })
     .min(0, 'Interest rate cannot be negative')
     .max(100, 'Interest rate cannot exceed 100%'),
 
   startRepaymentDate: z
     .date({
-      required_error: 'Start repayment date is required',
-      invalid_type_error: 'Invalid repayment date'
+      message: 'Start repayment date is required'
     })
     .refine(
       (date) => {
@@ -244,7 +239,7 @@ export const salaryAdvanceSchema = z.object({
 
   advanceDate: z
     .date({
-      required_error: 'Advance date is required'
+      message: 'Advance date is required'
     }),
 
   reason: z
@@ -304,7 +299,7 @@ export const deductionTemplateSchema = z.object({
 
   calculationType: z
     .enum(['fixed', 'percentage'], {
-      errorMap: () => ({ message: 'Calculation type must be either fixed or percentage' })
+      message: 'Calculation type must be either fixed or percentage'
     }),
 
   defaultAmount: z
@@ -358,8 +353,7 @@ export const bulkAssignDeductionSchema = z.object({
 
   startDate: z
     .date({
-      required_error: 'Start date is required',
-      invalid_type_error: 'Invalid start date'
+      message: 'Start date is required'
     })
     .refine(
       (date) => {
@@ -454,7 +448,7 @@ export type PayrollPeriodFormData = z.infer<typeof payrollPeriodSchema>;
 export const formatZodErrors = (errors: z.ZodError) => {
   const formattedErrors: Record<string, string> = {};
 
-  errors.errors.forEach((error) => {
+  errors.issues.forEach((error) => {
     const path = error.path.join('.');
     formattedErrors[path] = error.message;
   });
