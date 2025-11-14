@@ -6,26 +6,18 @@
  * Provides the interface for "Other Deductions" management
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Plus, Edit, Trash2, Save, X, Percent, DollarSign, Building2, UserPlus } from 'lucide-react';
 import BulkAssignDeductionModal from './modals/BulkAssignDeductionModal';
 import { useToast } from '../../ui/toast';
 import { DeductionTableSkeleton } from './skeletons/PayrollSkeletons';
-
-interface DeductionTemplate {
-  id: string;
-  companyId: string;
-  deductionCode: string;
-  deductionName: string;
-  description?: string;
-  defaultAmount?: number;
-  defaultRate?: number;
-  calculationType: 'fixed' | 'percentage';
-  glAccountCode?: string;
-  glAccountName?: string;
-  isActive: boolean;
-  createdAt: string;
-}
+import {
+  useDeductionTemplates,
+  useCreateDeductionTemplate,
+  useUpdateDeductionTemplate,
+  useDeleteDeductionTemplate,
+  type DeductionTemplate,
+} from '../../../hooks';
 
 interface DeductionsManagementProps {
   selectedCompanyId: string;
@@ -35,8 +27,13 @@ const DeductionsManagement: React.FC<DeductionsManagementProps> = ({
   selectedCompanyId,
 }) => {
   const { addToast } = useToast();
-  const [templates, setTemplates] = useState<DeductionTemplate[]>([]);
-  const [loading, setLoading] = useState(true);
+
+  // React Query hooks - automatic caching and refetching!
+  const { data: templates = [], isLoading: loading } = useDeductionTemplates(selectedCompanyId);
+  const createMutation = useCreateDeductionTemplate();
+  const updateMutation = useUpdateDeductionTemplate();
+  const deleteMutation = useDeleteDeductionTemplate();
+
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<DeductionTemplate | null>(null);
   const [showBulkAssignModal, setShowBulkAssignModal] = useState(false);
@@ -52,33 +49,6 @@ const DeductionsManagement: React.FC<DeductionsManagementProps> = ({
     glAccountName: '',
   });
 
-  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-
-  // Load templates
-  const loadTemplates = async () => {
-    if (!selectedCompanyId) return;
-
-    try {
-      setLoading(true);
-      const response = await fetch(
-        `${API_URL}/api/deductions/templates/${selectedCompanyId}`
-      );
-      const data = await response.json();
-
-      if (data.success) {
-        setTemplates(data.templates);
-      }
-    } catch (error) {
-      console.error('Failed to load deduction templates:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadTemplates();
-  }, [selectedCompanyId]);
-
   const resetForm = () => {
     setFormData({
       deductionCode: '',
@@ -93,126 +63,101 @@ const DeductionsManagement: React.FC<DeductionsManagementProps> = ({
     setEditingTemplate(null);
   };
 
+  // Create handler using React Query mutation
   const handleCreate = async () => {
-    try {
-      const response = await fetch(`${API_URL}/api/deductions/templates`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          companyId: selectedCompanyId,
-          ...formData,
-          defaultAmount: formData.defaultAmount ? parseFloat(formData.defaultAmount.replace(/,/g, '')) : undefined,
-          defaultRate: formData.defaultRate ? parseFloat(formData.defaultRate) : undefined,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        addToast({
-          type: 'success',
-          title: 'Template Created',
-          description: 'Deduction template created successfully',
-        });
-        setShowCreateModal(false);
-        resetForm();
-        loadTemplates();
-      } else {
-        addToast({
-          type: 'error',
-          title: 'Creation Failed',
-          description: data.error || 'Failed to create template',
-        });
+    createMutation.mutate(
+      {
+        companyId: selectedCompanyId,
+        ...formData,
+        defaultAmount: formData.defaultAmount
+          ? parseFloat(formData.defaultAmount.replace(/,/g, ''))
+          : undefined,
+        defaultRate: formData.defaultRate ? parseFloat(formData.defaultRate) : undefined,
+      },
+      {
+        onSuccess: () => {
+          addToast({
+            type: 'success',
+            title: 'Template Created',
+            description: 'Deduction template created successfully',
+          });
+          setShowCreateModal(false);
+          resetForm();
+          // No need to manually reload - React Query does this automatically!
+        },
+        onError: (error: Error) => {
+          addToast({
+            type: 'error',
+            title: 'Creation Failed',
+            description: error.message || 'Failed to create template',
+          });
+        },
       }
-    } catch (error) {
-      console.error('Failed to create template:', error);
-      addToast({
-        type: 'error',
-        title: 'Creation Failed',
-        description: 'An unexpected error occurred',
-      });
-    }
+    );
   };
 
+  // Update handler using React Query mutation
   const handleUpdate = async () => {
     if (!editingTemplate) return;
 
-    try {
-      const response = await fetch(
-        `${API_URL}/api/deductions/template/${editingTemplate.id}`,
-        {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ...formData,
-            defaultAmount: formData.defaultAmount ? parseFloat(formData.defaultAmount.replace(/,/g, '')) : undefined,
-            defaultRate: formData.defaultRate ? parseFloat(formData.defaultRate) : undefined,
-          }),
-        }
-      );
-
-      const data = await response.json();
-
-      if (data.success) {
-        addToast({
-          type: 'success',
-          title: 'Template Updated',
-          description: 'Deduction template updated successfully',
-        });
-        setShowCreateModal(false);
-        resetForm();
-        loadTemplates();
-      } else {
-        addToast({
-          type: 'error',
-          title: 'Update Failed',
-          description: data.error || 'Failed to update template',
-        });
+    updateMutation.mutate(
+      {
+        id: editingTemplate.id,
+        companyId: selectedCompanyId,
+        ...formData,
+        defaultAmount: formData.defaultAmount
+          ? parseFloat(formData.defaultAmount.replace(/,/g, ''))
+          : undefined,
+        defaultRate: formData.defaultRate ? parseFloat(formData.defaultRate) : undefined,
+      },
+      {
+        onSuccess: () => {
+          addToast({
+            type: 'success',
+            title: 'Template Updated',
+            description: 'Deduction template updated successfully',
+          });
+          setShowCreateModal(false);
+          resetForm();
+          // Automatic cache update!
+        },
+        onError: (error: Error) => {
+          addToast({
+            type: 'error',
+            title: 'Update Failed',
+            description: error.message || 'Failed to update template',
+          });
+        },
       }
-    } catch (error) {
-      console.error('Failed to update template:', error);
-      addToast({
-        type: 'error',
-        title: 'Update Failed',
-        description: 'An unexpected error occurred',
-      });
-    }
+    );
   };
 
+  // Delete handler using React Query mutation
   const handleDelete = async (id: string) => {
     if (!confirm('Are you sure you want to delete this deduction template?')) {
       return;
     }
 
-    try {
-      const response = await fetch(`${API_URL}/api/deductions/template/${id}`, {
-        method: 'DELETE',
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        addToast({
-          type: 'success',
-          title: 'Template Deleted',
-          description: 'Deduction template deleted successfully',
-        });
-        loadTemplates();
-      } else {
-        addToast({
-          type: 'error',
-          title: 'Delete Failed',
-          description: data.error || 'Failed to delete template',
-        });
+    deleteMutation.mutate(
+      { id, companyId: selectedCompanyId },
+      {
+        onSuccess: () => {
+          addToast({
+            type: 'success',
+            title: 'Template Deleted',
+            description: 'Deduction template deleted successfully',
+          });
+          // Automatic cache update and re-render!
+        },
+        onError: (error: Error) => {
+          addToast({
+            type: 'error',
+            title: 'Delete Failed',
+            description: error.message || 'Failed to delete template',
+          });
+        },
       }
-    } catch (error) {
-      console.error('Failed to delete template:', error);
-      addToast({
-        type: 'error',
-        title: 'Delete Failed',
-        description: 'An unexpected error occurred',
-      });
-    }
+    );
   };
 
   const openEditModal = (template: DeductionTemplate) => {
@@ -566,7 +511,7 @@ const DeductionsManagement: React.FC<DeductionsManagementProps> = ({
         onClose={() => setShowBulkAssignModal(false)}
         onSuccess={() => {
           setShowBulkAssignModal(false);
-          loadTemplates(); // Refresh in case template usage changes
+          // No manual refresh needed - React Query handles cache invalidation automatically!
         }}
         companyId={selectedCompanyId}
         templates={templates}
