@@ -26,6 +26,7 @@ import BankFileGenerationModal from "./modals/BankFileGenerationModal";
 import { useToast } from "../../ui/toast";
 import { useUserId } from "../../../contexts/AuthContext";
 import { PayrollTableSkeleton, CompanyLoadingSkeleton, SummaryCardsSkeleton } from "./skeletons/PayrollSkeletons";
+import PayrollVirtualizedTable from "./PayrollVirtualizedTable";
 
 interface PayrollRecord {
   id: string;
@@ -411,6 +412,21 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
       return acc;
     }, {});
   }, [records]);
+
+  // Summary totals - MEMOIZED to prevent recalculation on every render
+  // These are expensive reduce operations across all filtered records
+  const summaryTotals = useMemo(() => {
+    return {
+      gross: filteredRecords.reduce((sum, r) => sum + Number(r.grossSalary), 0),
+      paye: filteredRecords.reduce((sum, r) => sum + Number(r.paye), 0),
+      nssf: filteredRecords.reduce((sum, r) => sum + Number(r.nssf), 0),
+      wht: filteredRecords.reduce((sum, r) => sum + Number(r.wht), 0),
+      savings: filteredRecords.reduce((sum, r) => sum + Number(r.savings), 0),
+      advance: filteredRecords.reduce((sum, r) => sum + Number(r.advanceRepayment), 0),
+      other: filteredRecords.reduce((sum, r) => sum + Number(r.otherDeductions), 0),
+      net: filteredRecords.reduce((sum, r) => sum + Number(r.netPay), 0),
+    };
+  }, [filteredRecords]);
 
   // Bulk Process: draft → processed
   const handleBulkProcess = async () => {
@@ -1050,159 +1066,81 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
           </div>
         </div>
       ) : (
-        <div className="bg-white rounded-lg shadow overflow-hidden">
-          <div className="px-6 py-4 border-b border-gray-200">
+        <div>
+          <div className="bg-white rounded-lg shadow px-6 py-4 mb-4">
             <h3 className="text-lg font-semibold text-gray-900">
               Payroll Records - {selectedPeriod}
             </h3>
           </div>
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-gray-50">
-                <tr>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Employee
-                  </th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Status
-                  </th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Function
-                  </th>
-                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Gross
-                  </th>
-                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    PAYE
-                  </th>
-                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    NSSF
-                  </th>
-                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    WHT
-                  </th>
-                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Personal Savings
-                  </th>
-                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Advance
-                  </th>
-                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Other
-                  </th>
-                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Net Pay
-                  </th>
-                  <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {loading ? (
-                  <PayrollTableSkeleton />
-                ) : filteredRecords.length === 0 ? (
-                  <tr>
-                    <td colSpan={12} className="px-6 py-12 text-center text-gray-500">
-                      No payroll records found for this period{statusFilter !== "all" ? ` with status: ${statusFilter}` : ""}.
-                    </td>
-                  </tr>
-                ) : (
-                  <>
-                    {filteredRecords.map((record) => (
-                      <tr key={record.id} className="hover:bg-gray-50">
-                        <td className="px-4 py-4 whitespace-nowrap">
-                          <div className="text-sm font-medium text-gray-900">
-                            {record.employee.firstName} {record.employee.lastName}
-                          </div>
-                          <div className="text-xs text-gray-500">{record.employee.employeeId}</div>
-                        </td>
-                        <td className="px-4 py-4 whitespace-nowrap">
-                          {getStatusBadge(record.status || "draft")}
-                        </td>
-                        <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-900">
-                          {record.employee.expenseClassification}
-                        </td>
-                        <td className="px-4 py-4 whitespace-nowrap text-sm text-right font-medium text-gray-900">
-                          {formatCurrency(Number(record.grossSalary))}
-                        </td>
-                        <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-600">
-                          {Number(record.paye) > 0 ? `-${formatCurrency(Number(record.paye))}` : "-"}
-                        </td>
-                        <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-600">
-                          {Number(record.nssf) > 0 ? `-${formatCurrency(Number(record.nssf))}` : "-"}
-                        </td>
-                        <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-600">
-                          {Number(record.wht) > 0 ? `-${formatCurrency(Number(record.wht))}` : "-"}
-                        </td>
-                        <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-600">
-                          {Number(record.savings) > 0 ? `-${formatCurrency(Number(record.savings))}` : "-"}
-                        </td>
-                        <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-orange-600">
-                          {Number(record.advanceRepayment) > 0 ? `-${formatCurrency(Number(record.advanceRepayment))}` : "-"}
-                        </td>
-                        <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-600">
-                          {Number(record.otherDeductions) > 0 ? `-${formatCurrency(Number(record.otherDeductions))}` : "-"}
-                        </td>
-                        <td className="px-4 py-4 whitespace-nowrap text-sm text-right font-semibold text-blue-600">
-                          {formatCurrency(Number(record.netPay))}
-                        </td>
-                        <td className="px-4 py-4 whitespace-nowrap text-center">
-                          <div className="flex items-center justify-center gap-2">
-                            <button
-                              onClick={() => handleViewPayslip(record)}
-                              className="text-blue-600 hover:text-blue-900"
-                              title="View payslip"
-                            >
-                              <Eye className="h-4 w-4" />
-                            </button>
-                            <button
-                              onClick={() => handleDeleteRecord(record)}
-                              className="text-red-600 hover:text-red-900"
-                              title="Delete this record"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                    {/* Totals Row */}
-                    <tr className="bg-gray-100 font-bold border-t-2 border-gray-400">
-                      <td className="px-4 py-4 text-sm text-gray-900" colSpan={3}>
-                        TOTALS ({filteredRecords.length} employees)
-                      </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-gray-900">
-                        {formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.grossSalary), 0))}
-                      </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-700">
-                        -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.paye), 0))}
-                      </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-700">
-                        -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.nssf), 0))}
-                      </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-700">
-                        -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.wht), 0))}
-                      </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-700">
-                        -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.savings), 0))}
-                      </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-orange-700">
-                        -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.advanceRepayment), 0))}
-                      </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-red-700">
-                        -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.otherDeductions), 0))}
-                      </td>
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right text-blue-700">
-                        {formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.netPay), 0))}
-                      </td>
-                      <td className="px-4 py-4"></td>
-                    </tr>
-                  </>
-                )}
-              </tbody>
-            </table>
-          </div>
+
+          {/* Virtualized Table - automatically uses virtualization for 100+ records */}
+          <PayrollVirtualizedTable
+            records={filteredRecords}
+            onViewPayslip={handleViewPayslip}
+            onDelete={(id) => handleDeleteRecord(filteredRecords.find(r => r.id === id)!)}
+            formatCurrency={formatCurrency}
+            getStatusBadge={getStatusBadge}
+            loading={loading}
+          />
+
+          {/* Totals Summary - displayed below table */}
+          {filteredRecords.length > 0 && (
+            <div className="mt-4 bg-gradient-to-r from-gray-100 to-gray-50 rounded-lg p-6 border-2 border-gray-300">
+              <h4 className="text-lg font-bold text-gray-900 mb-4">
+                Summary Totals ({filteredRecords.length} employees)
+              </h4>
+              <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                <div>
+                  <p className="text-xs text-gray-600 uppercase">Gross Salary</p>
+                  <p className="text-lg font-bold text-gray-900">
+                    {formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.grossSalary), 0))}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-red-600 uppercase">PAYE</p>
+                  <p className="text-lg font-bold text-red-700">
+                    -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.paye), 0))}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-red-600 uppercase">NSSF</p>
+                  <p className="text-lg font-bold text-red-700">
+                    -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.nssf), 0))}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-red-600 uppercase">WHT</p>
+                  <p className="text-lg font-bold text-red-700">
+                    -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.wht), 0))}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-red-600 uppercase">Savings</p>
+                  <p className="text-lg font-bold text-red-700">
+                    -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.savings), 0))}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-orange-600 uppercase">Advance</p>
+                  <p className="text-lg font-bold text-orange-700">
+                    -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.advanceRepayment), 0))}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-red-600 uppercase">Other</p>
+                  <p className="text-lg font-bold text-red-700">
+                    -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.otherDeductions), 0))}
+                  </p>
+                </div>
+                <div className="md:col-span-2 lg:col-span-1">
+                  <p className="text-xs text-blue-600 uppercase font-semibold">Net Pay</p>
+                  <p className="text-xl font-bold text-blue-700">
+                    {formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.netPay), 0))}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
