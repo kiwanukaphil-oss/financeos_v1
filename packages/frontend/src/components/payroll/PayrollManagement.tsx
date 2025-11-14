@@ -22,6 +22,7 @@ import DeductionsManagement from "./components/DeductionsManagement";
 import SalaryAdvances from "./components/SalaryAdvances";
 import PersonalSavings from "./components/PersonalSavings";
 import PendingPayrollsModal from "./components/modals/PendingPayrollsModal";
+import { PayrollErrorBoundary } from "./PayrollErrorBoundary";
 
 type PayrollTab = "employees" | "payroll" | "deductions" | "advances" | "savings" | "reconciliation" | "calculator" | "reports";
 type View = "company-selection" | "payroll-workspace";
@@ -164,42 +165,70 @@ const PayrollManagement = () => {
     switch (activeTab) {
       case "employees":
         return (
-          <EmployeeList
-            selectedCompanyId={selectedCompanyId}
-            onProcessPayroll={handleProcessPayroll}
-          />
+          <PayrollErrorBoundary section="employee-list" resetKeys={[selectedCompanyId]}>
+            <EmployeeList
+              selectedCompanyId={selectedCompanyId}
+              onProcessPayroll={handleProcessPayroll}
+            />
+          </PayrollErrorBoundary>
         );
       case "payroll":
         return (
-          <PayrollProcessing
-            selectedCompanyId={selectedCompanyId}
-            initialPeriod={selectedPeriod}
-          />
+          <PayrollErrorBoundary section="payroll-processing" resetKeys={[selectedCompanyId, selectedPeriod]}>
+            <PayrollProcessing
+              selectedCompanyId={selectedCompanyId}
+              initialPeriod={selectedPeriod}
+            />
+          </PayrollErrorBoundary>
         );
       case "deductions":
-        return <DeductionsManagement selectedCompanyId={selectedCompanyId} />;
+        return (
+          <PayrollErrorBoundary section="deductions" resetKeys={[selectedCompanyId]}>
+            <DeductionsManagement selectedCompanyId={selectedCompanyId} />
+          </PayrollErrorBoundary>
+        );
       case "advances":
-        return <SalaryAdvances companyId={selectedCompanyId} />;
+        return (
+          <PayrollErrorBoundary section="advances" resetKeys={[selectedCompanyId]}>
+            <SalaryAdvances companyId={selectedCompanyId} />
+          </PayrollErrorBoundary>
+        );
       case "savings":
         return (
-          <PersonalSavings
-            companyId={selectedCompanyId}
-            period={selectedPeriod}
-            setPeriod={setSelectedPeriod}
-          />
+          <PayrollErrorBoundary section="general" resetKeys={[selectedCompanyId, selectedPeriod]}>
+            <PersonalSavings
+              companyId={selectedCompanyId}
+              period={selectedPeriod}
+              setPeriod={setSelectedPeriod}
+            />
+          </PayrollErrorBoundary>
         );
       case "reconciliation":
-        return <PayrollReconciliation selectedCompanyId={selectedCompanyId} />;
+        return (
+          <PayrollErrorBoundary section="general" resetKeys={[selectedCompanyId]}>
+            <PayrollReconciliation selectedCompanyId={selectedCompanyId} />
+          </PayrollErrorBoundary>
+        );
       case "calculator":
-        return <PAYECalculator selectedCompanyId={selectedCompanyId} />;
+        return (
+          <PayrollErrorBoundary section="general" resetKeys={[selectedCompanyId]}>
+            <PAYECalculator selectedCompanyId={selectedCompanyId} />
+          </PayrollErrorBoundary>
+        );
       case "reports":
-        return <PayrollReports companyId={selectedCompanyId} />;
+        return (
+          <PayrollErrorBoundary section="reports" resetKeys={[selectedCompanyId]}>
+            <PayrollReports companyId={selectedCompanyId} />
+          </PayrollErrorBoundary>
+        );
       default:
         return (
-          <EmployeeList
-            selectedCompanyId={selectedCompanyId}
-            onProcessPayroll={handleProcessPayroll}
-          />
+          <PayrollErrorBoundary section="employee-list" resetKeys={[selectedCompanyId]}>
+            <EmployeeList
+              selectedCompanyId={selectedCompanyId}
+              onProcessPayroll={handleProcessPayroll}
+            />
+          </PayrollErrorBoundary>
         );
     }
   };
