@@ -138,7 +138,7 @@ export function VirtualizedTable<T>({
           <div
             key={column.key}
             style={{ width: column.width || 200 }}
-            className="px-4 py-3"
+            className={`px-4 py-3 ${column.className || ''}`}
           >
             {column.header}
           </div>

@@ -1728,4 +1728,236 @@ load();
   res.send(html);
 });
 
+/**
+ * GET /api/gl-upload/accounts/:accountId/ledger
+ * Get account ledger with opening balance, transactions, and closing balance
+ * Query params: startDate, endDate, companyId, filter (debit/credit/all)
+ */
+router.get(
+  "/accounts/:accountId/ledger",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    try {
+      const { accountId } = req.params;
+      const { startDate, endDate, companyId, filter } = req.query;
+
+      // Validate required parameters
+      if (!companyId || typeof companyId !== "string") {
+        return res.status(400).json({
+          success: false,
+          message: 'Missing required parameter "companyId"',
+        });
+      }
+
+      if (!startDate || typeof startDate !== "string") {
+        return res.status(400).json({
+          success: false,
+          message: 'Missing required parameter "startDate" (YYYY-MM-DD)',
+        });
+      }
+
+      if (!endDate || typeof endDate !== "string") {
+        return res.status(400).json({
+          success: false,
+          message: 'Missing required parameter "endDate" (YYYY-MM-DD)',
+        });
+      }
+
+      // Verify account exists and belongs to company
+      const account = await prisma.account.findUnique({
+        where: { id: accountId },
+        select: {
+          id: true,
+          companyId: true,
+          accountCode: true,
+          accountName: true,
+          accountType: true,
+          normalBalance: true,
+        },
+      });
+
+      if (!account) {
+        return res.status(404).json({
+          success: false,
+          message: "Account not found",
+        });
+      }
+
+      if (account.companyId !== companyId) {
+        return res.status(403).json({
+          success: false,
+          message: "Account does not belong to the specified company",
+        });
+      }
+
+      // Calculate opening balance (all transactions before start date)
+      const openingBalanceLines = await prisma.transactionLine.findMany({
+        where: {
+          accountId: accountId,
+          transaction: {
+            companyId: companyId,
+            transactionDate: {
+              lt: new Date(startDate),
+            },
+          },
+        },
+        select: {
+          debitAmountFunctional: true,
+          creditAmountFunctional: true,
+        },
+      });
+
+      const openingDebits = openingBalanceLines.reduce(
+        (sum, line) => sum + Number(line.debitAmountFunctional || 0),
+        0
+      );
+      const openingCredits = openingBalanceLines.reduce(
+        (sum, line) => sum + Number(line.creditAmountFunctional || 0),
+        0
+      );
+      const openingBalance = openingDebits - openingCredits;
+
+      // Fetch transactions in date range
+      const whereClause: any = {
+        accountId: accountId,
+        transaction: {
+          companyId: companyId,
+          transactionDate: {
+            gte: new Date(startDate),
+            lte: new Date(endDate),
+          },
+        },
+      };
+
+      // Apply debit/credit filter
+      if (filter === "debit") {
+        whereClause.debitAmountFunctional = { gt: 0 };
+      } else if (filter === "credit") {
+        whereClause.creditAmountFunctional = { gt: 0 };
+      }
+
+      const transactionLines = await prisma.transactionLine.findMany({
+        where: whereClause,
+        include: {
+          transaction: {
+            select: {
+              id: true,
+              transactionDate: true,
+              referenceNumber: true,
+              description: true,
+              sourceSystem: true,
+              period: true,
+              uploadBatchId: true,
+              lines: {
+                include: {
+                  account: {
+                    select: {
+                      id: true,
+                      accountCode: true,
+                      accountName: true,
+                      accountType: true,
+                    },
+                  },
+                },
+                orderBy: { lineNumber: "asc" },
+              },
+            },
+          },
+        },
+        orderBy: [
+          { transaction: { transactionDate: "asc" } },
+          { lineNumber: "asc" },
+        ],
+      });
+
+      // Calculate running balance and format transactions
+      let runningBalance = openingBalance;
+      const formattedTransactions = transactionLines.map((line) => {
+        const debit = Number(line.debitAmountFunctional || 0);
+        const credit = Number(line.creditAmountFunctional || 0);
+        runningBalance += debit - credit;
+
+        return {
+          lineId: line.id,
+          transactionId: line.transaction.id,
+          date: line.transaction.transactionDate,
+          reference: line.transaction.referenceNumber,
+          description: line.lineDescription || line.transaction.description,
+          debit: debit,
+          credit: credit,
+          balance: runningBalance,
+          period: line.transaction.period,
+          sourceSystem: line.transaction.sourceSystem,
+          uploadBatchId: line.transaction.uploadBatchId,
+          // Full journal entry for drill-down
+          journalEntry: {
+            id: line.transaction.id,
+            date: line.transaction.transactionDate,
+            reference: line.transaction.referenceNumber,
+            description: line.transaction.description,
+            lines: line.transaction.lines.map((l) => ({
+              id: l.id,
+              accountCode: l.account.accountCode,
+              accountName: l.account.accountName,
+              accountType: l.account.accountType,
+              description: l.lineDescription,
+              debit: Number(l.debitAmountFunctional || 0),
+              credit: Number(l.creditAmountFunctional || 0),
+              expenseFunction: l.expenseFunction,
+              revenueType: l.revenueType,
+              department: l.department,
+              projectCode: l.projectCode,
+            })),
+          },
+        };
+      });
+
+      const closingBalance = runningBalance;
+
+      // Calculate summary statistics
+      const totalDebits = transactionLines.reduce(
+        (sum, line) => sum + Number(line.debitAmountFunctional || 0),
+        0
+      );
+      const totalCredits = transactionLines.reduce(
+        (sum, line) => sum + Number(line.creditAmountFunctional || 0),
+        0
+      );
+
+      res.json({
+        success: true,
+        account: {
+          id: account.id,
+          accountCode: account.accountCode,
+          accountName: account.accountName,
+          accountType: account.accountType,
+          normalBalance: account.normalBalance,
+        },
+        dateRange: {
+          startDate,
+          endDate,
+        },
+        openingBalance,
+        closingBalance,
+        transactions: formattedTransactions,
+        summary: {
+          transactionCount: formattedTransactions.length,
+          totalDebits,
+          totalCredits,
+          netMovement: totalDebits - totalCredits,
+        },
+      });
+    } catch (error: any) {
+      console.error("Error fetching account ledger:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to fetch account ledger",
+        ...(process.env.NODE_ENV === "development" && {
+          error: error.stack,
+        }),
+      });
+    }
+  }
+);
+
 export default router;

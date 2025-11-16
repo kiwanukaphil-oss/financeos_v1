@@ -68,25 +68,25 @@ const PayrollManagement = () => {
   }, []);
 
   // Fetch draft/pending payroll status summary
-  useEffect(() => {
-    const fetchStatusSummary = async () => {
-      if (!selectedCompanyId || view !== "payroll-workspace") return;
+  const fetchStatusSummary = async () => {
+    if (!selectedCompanyId || view !== "payroll-workspace") return;
 
-      try {
-        const response = await fetch(`${API_URL}/api/payroll/status-summary/${selectedCompanyId}`);
-        const data = await response.json();
-        if (data.success) {
-          // Count draft and processed (pending approval) records
-          const draftCount = data.summary
-            .filter((item: any) => item.status === 'draft' || item.status === 'processed')
-            .reduce((sum: number, item: any) => sum + item._count, 0);
-          setDraftPayrollCount(draftCount);
-        }
-      } catch (error) {
-        console.error("Failed to fetch status summary:", error);
+    try {
+      const response = await fetch(`${API_URL}/api/payroll/status-summary/${selectedCompanyId}`);
+      const data = await response.json();
+      if (data.success) {
+        // Count draft and processed (pending approval) records
+        const draftCount = data.summary
+          .filter((item: any) => item.status === 'draft' || item.status === 'processed')
+          .reduce((sum: number, item: any) => sum + item._count, 0);
+        setDraftPayrollCount(draftCount);
       }
-    };
+    } catch (error) {
+      console.error("Failed to fetch status summary:", error);
+    }
+  };
 
+  useEffect(() => {
     fetchStatusSummary();
 
     // Refresh every 30 seconds when in payroll workspace
@@ -178,6 +178,7 @@ const PayrollManagement = () => {
             <PayrollProcessing
               selectedCompanyId={selectedCompanyId}
               initialPeriod={selectedPeriod}
+              onPayrollChange={fetchStatusSummary}
             />
           </PayrollErrorBoundary>
         );

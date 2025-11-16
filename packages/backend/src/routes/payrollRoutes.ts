@@ -96,6 +96,193 @@ router.get('/employees', async (req: Request, res: Response) => {
 });
 
 /**
+ * GET /api/payroll/employees/export
+ * Export employee list to Excel (with current filters applied)
+ * IMPORTANT: This route must be BEFORE /employees/:id to avoid matching "export" as an ID
+ */
+router.get('/employees/export', async (req: Request, res: Response) => {
+  try {
+    const { companyId, search, status, employmentType, expenseClassification } = req.query;
+
+    if (!companyId) {
+      return res.status(400).json({
+        success: false,
+        error: 'companyId is required',
+      });
+    }
+
+    // Get company details
+    const company = await prisma.company.findUnique({
+      where: { id: companyId as string },
+      select: { name: true },
+    });
+
+    if (!company) {
+      return res.status(404).json({
+        success: false,
+        error: 'Company not found',
+      });
+    }
+
+    // Build filter criteria (same as the GET /employees endpoint)
+    const where: any = {
+      companyId: companyId as string,
+    };
+
+    if (search) {
+      where.OR = [
+        { employeeId: { contains: search as string, mode: 'insensitive' } },
+        { firstName: { contains: search as string, mode: 'insensitive' } },
+        { lastName: { contains: search as string, mode: 'insensitive' } },
+        { email: { contains: search as string, mode: 'insensitive' } },
+      ];
+    }
+
+    if (status && status !== 'all') {
+      where.status = status as string;
+    }
+
+    if (employmentType && employmentType !== 'all') {
+      where.employmentType = employmentType as string;
+    }
+
+    if (expenseClassification && expenseClassification !== 'all') {
+      where.expenseClassification = expenseClassification as string;
+    }
+
+    // Fetch employees with bank details
+    const employees = await prisma.employee.findMany({
+      where,
+      include: {
+        bank: {
+          select: {
+            bankName: true,
+            sortCode: true,
+          },
+        },
+      },
+      orderBy: [
+        { status: 'asc' },
+        { lastName: 'asc' },
+        { firstName: 'asc' },
+      ],
+    });
+
+    // Create workbook
+    const wb = xlsx.utils.book_new();
+
+    // Prepare data for Excel
+    const headers = [
+      'Employee ID',
+      'First Name',
+      'Last Name',
+      'Email',
+      'Phone',
+      'TIN',
+      'NSSF Number',
+      'Gender',
+      'Hire Date',
+      'Job Title',
+      'Department',
+      'Employment Type',
+      'Expense Classification',
+      'Salary Type',
+      'Base Salary',
+      'Currency',
+      'Contract Start',
+      'Contract End',
+      'Status',
+      'Bank Name',
+      'Bank Sort Code',
+      'Bank Branch',
+      'Account Number',
+      'Account Name',
+      'Mobile Money Number',
+      'Mobile Money Provider',
+    ];
+
+    const rows = employees.map(emp => [
+      emp.employeeId,
+      emp.firstName,
+      emp.lastName,
+      emp.email || '',
+      emp.phone || '',
+      emp.tin || '',
+      emp.nssfNumber || '',
+      emp.gender || '',
+      emp.hireDate ? new Date(emp.hireDate).toISOString().split('T')[0] : '',
+      emp.jobTitle || '',
+      emp.department || '',
+      emp.employmentType === 'full_time' ? 'Full Time' : 'Contractor',
+      emp.expenseClassification,
+      emp.salaryType || '',
+      emp.baseSalary ? Number(emp.baseSalary) : '',
+      emp.currency || '',
+      emp.contractStartDate ? new Date(emp.contractStartDate).toISOString().split('T')[0] : '',
+      emp.contractEndDate ? new Date(emp.contractEndDate).toISOString().split('T')[0] : '',
+      emp.status.charAt(0).toUpperCase() + emp.status.slice(1),
+      emp.bank?.bankName || '',
+      emp.bank?.sortCode || '',
+      emp.bankBranch || '',
+      emp.bankAccountNumber || '',
+      emp.bankAccountName || '',
+      emp.mobileMoneyNumber || '',
+      emp.mobileMoneyName || '',
+    ]);
+
+    const data = [headers, ...rows];
+    const worksheet = xlsx.utils.aoa_to_sheet(data);
+
+    // Set column widths
+    worksheet['!cols'] = [
+      { wch: 15 }, // Employee ID
+      { wch: 15 }, // First Name
+      { wch: 15 }, // Last Name
+      { wch: 25 }, // Email
+      { wch: 15 }, // Phone
+      { wch: 15 }, // TIN
+      { wch: 15 }, // NSSF Number
+      { wch: 10 }, // Gender
+      { wch: 12 }, // Hire Date
+      { wch: 20 }, // Job Title
+      { wch: 15 }, // Department
+      { wch: 15 }, // Employment Type
+      { wch: 20 }, // Expense Classification
+      { wch: 12 }, // Salary Type
+      { wch: 15 }, // Base Salary
+      { wch: 10 }, // Currency
+      { wch: 12 }, // Contract Start
+      { wch: 12 }, // Contract End
+      { wch: 12 }, // Status
+      { wch: 25 }, // Bank Name
+      { wch: 12 }, // Bank Sort Code
+      { wch: 20 }, // Bank Branch
+      { wch: 18 }, // Account Number
+      { wch: 20 }, // Account Name
+      { wch: 18 }, // Mobile Money Number
+      { wch: 15 }, // Mobile Money Provider
+    ];
+
+    xlsx.utils.book_append_sheet(wb, worksheet, 'Employee List');
+
+    // Generate buffer
+    const buffer = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+
+    // Send file
+    const date = new Date().toISOString().split('T')[0];
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename=Employee_List_${company.name.replace(/[^a-zA-Z0-9]/g, '_')}_${date}.xlsx`);
+    res.send(buffer);
+  } catch (error) {
+    console.error('Employee export error:', error);
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to export employee list',
+    });
+  }
+});
+
+/**
  * GET /api/payroll/employees/:id
  * Get employee by ID
  */
@@ -213,7 +400,12 @@ router.get('/employees/template/:companyId', async (req: Request, res: Response)
     // Get company details for currency
     const company = await prisma.company.findUnique({
       where: { id: companyId },
-      select: { name: true, defaultPayrollCurrency: true, functionalCurrency: true },
+      select: {
+        name: true,
+        defaultPayrollCurrency: true,
+        functionalCurrency: true,
+        jurisdiction: true,
+      },
     });
 
     if (!company) {
@@ -224,6 +416,22 @@ router.get('/employees/template/:companyId', async (req: Request, res: Response)
     }
 
     const currency = company.defaultPayrollCurrency || company.functionalCurrency || 'USD';
+
+    // Fetch available banks for the company's jurisdiction
+    const banks = await prisma.bank.findMany({
+      where: {
+        isActive: true,
+        ...(company.jurisdiction ? { country: company.jurisdiction } : {}),
+      },
+      select: {
+        bankName: true,
+        sortCode: true,
+        country: true,
+      },
+      orderBy: {
+        bankName: 'asc',
+      },
+    });
 
     // Create workbook with instructions and template sheets
     const wb = xlsx.utils.book_new();
@@ -238,11 +446,15 @@ router.get('/employees/template/:companyId', async (req: Request, res: Response)
       ['3. Date format: YYYY-MM-DD (e.g., 2024-01-15)'],
       ['4. Employment Type: full_time (PAYE+NSSF) or contractor (WHT only)'],
       ['5. Expense Classification: R&D, S&M, or G&A'],
-      ['6. Salary Type: monthly, hourly, daily'],
-      ['7. Status: active or inactive'],
-      ['8. hasSavings: TRUE or FALSE'],
-      ['9. Currency: ' + currency],
-      ['10. Save the file and upload it through the employee management interface'],
+      ['6. Salary Type: monthly, hourly, or fixed_contract'],
+      ['7. Gender: Male, Female, or Other'],
+      ['8. Status: active or inactive'],
+      ['9. hasSavings: TRUE or FALSE'],
+      ['10. Mobile Money Provider: MTN, Airtel, or M-Pesa'],
+      ['11. Currency: ' + currency],
+      ['12. Bank Name: See "Available Banks" sheet for exact bank names to use'],
+      ['13. Copy the exact bank name from the "Available Banks" sheet to avoid errors'],
+      ['14. Save the file and upload it through the employee management interface'],
       [''],
       ['FIELD DESCRIPTIONS:'],
       ['employeeId* - Unique identifier for the employee (e.g., EMP001)'],
@@ -250,24 +462,27 @@ router.get('/employees/template/:companyId', async (req: Request, res: Response)
       ['lastName* - Employee last name'],
       ['email - Employee email address (optional)'],
       ['phone - Employee phone number (optional)'],
+      ['tin - Tax Identification Number (optional, recommended)'],
+      ['nssfNumber - NSSF Number (REQUIRED for full_time employees)'],
+      ['gender - Gender (Male/Female/Other, optional)'],
       ['hireDate* - Date employee was hired (YYYY-MM-DD)'],
       ['jobTitle - Job title or position (optional)'],
       ['department - Department name (optional)'],
       ['employmentType* - Type of employment: full_time (PAYE+NSSF) or contractor (WHT only)'],
       ['expenseClassification* - Expense classification: R&D (Research & Development), S&M (Sales & Marketing), or G&A (General & Administrative)'],
-      ['salaryType - Salary type (monthly/hourly/daily)'],
+      ['salaryType - Salary type: monthly, hourly, or fixed_contract (optional)'],
       ['baseSalary - Base salary amount (numbers only, no currency symbols)'],
       ['contractStartDate - Contract start date for contract employees (YYYY-MM-DD)'],
       ['contractEndDate - Contract end date for contract employees (YYYY-MM-DD)'],
       ['contractWarningDays - Days before contract expiry to show warning (default: 30)'],
       ['status - Employee status (active/inactive, default: active)'],
-      ['bankAccountName - Bank account holder name'],
-      ['bankAccountNumber - Bank account number'],
+      ['bankName* - Bank name (must match registered bank exactly)'],
       ['bankBranch - Bank branch name'],
-      ['bankName - Bank name'],
+      ['bankAccountNumber - Bank account number (10-20 digits)'],
+      ['bankAccountName - Bank account holder name'],
+      ['mobileMoneyNumber - Mobile money number (optional)'],
+      ['mobileMoneyName - Mobile money provider: MTN, Airtel, or M-Pesa (optional)'],
       ['hasSavings - Whether employee has savings deduction (TRUE/FALSE)'],
-      ['mobileMoneyName - Mobile money account name'],
-      ['mobileMoneyNumber - Mobile money number'],
       ['savingsAmount - Monthly savings amount if hasSavings is TRUE'],
     ];
 
@@ -282,6 +497,9 @@ router.get('/employees/template/:companyId', async (req: Request, res: Response)
       'lastName*',
       'email',
       'phone',
+      'tin',
+      'nssfNumber',
+      'gender',
       'hireDate*',
       'jobTitle',
       'department',
@@ -293,13 +511,13 @@ router.get('/employees/template/:companyId', async (req: Request, res: Response)
       'contractEndDate',
       'contractWarningDays',
       'status',
-      'bankAccountName',
-      'bankAccountNumber',
+      'bankName*',
       'bankBranch',
-      'bankName',
-      'hasSavings',
-      'mobileMoneyName',
+      'bankAccountNumber',
+      'bankAccountName',
       'mobileMoneyNumber',
+      'mobileMoneyName',
+      'hasSavings',
       'savingsAmount',
     ];
 
@@ -309,24 +527,27 @@ router.get('/employees/template/:companyId', async (req: Request, res: Response)
       'Doe',
       'john.doe@example.com',
       '+256700000000',
+      '1000123456',
+      'SF123456789',
+      'Male',
       '2024-01-15',
       'Software Engineer',
       'IT',
-      'permanent',
-      'opex',
+      'full_time',
+      'R&D',
       'monthly',
       '5000000',
       '',
       '',
       '30',
       'active',
+      'Stanbic Bank Uganda',
+      'Kampala Road Branch',
+      '9030012345678',
       'John Doe',
-      '1234567890',
-      'Main Branch',
-      'ABC Bank',
+      '256700000000',
+      'MTN',
       'FALSE',
-      '',
-      '',
       '',
     ];
 
@@ -337,6 +558,39 @@ router.get('/employees/template/:companyId', async (req: Request, res: Response)
     templateSheet['!cols'] = headers.map(() => ({ wch: 20 }));
 
     xlsx.utils.book_append_sheet(wb, templateSheet, 'Employee Data');
+
+    // Available Banks sheet - makes it easy to copy exact bank names
+    const bankHeaders = ['Bank Name', 'Sort Code', 'Country'];
+    const bankRows = banks.map(bank => [
+      bank.bankName,
+      bank.sortCode || '',
+      bank.country || '',
+    ]);
+
+    const banksData = [bankHeaders, ...bankRows];
+    const banksSheet = xlsx.utils.aoa_to_sheet(banksData);
+
+    // Set column widths for banks sheet
+    banksSheet['!cols'] = [
+      { wch: 40 }, // Bank Name
+      { wch: 15 }, // Sort Code
+      { wch: 20 }, // Country
+    ];
+
+    // Add header styling hint
+    if (banks.length === 0) {
+      const noBanksData = [
+        bankHeaders,
+        ['No banks available', '', ''],
+        ['', '', ''],
+        ['Please ensure banks are registered in the system before uploading employees.', '', ''],
+      ];
+      const noBanksSheet = xlsx.utils.aoa_to_sheet(noBanksData);
+      noBanksSheet['!cols'] = [{ wch: 60 }, { wch: 15 }, { wch: 20 }];
+      xlsx.utils.book_append_sheet(wb, noBanksSheet, 'Available Banks');
+    } else {
+      xlsx.utils.book_append_sheet(wb, banksSheet, 'Available Banks');
+    }
 
     // Generate buffer
     const buffer = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
@@ -378,7 +632,12 @@ router.post('/employees/bulk-upload', upload.single('file'), async (req: Request
     // Verify company exists
     const company = await prisma.company.findUnique({
       where: { id: companyId },
-      select: { id: true, defaultPayrollCurrency: true, functionalCurrency: true },
+      select: {
+        id: true,
+        defaultPayrollCurrency: true,
+        functionalCurrency: true,
+        jurisdiction: true,
+      },
     });
 
     if (!company) {
@@ -390,16 +649,73 @@ router.post('/employees/bulk-upload', upload.single('file'), async (req: Request
 
     const currency = company.defaultPayrollCurrency || company.functionalCurrency || 'USD';
 
+    // Fetch all banks for lookup (with jurisdiction filter if available)
+    const banks = await prisma.bank.findMany({
+      where: {
+        isActive: true,
+        ...(company.jurisdiction ? { country: company.jurisdiction } : {}),
+      },
+      select: {
+        id: true,
+        bankName: true,
+        sortCode: true,
+        country: true,
+      },
+    });
+
+    // Create a map for quick bank lookup by name (case-insensitive)
+    // Also create variations for fuzzy matching
+    const bankMap = new Map<string, string>();
+    const bankVariations = new Map<string, { id: string; originalName: string }>();
+
+    banks.forEach(bank => {
+      const normalizedName = bank.bankName.toLowerCase().trim();
+      bankMap.set(normalizedName, bank.id);
+
+      // Create additional search variations for fuzzy matching
+      // Remove common suffixes and variations
+      const variations = [
+        normalizedName,
+        normalizedName.replace(/\s+(bank|ltd|limited|uganda|kenya|tanzania|plc|inc)\b/gi, '').trim(),
+        normalizedName.replace(/[^a-z0-9]/g, ''), // Remove all special characters
+        normalizedName.replace(/\s+/g, ''), // Remove all spaces
+      ];
+
+      variations.forEach(variation => {
+        if (variation) {
+          bankVariations.set(variation, { id: bank.id, originalName: bank.bankName });
+        }
+      });
+    });
+
     // Parse Excel file
     const workbook = xlsx.read(req.file.buffer, { type: 'buffer' });
-    const sheetName = workbook.SheetNames.find(name => name === 'Employee Data') || workbook.SheetNames[0];
+
+    // Look for the "Employee Data" sheet specifically
+    const sheetName = workbook.SheetNames.find(name => name === 'Employee Data');
+
+    if (!sheetName) {
+      return res.status(400).json({
+        success: false,
+        error: 'No "Employee Data" sheet found in Excel file. Please ensure you are using the correct template with an "Employee Data" sheet.',
+      });
+    }
+
     const worksheet = workbook.Sheets[sheetName];
+
+    if (!worksheet) {
+      return res.status(400).json({
+        success: false,
+        error: 'Could not read "Employee Data" sheet',
+      });
+    }
+
     const data: any[] = xlsx.utils.sheet_to_json(worksheet);
 
     if (data.length === 0) {
       return res.status(400).json({
         success: false,
-        error: 'No data found in Excel file',
+        error: 'No employee data found in Excel file. Please add at least one employee to the "Employee Data" sheet.',
       });
     }
 
@@ -417,11 +733,55 @@ router.post('/employees/bulk-upload', upload.single('file'), async (req: Request
 
       try {
         // Validate required fields
-        const requiredFields = ['employeeId*', 'firstName*', 'lastName*', 'hireDate*', 'employmentType*', 'expenseClassification*'];
+        const requiredFields = ['employeeId*', 'firstName*', 'lastName*', 'hireDate*', 'employmentType*', 'expenseClassification*', 'bankName*'];
         const missingFields = requiredFields.filter(field => !row[field] || String(row[field]).trim() === '');
 
         if (missingFields.length > 0) {
           throw new Error(`Missing required fields: ${missingFields.join(', ')}`);
+        }
+
+        // Validate gender if provided
+        const validGenders = ['male', 'female', 'other', ''];
+        const gender = row['gender'] ? String(row['gender']).toLowerCase().trim() : '';
+        if (gender && !validGenders.includes(gender)) {
+          throw new Error(`Invalid gender. Must be one of: Male, Female, or Other`);
+        }
+
+        // Lookup bank ID from bank name with fuzzy matching
+        const bankName = String(row['bankName*']).trim();
+        const normalizedBankName = bankName.toLowerCase().trim();
+
+        // Try exact match first
+        let bankId = bankMap.get(normalizedBankName);
+        let matchedBankName = bankName;
+
+        // If no exact match, try fuzzy matching
+        if (!bankId) {
+          // Try variations
+          const searchVariations = [
+            normalizedBankName.replace(/\s+(bank|ltd|limited|uganda|kenya|tanzania|plc|inc)\b/gi, '').trim(),
+            normalizedBankName.replace(/[^a-z0-9]/g, ''),
+            normalizedBankName.replace(/\s+/g, ''),
+          ];
+
+          for (const variation of searchVariations) {
+            const match = bankVariations.get(variation);
+            if (match) {
+              bankId = match.id;
+              matchedBankName = match.originalName;
+              console.log(`Fuzzy matched "${bankName}" to "${matchedBankName}"`);
+              break;
+            }
+          }
+        }
+
+        if (!bankId) {
+          // Provide helpful error with available banks
+          const availableBanks = banks.slice(0, 5).map(b => b.bankName).join(', ');
+          const moreBanks = banks.length > 5 ? ` and ${banks.length - 5} more` : '';
+          throw new Error(
+            `Bank not found: "${bankName}". Please check the "Available Banks" sheet. Available: ${availableBanks}${moreBanks}`
+          );
         }
 
         // Check if employee ID already exists
@@ -466,6 +826,11 @@ router.post('/employees/bulk-upload', upload.single('file'), async (req: Request
           throw new Error(`Invalid employment type. Must be either: full_time or contractor`);
         }
 
+        // Validate NSSF number is provided for full_time employees
+        if (employmentType === 'full_time' && (!row['nssfNumber'] || String(row['nssfNumber']).trim() === '')) {
+          throw new Error(`NSSF number is required for full_time employees`);
+        }
+
         // Validate expense classification
         const validExpenseClassifications = ['r&d', 's&m', 'g&a'];
         const rawExpenseClassification = String(row['expenseClassification*']).toLowerCase().trim();
@@ -474,6 +839,20 @@ router.post('/employees/bulk-upload', upload.single('file'), async (req: Request
         }
         // Convert to proper case for database (R&D, S&M, G&A)
         const expenseClassification = rawExpenseClassification.toUpperCase();
+
+        // Validate salary type if provided
+        const validSalaryTypes = ['monthly', 'hourly', 'fixed_contract', ''];
+        const salaryType = row['salaryType'] ? String(row['salaryType']).toLowerCase().trim() : '';
+        if (salaryType && !validSalaryTypes.includes(salaryType)) {
+          throw new Error(`Invalid salary type. Must be one of: monthly, hourly, or fixed_contract`);
+        }
+
+        // Validate mobile money provider if provided
+        const validMobileMoneyProviders = ['mtn', 'airtel', 'm-pesa', ''];
+        const mobileMoneyName = row['mobileMoneyName'] ? String(row['mobileMoneyName']).toLowerCase().trim() : '';
+        if (mobileMoneyName && !validMobileMoneyProviders.includes(mobileMoneyName)) {
+          throw new Error(`Invalid mobile money provider. Must be one of: MTN, Airtel, or M-Pesa`);
+        }
 
         // Parse boolean
         const parseBoolean = (value: any): boolean => {
@@ -490,24 +869,27 @@ router.post('/employees/bulk-upload', upload.single('file'), async (req: Request
           lastName: String(row['lastName*']).trim(),
           email: row['email'] ? String(row['email']).trim() : null,
           phone: row['phone'] ? String(row['phone']).trim() : null,
+          tin: row['tin'] ? String(row['tin']).trim() : null,
+          nssfNumber: row['nssfNumber'] ? String(row['nssfNumber']).trim() : null,
+          gender: gender ? gender.charAt(0).toUpperCase() + gender.slice(1) : null,
           hireDate: hireDate,
           jobTitle: row['jobTitle'] ? String(row['jobTitle']).trim() : null,
           department: row['department'] ? String(row['department']).trim() : null,
           employmentType: employmentType,
           expenseClassification: expenseClassification,
-          salaryType: row['salaryType'] ? String(row['salaryType']).toLowerCase().trim() : null,
+          salaryType: salaryType || null,
           baseSalary: row['baseSalary'] ? parseFloat(String(row['baseSalary']).replace(/[^0-9.-]/g, '')) : null,
           currency: currency,
           contractStartDate: parseDate(row['contractStartDate']),
           contractEndDate: parseDate(row['contractEndDate']),
           contractWarningDays: row['contractWarningDays'] ? parseInt(String(row['contractWarningDays'])) : 30,
           status: row['status'] ? String(row['status']).toLowerCase().trim() : 'active',
+          bankId: bankId,
           bankAccountName: row['bankAccountName'] ? String(row['bankAccountName']).trim() : null,
           bankAccountNumber: row['bankAccountNumber'] ? String(row['bankAccountNumber']).trim() : null,
           bankBranch: row['bankBranch'] ? String(row['bankBranch']).trim() : null,
-          bankName: row['bankName'] ? String(row['bankName']).trim() : null,
           hasSavings: row['hasSavings'] ? parseBoolean(row['hasSavings']) : false,
-          mobileMoneyName: row['mobileMoneyName'] ? String(row['mobileMoneyName']).trim() : null,
+          mobileMoneyName: mobileMoneyName ? mobileMoneyName.toUpperCase() : null,
           mobileMoneyNumber: row['mobileMoneyNumber'] ? String(row['mobileMoneyNumber']).trim() : null,
           savingsAmount: row['savingsAmount'] ? parseFloat(String(row['savingsAmount']).replace(/[^0-9.-]/g, '')) : null,
         };
@@ -1789,6 +2171,97 @@ router.get('/period-summary/:companyId/:period', async (req: Request, res: Respo
 });
 
 /**
+ * GET /api/payroll/period-report-summary/:companyId/:period
+ * Get detailed payroll summary for monthly report (with breakdowns by function, status, and deductions)
+ */
+router.get('/period-report-summary/:companyId/:period', async (req: Request, res: Response) => {
+  try {
+    const { companyId, period } = req.params;
+
+    // Get all payroll records for the period
+    const records = await prisma.payrollRecord.findMany({
+      where: {
+        companyId,
+        period,
+        isReversed: false,
+      },
+      include: {
+        employee: {
+          select: {
+            expenseClassification: true,
+          },
+        },
+      },
+    });
+
+    // Calculate totals
+    const totalEmployees = records.length;
+    const totalGrossSalary = records.reduce((sum, r) => sum + Number(r.grossSalary), 0);
+    const totalNSSF = records.reduce((sum, r) => sum + Number(r.nssf), 0);
+    const totalPAYE = records.reduce((sum, r) => sum + Number(r.paye), 0);
+    const totalWHT = records.reduce((sum, r) => sum + Number(r.wht || 0), 0);
+    const totalSavings = records.reduce((sum, r) => sum + Number(r.savings || 0), 0);
+    const totalAdvanceRepayment = records.reduce((sum, r) => sum + Number(r.advanceRepayment || 0), 0);
+    const totalOtherDeductions = records.reduce((sum, r) => sum + Number(r.otherDeductions || 0), 0);
+    const totalNetPay = records.reduce((sum, r) => sum + Number(r.netPay), 0);
+
+    // Group by function
+    const byFunction: Record<string, any> = {};
+    records.forEach((record) => {
+      const func = record.employee.expenseClassification || 'Unclassified';
+      if (!byFunction[func]) {
+        byFunction[func] = {
+          function: func,
+          employeeCount: 0,
+          totalGross: 0,
+          totalNet: 0,
+        };
+      }
+      byFunction[func].employeeCount++;
+      byFunction[func].totalGross += Number(record.grossSalary);
+      byFunction[func].totalNet += Number(record.netPay);
+    });
+
+    // Group by status
+    const byStatus: Record<string, any> = {};
+    records.forEach((record) => {
+      if (!byStatus[record.status]) {
+        byStatus[record.status] = {
+          status: record.status,
+          count: 0,
+        };
+      }
+      byStatus[record.status].count++;
+    });
+
+    const summary = {
+      period,
+      employeeCount: totalEmployees,
+      totalGrossSalary,
+      totalNSSF,
+      totalPAYE,
+      totalWHT,
+      totalSavings,
+      totalAdvanceRepayment,
+      totalOtherDeductions,
+      totalNetPay,
+      byFunction: Object.values(byFunction),
+      byStatus: Object.values(byStatus),
+    };
+
+    res.json({
+      success: true,
+      summary,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to get period report summary',
+    });
+  }
+});
+
+/**
  * GET /api/payroll/periods/processed/:companyId
  * Get list of periods that have payroll records (any status)
  */
@@ -2166,14 +2639,39 @@ router.post('/personal-savings/bulk-upload', upload.single('file'), async (req: 
 
     // Parse the Excel file
     const workbook = xlsx.read(req.file.buffer);
-    const sheetName = workbook.SheetNames[0];
+
+    // Look for the "Deductions Data" sheet specifically
+    let sheetName = 'Deductions Data';
+    if (!workbook.SheetNames.includes(sheetName)) {
+      // Fallback: try to find a sheet with "deduction" in the name (case-insensitive)
+      const deductionSheet = workbook.SheetNames.find(name =>
+        name.toLowerCase().includes('deduction')
+      );
+      if (deductionSheet) {
+        sheetName = deductionSheet;
+      } else {
+        // Last resort: use first sheet that's not "Instructions"
+        const nonInstructionSheet = workbook.SheetNames.find(name =>
+          !name.toLowerCase().includes('instruction')
+        );
+        if (nonInstructionSheet) {
+          sheetName = nonInstructionSheet;
+        } else {
+          return res.status(400).json({
+            success: false,
+            error: 'Could not find data sheet in the uploaded file. Please use the template provided by the system.',
+          });
+        }
+      }
+    }
+
     const worksheet = workbook.Sheets[sheetName];
     const rows = xlsx.utils.sheet_to_json(worksheet);
 
     if (rows.length === 0) {
       return res.status(400).json({
         success: false,
-        error: 'No data found in file',
+        error: 'No data found in file. Please ensure the "Deductions Data" sheet contains employee records.',
       });
     }
 
@@ -2996,6 +3494,265 @@ router.get('/configuration-summary/:companyId', async (req: Request, res: Respon
     res.status(500).json({
       success: false,
       error: error instanceof Error ? error.message : 'Failed to get configuration summary',
+    });
+  }
+});
+
+/**
+ * GET /api/payroll/transactions-report/:period
+ * Generate bank-grouped transactions report for approved payroll
+ * Used by bank authorizers to process payments
+ */
+router.get('/transactions-report/:period', async (req: Request, res: Response) => {
+  try {
+    const { period } = req.params;
+    const { companyId } = req.query;
+
+    if (!companyId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Company ID is required',
+      });
+    }
+
+    if (!isValidPeriod(period)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid period format. Use YYYY-MM',
+      });
+    }
+
+    // Get company details and payment config
+    const company = await prisma.company.findUnique({
+      where: { id: companyId as string },
+      select: {
+        name: true,
+        paymentConfig: {
+          include: {
+            primaryBank: true,
+          },
+        },
+      },
+    });
+
+    if (!company) {
+      return res.status(404).json({
+        success: false,
+        error: 'Company not found',
+      });
+    }
+
+    // Get the primary savings bank name from company config
+    // Fallback to 'Stanbic Bank Uganda Ltd' if not configured
+    const savingsBankName = company.paymentConfig?.primaryBank?.bankName || 'Stanbic Bank Uganda Ltd';
+
+    // Get all approved records for the period
+    const records = await prisma.payrollRecord.findMany({
+      where: {
+        period,
+        companyId: companyId as string,
+        status: 'approved',
+      },
+      include: {
+        employee: {
+          include: {
+            bank: true,
+          },
+        },
+      },
+      orderBy: [
+        { employee: { bank: { bankName: 'asc' } } },
+        { employee: { lastName: 'asc' } },
+        { employee: { firstName: 'asc' } },
+      ],
+    });
+
+    if (records.length === 0) {
+      return res.status(404).json({
+        success: false,
+        error: 'No approved payroll records found for this period',
+      });
+    }
+
+    // Group records by bank
+    const bankGroups = new Map<string, any[]>();
+
+    records.forEach((record) => {
+      const bankName = record.employee.bank?.bankName || 'Unknown Bank';
+
+      if (!bankGroups.has(bankName)) {
+        bankGroups.set(bankName, []);
+      }
+
+      // Add salary payment
+      bankGroups.get(bankName)!.push({
+        firstName: record.employee.firstName,
+        lastName: record.employee.lastName,
+        netPay: Number(record.netPay),
+        bank: bankName,
+        type: 'Salary',
+      });
+
+      // Add voluntary savings if present
+      // IMPORTANT: All voluntary savings are paid to the primary bank (from company payment config)
+      if (record.savings && Number(record.savings) > 0) {
+        // Create the savings bank group if it doesn't exist
+        if (!bankGroups.has(savingsBankName)) {
+          bankGroups.set(savingsBankName, []);
+        }
+
+        bankGroups.get(savingsBankName)!.push({
+          firstName: 'Voluntary Saving',
+          lastName: `${record.employee.firstName} ${record.employee.lastName}`,
+          netPay: Number(record.savings),
+          bank: savingsBankName,
+          type: 'Savings',
+        });
+      }
+    });
+
+    // Create Excel workbook
+    const workbook = xlsx.utils.book_new();
+
+    // ============================================================================
+    // TAB 1: Summary View (2 Groups - Primary Bank vs Other Banks)
+    // ============================================================================
+    const summaryData: any[][] = [];
+
+    const primaryBankTransactions: any[] = [];
+    const otherBanksTransactions: any[] = [];
+
+    // Group into primary vs others based on company's primary bank
+    bankGroups.forEach((transactions, bankName) => {
+      // Check if this bank matches the primary savings bank
+      if (bankName === savingsBankName) {
+        primaryBankTransactions.push(...transactions);
+      } else {
+        otherBanksTransactions.push(...transactions);
+      }
+    });
+
+    // Add title and period
+    summaryData.push([period]);
+    summaryData.push([]);
+    summaryData.push([`${company.name} Payroll Transactions ${period} - Summary`]);
+    summaryData.push([]);
+
+    // Primary Bank Section
+    if (primaryBankTransactions.length > 0) {
+      const primaryTotal = primaryBankTransactions.reduce((sum, t) => sum + t.netPay, 0);
+
+      summaryData.push(['First Name', 'Last Name', 'Net Pay', 'Bank']);
+
+      primaryBankTransactions.forEach((transaction) => {
+        summaryData.push([
+          transaction.firstName,
+          transaction.lastName,
+          transaction.netPay,
+          transaction.bank,
+        ]);
+      });
+
+      summaryData.push(['Total', '', primaryTotal, '']);
+      summaryData.push([]);
+      summaryData.push([]);
+    }
+
+    // Other Banks Section
+    if (otherBanksTransactions.length > 0) {
+      const otherTotal = otherBanksTransactions.reduce((sum, t) => sum + t.netPay, 0);
+
+      summaryData.push(['First Name', 'Last Name', 'Net Pay', 'Bank']);
+
+      otherBanksTransactions.forEach((transaction) => {
+        summaryData.push([
+          transaction.firstName,
+          transaction.lastName,
+          transaction.netPay,
+          transaction.bank,
+        ]);
+      });
+
+      summaryData.push(['Total', '', otherTotal, '']);
+    }
+
+    // Create summary worksheet
+    const summaryWorksheet = xlsx.utils.aoa_to_sheet(summaryData);
+    summaryWorksheet['!cols'] = [
+      { wch: 20 }, // First Name
+      { wch: 20 }, // Last Name
+      { wch: 15 }, // Net Pay
+      { wch: 20 }, // Bank
+    ];
+    xlsx.utils.book_append_sheet(workbook, summaryWorksheet, 'Summary');
+
+    // ============================================================================
+    // TAB 2: Detailed View (All Individual Banks)
+    // ============================================================================
+    const detailedData: any[][] = [];
+
+    // Add title and period
+    detailedData.push([period]);
+    detailedData.push([]);
+    detailedData.push([`${company.name} Payroll Transactions ${period} - Detailed`]);
+    detailedData.push([]);
+
+    // Add data for each bank group
+    const sortedBanks = Array.from(bankGroups.keys()).sort();
+
+    sortedBanks.forEach((bankName, index) => {
+      const transactions = bankGroups.get(bankName)!;
+      const total = transactions.reduce((sum, t) => sum + t.netPay, 0);
+
+      // Add group header
+      detailedData.push(['First Name', 'Last Name', 'Net Pay', 'Bank']);
+
+      // Add transactions
+      transactions.forEach((transaction) => {
+        detailedData.push([
+          transaction.firstName,
+          transaction.lastName,
+          transaction.netPay,
+          transaction.bank,
+        ]);
+      });
+
+      // Add total row
+      detailedData.push(['Total', '', total, '']);
+
+      // Add spacing between groups (except for last group)
+      if (index < sortedBanks.length - 1) {
+        detailedData.push([]);
+        detailedData.push([]);
+      }
+    });
+
+    // Create detailed worksheet
+    const detailedWorksheet = xlsx.utils.aoa_to_sheet(detailedData);
+    detailedWorksheet['!cols'] = [
+      { wch: 20 }, // First Name
+      { wch: 20 }, // Last Name
+      { wch: 15 }, // Net Pay
+      { wch: 20 }, // Bank
+    ];
+    xlsx.utils.book_append_sheet(workbook, detailedWorksheet, 'Detailed');
+
+    // Generate Excel buffer
+    const excelBuffer = xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+
+    // Set response headers
+    const filename = `Payroll_Transactions_${company.name.replace(/[^a-zA-Z0-9]/g, '_')}_${period}.xlsx`;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', excelBuffer.length);
+
+    // Send file
+    res.send(excelBuffer);
+  } catch (error) {
+    console.error('Transaction report generation error:', error);
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to generate transaction report',
     });
   }
 });

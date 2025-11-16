@@ -14,7 +14,9 @@ import {
   CreditCard,
   FileWarning,
   RefreshCw,
+  Eye,
 } from "lucide-react";
+import MonthlyPayrollReportModal from "./modals/MonthlyPayrollReportModal";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
@@ -59,12 +61,27 @@ const PayrollReports: React.FC<PayrollReportsProps> = ({ companyId }) => {
   const [employeeWarnings, setEmployeeWarnings] = useState<EmployeeWarning[]>([]);
   const [configSummary, setConfigSummary] = useState<ConfigurationSummary | null>(null);
   const [loading, setLoading] = useState(false);
+  const [viewingReportPeriod, setViewingReportPeriod] = useState<string | null>(null);
+  const [companyName, setCompanyName] = useState<string>("");
 
   useEffect(() => {
     if (companyId) {
       loadReportData();
+      loadCompanyName();
     }
   }, [companyId]);
+
+  const loadCompanyName = async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/companies/${companyId}`);
+      const data = await response.json();
+      if (data.success && data.company) {
+        setCompanyName(data.company.name);
+      }
+    } catch (error) {
+      console.error("Failed to load company name:", error);
+    }
+  };
 
   const loadReportData = async () => {
     setLoading(true);
@@ -341,6 +358,9 @@ const PayrollReports: React.FC<PayrollReportsProps> = ({ companyId }) => {
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
                   Bank Files
                 </th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                  Actions
+                </th>
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
@@ -374,6 +394,17 @@ const PayrollReports: React.FC<PayrollReportsProps> = ({ companyId }) => {
                       <span className="text-sm text-gray-400">-</span>
                     )}
                   </td>
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    {period.totalEmployees > 0 && (
+                      <button
+                        onClick={() => setViewingReportPeriod(period.period)}
+                        className="flex items-center px-3 py-1.5 text-sm text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors"
+                      >
+                        <Eye className="h-4 w-4 mr-1.5" />
+                        View Report
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -387,6 +418,16 @@ const PayrollReports: React.FC<PayrollReportsProps> = ({ companyId }) => {
           </div>
         )}
       </div>
+
+      {/* Monthly Payroll Report Modal */}
+      {viewingReportPeriod && companyName && (
+        <MonthlyPayrollReportModal
+          period={viewingReportPeriod}
+          companyId={companyId}
+          companyName={companyName}
+          onClose={() => setViewingReportPeriod(null)}
+        />
+      )}
     </div>
   );
 };

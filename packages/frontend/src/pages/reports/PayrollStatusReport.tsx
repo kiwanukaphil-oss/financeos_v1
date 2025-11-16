@@ -23,7 +23,9 @@ import {
   UserX,
   FileWarning,
   ArrowLeft,
+  Eye,
 } from "lucide-react";
+import MonthlyPayrollReportModal from "../../components/payroll/components/modals/MonthlyPayrollReportModal";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
@@ -76,6 +78,7 @@ const PayrollStatusReport: React.FC<PayrollStatusReportProps> = () => {
   const [loading, setLoading] = useState(false);
   const [expandedPeriod, setExpandedPeriod] = useState<string | null>(null);
   const [view, setView] = useState<"company-selection" | "report">("company-selection");
+  const [viewingReportPeriod, setViewingReportPeriod] = useState<string | null>(null);
 
   // Load companies
   useEffect(() => {
@@ -444,6 +447,9 @@ const PayrollStatusReport: React.FC<PayrollStatusReportProps> = () => {
                       <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
                         Bank Files
                       </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                        Actions
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="bg-white divide-y divide-gray-200">
@@ -477,6 +483,17 @@ const PayrollStatusReport: React.FC<PayrollStatusReportProps> = () => {
                             <span className="text-sm text-gray-400">-</span>
                           )}
                         </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          {period.totalEmployees > 0 && (
+                            <button
+                              onClick={() => setViewingReportPeriod(period.period)}
+                              className="flex items-center px-3 py-1.5 text-sm text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors"
+                            >
+                              <Eye className="h-4 w-4 mr-1.5" />
+                              View Report
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -493,6 +510,16 @@ const PayrollStatusReport: React.FC<PayrollStatusReportProps> = () => {
           </div>
         )}
       </div>
+
+      {/* Monthly Payroll Report Modal */}
+      {viewingReportPeriod && selectedCompany && (
+        <MonthlyPayrollReportModal
+          period={viewingReportPeriod}
+          companyId={selectedCompanyId}
+          companyName={selectedCompany.name}
+          onClose={() => setViewingReportPeriod(null)}
+        />
+      )}
     </div>
   );
 };

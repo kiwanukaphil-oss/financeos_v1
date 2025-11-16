@@ -15,6 +15,9 @@ import {
   DollarSign,
   Play,
   MinusCircle,
+  FileDown,
+  ChevronDown,
+  FileSpreadsheet,
 } from "lucide-react";
 import EmployeeDeductionsModal from "./EmployeeDeductionsModal";
 import EmployeeFormModal from "./modals/EmployeeFormModal";
@@ -94,6 +97,8 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [uploadResults, setUploadResults] = useState<any | null>(null);
   const [processedPeriods, setProcessedPeriods] = useState<string[]>([]);
+  const [showImportExportMenu, setShowImportExportMenu] = useState(false);
+  const [showBulkActionsMenu, setShowBulkActionsMenu] = useState(false);
 
   const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
@@ -428,6 +433,22 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
     loadStats();
   }, [loadEmployees, loadStats]); // Now safe to use in dependencies!
 
+  // Close dropdowns when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as HTMLElement;
+      if (!target.closest('.dropdown-menu')) {
+        setShowImportExportMenu(false);
+        setShowBulkActionsMenu(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, []);
+
   const handleDelete = async (id: string) => {
     if (!confirm("Are you sure you want to delete this employee?")) return;
 
@@ -486,12 +507,61 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
         title: "Template Downloaded",
         description: "Excel template has been downloaded successfully",
       });
+      setShowImportExportMenu(false);
     } catch (error) {
       console.error("Failed to download template:", error);
       addToast({
         type: "error",
         title: "Download Failed",
         description: "Failed to download employee template",
+      });
+    }
+  };
+
+  const handleExportEmployeeList = async () => {
+    try {
+      // Build query params for current filters
+      const params = new URLSearchParams({
+        companyId: selectedCompanyId,
+      });
+
+      if (searchTerm) params.append("search", searchTerm);
+      if (filterStatus !== "all") params.append("status", filterStatus);
+      if (filterType !== "all") params.append("employmentType", filterType);
+      if (filterFunction !== "all") params.append("expenseClassification", filterFunction);
+
+      const response = await fetch(`${API_URL}/api/payroll/employees/export?${params}`);
+
+      if (!response.ok) {
+        throw new Error('Failed to export employee list');
+      }
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+
+      // Generate filename with current date
+      const date = new Date().toISOString().split('T')[0];
+      a.download = `Employee_List_${date}.xlsx`;
+
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+
+      addToast({
+        type: "success",
+        title: "Employee List Exported",
+        description: `${employees.length} employees exported successfully`,
+      });
+      setShowImportExportMenu(false);
+    } catch (error) {
+      console.error("Failed to export employee list:", error);
+      addToast({
+        type: "error",
+        title: "Export Failed",
+        description: "Failed to export employee list",
       });
     }
   };
@@ -680,40 +750,98 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
             </select>
           </div>
 
-          <div className="flex space-x-2">
-            <button
-              onClick={() => {
-                const today = new Date();
-                const currentPeriod = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
-                setBulkProcessPeriod(currentPeriod);
-                setShowBulkProcessModal(true);
-              }}
-              className="flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
-            >
-              <Play className="h-4 w-4 mr-2" />
-              Process All Employees
-            </button>
-            <button
-              onClick={handleDownloadTemplate}
-              className="flex items-center px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors"
-            >
-              <Download className="h-4 w-4 mr-2" />
-              Download Template
-            </button>
-            <label className="flex items-center px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 transition-colors cursor-pointer">
-              <Upload className="h-4 w-4 mr-2" />
-              {uploadingFile ? "Uploading..." : "Upload Excel"}
-              <input
-                type="file"
-                accept=".xlsx,.xls"
-                onChange={handleFileUpload}
-                disabled={uploadingFile || !selectedCompanyId}
-                className="hidden"
-              />
-            </label>
+          <div className="flex flex-wrap gap-2">
+            {/* Bulk Actions Dropdown */}
+            <div className="relative dropdown-menu">
+              <button
+                onClick={() => setShowBulkActionsMenu(!showBulkActionsMenu)}
+                className="flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
+              >
+                <Play className="h-4 w-4 mr-2" />
+                Bulk Actions
+                <ChevronDown className="h-4 w-4 ml-2" />
+              </button>
+
+              {showBulkActionsMenu && (
+                <div className="absolute right-0 mt-2 w-56 bg-white rounded-lg shadow-lg border border-gray-200 z-50 dropdown-menu">
+                  <div className="py-1">
+                    <button
+                      onClick={() => {
+                        const today = new Date();
+                        const currentPeriod = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+                        setBulkProcessPeriod(currentPeriod);
+                        setShowBulkProcessModal(true);
+                        setShowBulkActionsMenu(false);
+                      }}
+                      className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-green-50 flex items-center"
+                    >
+                      <Play className="h-4 w-4 mr-3 text-green-600" />
+                      Process All Employees
+                    </button>
+                    <button
+                      onClick={handleExportEmployeeList}
+                      className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-green-50 flex items-center"
+                    >
+                      <FileSpreadsheet className="h-4 w-4 mr-3 text-green-600" />
+                      Export Employee List
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Import/Export Dropdown */}
+            <div className="relative dropdown-menu">
+              <button
+                onClick={() => setShowImportExportMenu(!showImportExportMenu)}
+                className="flex items-center px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors"
+              >
+                <FileDown className="h-4 w-4 mr-2" />
+                Import/Export
+                <ChevronDown className="h-4 w-4 ml-2" />
+              </button>
+
+              {showImportExportMenu && (
+                <div className="absolute right-0 mt-2 w-56 bg-white rounded-lg shadow-lg border border-gray-200 z-50 dropdown-menu">
+                  <div className="py-1">
+                    <button
+                      onClick={handleDownloadTemplate}
+                      className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-purple-50 flex items-center"
+                    >
+                      <Download className="h-4 w-4 mr-3 text-purple-600" />
+                      Download Template
+                    </button>
+                    <label className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-purple-50 flex items-center cursor-pointer">
+                      <Upload className="h-4 w-4 mr-3 text-purple-600" />
+                      {uploadingFile ? "Uploading..." : "Upload Excel"}
+                      <input
+                        type="file"
+                        accept=".xlsx,.xls"
+                        onChange={(e) => {
+                          handleFileUpload(e);
+                          setShowImportExportMenu(false);
+                        }}
+                        disabled={uploadingFile || !selectedCompanyId}
+                        className="hidden"
+                      />
+                    </label>
+                    <div className="border-t border-gray-100"></div>
+                    <button
+                      onClick={handleExportEmployeeList}
+                      className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-purple-50 flex items-center"
+                    >
+                      <FileSpreadsheet className="h-4 w-4 mr-3 text-purple-600" />
+                      Export Employee List
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Primary Action - Add Employee */}
             <button
               onClick={() => setShowCreateModal(true)}
-              className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+              className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors shadow-sm"
             >
               <Plus className="h-4 w-4 mr-2" />
               Add Employee

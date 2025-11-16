@@ -215,7 +215,7 @@ const PayrollVirtualizedTable: React.FC<PayrollVirtualizedTableProps> = ({
               {columns.map((column) => (
                 <th
                   key={column.key}
-                  className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
+                  className={`px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider ${column.className || 'text-left'}`}
                   style={{ width: column.width }}
                 >
                   {column.header}

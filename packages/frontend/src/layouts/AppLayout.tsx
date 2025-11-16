@@ -21,9 +21,11 @@ import {
   Briefcase,
   Settings,
   Globe,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 
-interface Module {
+interface SubModule {
   id: string;
   name: string;
   path: string;
@@ -31,10 +33,20 @@ interface Module {
   description: string;
 }
 
+interface Module {
+  id: string;
+  name: string;
+  path?: string;
+  icon: any;
+  description: string;
+  subModules?: SubModule[];
+}
+
 export default function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [payrollManagementOpen, setPayrollManagementOpen] = useState(true);
 
   const modules: Module[] = [
     {
@@ -73,6 +85,13 @@ export default function AppLayout() {
       description: 'View and analyze transactions',
     },
     {
+      id: 'ledger',
+      name: 'Account Ledger',
+      path: '/account-ledger',
+      icon: FileText,
+      description: 'Account transaction detail',
+    },
+    {
       id: 'accounts',
       name: 'Chart of Accounts',
       path: '/chart-of-accounts',
@@ -80,11 +99,40 @@ export default function AppLayout() {
       description: 'Manage account classifications',
     },
     {
-      id: 'payroll',
-      name: 'Payroll',
-      path: '/payroll',
+      id: 'payroll-management',
+      name: 'Payroll Management',
       icon: Briefcase,
-      description: 'Payroll management and reconciliation',
+      description: 'Comprehensive payroll system',
+      subModules: [
+        {
+          id: 'payroll',
+          name: 'Payroll',
+          path: '/payroll',
+          icon: Briefcase,
+          description: 'Employee payroll processing',
+        },
+        {
+          id: 'tax-config',
+          name: 'Tax Configuration',
+          path: '/admin/tax-management',
+          icon: Settings,
+          description: 'Tax and payroll rules',
+        },
+        {
+          id: 'jurisdictions',
+          name: 'Jurisdictions',
+          path: '/admin/jurisdictions',
+          icon: Globe,
+          description: 'Tax jurisdictions',
+        },
+        {
+          id: 'bank-config',
+          name: 'Bank Configuration',
+          path: '/admin/bank-configuration',
+          icon: Building2,
+          description: 'Banks and payments',
+        },
+      ],
     },
     {
       id: 'currency',
@@ -92,27 +140,6 @@ export default function AppLayout() {
       path: '/currency',
       icon: DollarSign,
       description: 'Exchange rate management',
-    },
-    {
-      id: 'tax-config',
-      name: 'Tax Configuration',
-      path: '/admin/tax-management',
-      icon: Settings,
-      description: 'Manage tax and payroll rules',
-    },
-    {
-      id: 'jurisdictions',
-      name: 'Jurisdictions',
-      path: '/admin/jurisdictions',
-      icon: Globe,
-      description: 'Manage tax jurisdictions',
-    },
-    {
-      id: 'bank-config',
-      name: 'Bank Configuration',
-      path: '/admin/bank-configuration',
-      icon: Building2,
-      description: 'Manage banks and payment settings',
     },
     {
       id: 'reports',
@@ -123,14 +150,29 @@ export default function AppLayout() {
     },
   ];
 
-  const isActivePath = (modulePath: string) => {
+  const isActivePath = (modulePath?: string) => {
+    if (!modulePath) return false;
     if (modulePath === '/') {
       return location.pathname === '/';
     }
     return location.pathname.startsWith(modulePath);
   };
 
-  const activeModule = modules.find((m) => isActivePath(m.path));
+  // Find active module, checking both top-level and sub-modules
+  const activeModule = (() => {
+    for (const module of modules) {
+      if (module.path && isActivePath(module.path)) {
+        return module;
+      }
+      if (module.subModules) {
+        const activeSubModule = module.subModules.find((sub) => isActivePath(sub.path));
+        if (activeSubModule) {
+          return activeSubModule;
+        }
+      }
+    }
+    return undefined;
+  })();
 
   return (
     <div className="min-h-screen bg-gray-50 flex">
@@ -159,24 +201,103 @@ export default function AppLayout() {
           <div className="space-y-1">
             {modules.map((module) => {
               const Icon = module.icon;
-              const isActive = isActivePath(module.path);
+              const hasSubModules = module.subModules && module.subModules.length > 0;
+              const isGroupActive = hasSubModules && module.subModules?.some((sub) => isActivePath(sub.path));
+              const isModuleActive = module.path ? isActivePath(module.path) : false;
 
+              if (hasSubModules) {
+                // Render collapsible group
+                const isOpen = module.id === 'payroll-management' ? payrollManagementOpen : false;
+                const ChevronIcon = isOpen ? ChevronDown : ChevronRight;
+
+                return (
+                  <div key={module.id}>
+                    {/* Group Header */}
+                    <button
+                      onClick={() => {
+                        if (module.id === 'payroll-management') {
+                          setPayrollManagementOpen(!payrollManagementOpen);
+                        }
+                      }}
+                      className={`w-full flex items-center px-3 py-3 text-sm font-medium rounded-lg transition-colors ${
+                        isGroupActive
+                          ? 'bg-blue-50 text-blue-700'
+                          : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+                      }`}
+                    >
+                      <Icon
+                        className={`mr-3 h-5 w-5 ${
+                          isGroupActive ? 'text-blue-600' : 'text-gray-400'
+                        }`}
+                      />
+                      <div className="text-left flex-1">
+                        <div className="font-medium">{module.name}</div>
+                        <div className="text-xs text-gray-500 mt-0.5">
+                          {module.description}
+                        </div>
+                      </div>
+                      <ChevronIcon className="h-4 w-4 text-gray-400" />
+                    </button>
+
+                    {/* Sub-modules */}
+                    {isOpen && (
+                      <div className="ml-4 mt-1 space-y-1">
+                        {module.subModules?.map((subModule) => {
+                          const SubIcon = subModule.icon;
+                          const isSubActive = isActivePath(subModule.path);
+
+                          return (
+                            <button
+                              key={subModule.id}
+                              onClick={() => {
+                                navigate(subModule.path);
+                                setSidebarOpen(false);
+                              }}
+                              className={`w-full flex items-center px-3 py-2 text-sm rounded-lg transition-colors ${
+                                isSubActive
+                                  ? 'bg-blue-50 text-blue-700 border-r-2 border-blue-600'
+                                  : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+                              }`}
+                            >
+                              <SubIcon
+                                className={`mr-3 h-4 w-4 ${
+                                  isSubActive ? 'text-blue-600' : 'text-gray-400'
+                                }`}
+                              />
+                              <div className="text-left flex-1">
+                                <div className={isSubActive ? 'font-medium' : ''}>{subModule.name}</div>
+                                <div className="text-xs text-gray-500 mt-0.5">
+                                  {subModule.description}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              // Render regular module
               return (
                 <button
                   key={module.id}
                   onClick={() => {
-                    navigate(module.path);
-                    setSidebarOpen(false);
+                    if (module.path) {
+                      navigate(module.path);
+                      setSidebarOpen(false);
+                    }
                   }}
                   className={`w-full flex items-center px-3 py-3 text-sm font-medium rounded-lg transition-colors ${
-                    isActive
+                    isModuleActive
                       ? 'bg-blue-50 text-blue-700 border-r-2 border-blue-600'
                       : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
                   }`}
                 >
                   <Icon
                     className={`mr-3 h-5 w-5 ${
-                      isActive ? 'text-blue-600' : 'text-gray-400'
+                      isModuleActive ? 'text-blue-600' : 'text-gray-400'
                     }`}
                   />
                   <div className="text-left">

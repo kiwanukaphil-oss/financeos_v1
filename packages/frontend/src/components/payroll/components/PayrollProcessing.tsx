@@ -17,6 +17,14 @@ import {
   Ban,
   History,
   RefreshCw,
+  ArrowUp,
+  ArrowDown,
+  Plus,
+  Minus,
+  ChevronDown as ChevronDownIcon,
+  ChevronUp,
+  Building2,
+  X,
 } from "lucide-react";
 import html2pdf from "html2pdf.js";
 import BulkImportPayrollModal from "./modals/BulkImportPayrollModal";
@@ -93,12 +101,62 @@ interface PayrollSummary {
   }>;
 }
 
+interface PayrollComparisonData {
+  payIncreased: Array<{
+    employee: PayrollRecord['employee'];
+    currentGross: number;
+    previousGross: number;
+    change: number;
+  }>;
+  payDecreased: Array<{
+    employee: PayrollRecord['employee'];
+    currentGross: number;
+    previousGross: number;
+    change: number;
+  }>;
+  bankChanged: Array<{
+    employee: PayrollRecord['employee'];
+    details: string;
+  }>;
+  savingsChanged: Array<{
+    employee: PayrollRecord['employee'];
+    currentSavings: number;
+    previousSavings: number;
+    change: number;
+  }>;
+  advancesChanged: Array<{
+    employee: PayrollRecord['employee'];
+    currentAdvance: number;
+    previousAdvance: number;
+    change: number;
+  }>;
+  otherDeductionsChanged: Array<{
+    employee: PayrollRecord['employee'];
+    currentDeductions: number;
+    previousDeductions: number;
+    change: number;
+  }>;
+  newStaff: Array<{
+    employee: PayrollRecord['employee'];
+    grossPay: number;
+  }>;
+  removedStaff: Array<{
+    employee: PayrollRecord['employee'];
+    previousGross: number;
+  }>;
+  unchanged: Array<{
+    employee: PayrollRecord['employee'];
+    grossPay: number;
+  }>;
+}
+
 interface PayrollProcessingProps {
   selectedCompanyId: string;
   initialPeriod?: string;
+  onPayrollChange?: () => void;
 }
 
-const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId, initialPeriod }) => {
+const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId, initialPeriod, onPayrollChange }) => {
   const { addToast } = useToast();
   const userId = useUserId();
   const [records, setRecords] = useState<PayrollRecord[]>([]);
@@ -128,6 +186,15 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [totalRecords, setTotalRecords] = useState(0);
+
+  // Comparison state
+  const [previousRecords, setPreviousRecords] = useState<PayrollRecord[]>([]);
+  const [comparisonData, setComparisonData] = useState<PayrollComparisonData | null>(null);
+  const [showComparison, setShowComparison] = useState(false);
+
+  // Review tracking state
+  const [reviewedChanges, setReviewedChanges] = useState<Set<string>>(new Set());
+  const [showReviewAlert, setShowReviewAlert] = useState(false);
 
   const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
@@ -179,6 +246,56 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
     }
   };
 
+  // Page size used when loading "all" records for comparison
+  const PAGE_SIZE_FOR_COMPARISON = 500;
+
+  // Helper: load ALL records for a given period (paginates under the hood)
+  const loadAllRecordsForPeriod = async (period: string) => {
+    if (!selectedCompanyId) return [];
+
+    const pageSize = PAGE_SIZE_FOR_COMPARISON;
+    let page = 1;
+    let allRecords: PayrollRecord[] = [];
+    let hasMore = true;
+
+    while (hasMore) {
+      try {
+        const params = new URLSearchParams({
+          companyId: selectedCompanyId,
+          page: page.toString(),
+          pageSize: pageSize.toString(),
+        });
+
+        const response = await fetch(
+          `${API_URL}/api/payroll/records/${period}?${params}`
+        );
+        const data = await response.json();
+
+        if (!data.success || !data.records) {
+          break;
+        }
+
+        allRecords = allRecords.concat(data.records);
+
+        const total = data.pagination?.total ?? data.records.length;
+        const fetchedSoFar = page * pageSize;
+        hasMore = fetchedSoFar < total && data.records.length > 0;
+        page += 1;
+      } catch (error) {
+        console.error("Failed to load records for comparison:", error);
+        break;
+      }
+    }
+
+    return allRecords;
+  };
+
+  // Load ALL current period records for comparison (not paginated)
+  const loadCurrentPeriodForComparison = async () => {
+    if (!selectedCompanyId || !selectedPeriod) return [];
+    return await loadAllRecordsForPeriod(selectedPeriod);
+  };
+
   // Load payroll summary
   const loadSummary = async () => {
     if (!selectedCompanyId || !selectedPeriod) return;
@@ -196,6 +313,223 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
       console.error("Failed to load summary:", error);
     }
   };
+
+  // Helper: Get previous period
+  const getPreviousPeriod = (currentPeriod: string): string | null => {
+    const [year, month] = currentPeriod.split('-').map(Number);
+    const date = new Date(year, month - 2, 1); // Go back 1 month
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+  };
+
+  // Load previous period data and generate comparison
+  const loadPreviousPeriodData = async () => {
+    if (!selectedCompanyId || !selectedPeriod) return;
+
+    const previousPeriod = getPreviousPeriod(selectedPeriod);
+    if (!previousPeriod) {
+      setComparisonData(null);
+      return;
+    }
+
+    try {
+      // Fetch ALL records from BOTH periods (no pagination for accurate comparison)
+      const [currentAllRecords, previousAllRecords] = await Promise.all([
+        loadCurrentPeriodForComparison(),
+        loadAllRecordsForPeriod(previousPeriod),
+      ]);
+
+      if (currentAllRecords.length > 0 && previousAllRecords.length > 0) {
+        setPreviousRecords(previousAllRecords);
+        // Generate comparison immediately with all records
+        const comparison = generateComparison(currentAllRecords, previousAllRecords);
+        setComparisonData(comparison);
+      } else {
+        setPreviousRecords([]);
+        setComparisonData(null);
+      }
+    } catch (error) {
+      console.error("Failed to load previous period data:", error);
+      setPreviousRecords([]);
+      setComparisonData(null);
+    }
+  };
+
+  // Generate comparison between current and previous period
+  const generateComparison = (current: PayrollRecord[], previous: PayrollRecord[]): PayrollComparisonData => {
+    const comparison: PayrollComparisonData = {
+      payIncreased: [],
+      payDecreased: [],
+      bankChanged: [],
+      savingsChanged: [],
+      advancesChanged: [],
+      otherDeductionsChanged: [],
+      newStaff: [],
+      removedStaff: [],
+      unchanged: [],
+    };
+
+    // Create maps for easy lookup by employeeId
+    const currentMap = new Map(current.map(r => [r.employee.employeeId, r]));
+    const previousMap = new Map(previous.map(r => [r.employee.employeeId, r]));
+
+    // Check current records
+    current.forEach(curr => {
+      const prev = previousMap.get(curr.employee.employeeId);
+
+      if (prev) {
+        // Employee exists in both periods
+        const payChange = Number(curr.grossSalary) - Number(prev.grossSalary);
+        const savingsChange = Number(curr.savings) - Number(prev.savings);
+        const advanceChange = Number(curr.advanceRepayment) - Number(prev.advanceRepayment);
+        const otherDeductionsChange = Number(curr.otherDeductions) - Number(prev.otherDeductions);
+
+        // Check for gross pay changes
+        if (Math.abs(payChange) > 0.01) {
+          if (payChange > 0) {
+            comparison.payIncreased.push({
+              employee: curr.employee,
+              currentGross: Number(curr.grossSalary),
+              previousGross: Number(prev.grossSalary),
+              change: payChange,
+            });
+          } else {
+            comparison.payDecreased.push({
+              employee: curr.employee,
+              currentGross: Number(curr.grossSalary),
+              previousGross: Number(prev.grossSalary),
+              change: Math.abs(payChange),
+            });
+          }
+        } else {
+          comparison.unchanged.push({
+            employee: curr.employee,
+            grossPay: Number(curr.grossSalary),
+          });
+        }
+
+        // Check for savings changes
+        if (Math.abs(savingsChange) > 0.01) {
+          comparison.savingsChanged.push({
+            employee: curr.employee,
+            currentSavings: Number(curr.savings),
+            previousSavings: Number(prev.savings),
+            change: savingsChange,
+          });
+        }
+
+        // Check for advance repayment changes
+        if (Math.abs(advanceChange) > 0.01) {
+          comparison.advancesChanged.push({
+            employee: curr.employee,
+            currentAdvance: Number(curr.advanceRepayment),
+            previousAdvance: Number(prev.advanceRepayment),
+            change: advanceChange,
+          });
+        }
+
+        // Check for other deductions changes
+        if (Math.abs(otherDeductionsChange) > 0.01) {
+          comparison.otherDeductionsChanged.push({
+            employee: curr.employee,
+            currentDeductions: Number(curr.otherDeductions),
+            previousDeductions: Number(prev.otherDeductions),
+            change: otherDeductionsChange,
+          });
+        }
+
+        // Note: Bank details comparison would require fetching full employee records
+        // For now, we'll skip this as it's not in the PayrollRecord snapshot
+      } else {
+        // New employee in current period
+        comparison.newStaff.push({
+          employee: curr.employee,
+          grossPay: Number(curr.grossSalary),
+        });
+      }
+    });
+
+    // Check for removed staff
+    previous.forEach(prev => {
+      if (!currentMap.has(prev.employee.employeeId)) {
+        comparison.removedStaff.push({
+          employee: prev.employee,
+          previousGross: Number(prev.grossSalary),
+        });
+      }
+    });
+
+    return comparison;
+  };
+
+  // Helper: Get all change categories that have items
+  const getChangeCategoriesWithItems = () => {
+    if (!comparisonData) return [];
+    const categories = [];
+    if (comparisonData.payIncreased.length > 0) categories.push('payIncreased');
+    if (comparisonData.payDecreased.length > 0) categories.push('payDecreased');
+    if (comparisonData.savingsChanged.length > 0) categories.push('savingsChanged');
+    if (comparisonData.advancesChanged.length > 0) categories.push('advancesChanged');
+    if (comparisonData.otherDeductionsChanged.length > 0) categories.push('otherDeductionsChanged');
+    if (comparisonData.newStaff.length > 0) categories.push('newStaff');
+    if (comparisonData.removedStaff.length > 0) categories.push('removedStaff');
+    return categories;
+  };
+
+  // Helper: Check if period has processed records (review is only available for processed records)
+  const hasProcessedRecords = () => {
+    return records.some(r => r.status === 'processed');
+  };
+
+  // Helper: Check if all changes have been reviewed
+  const allChangesReviewed = () => {
+    // If no processed records, review is not required
+    if (!hasProcessedRecords()) return true;
+
+    const categories = getChangeCategoriesWithItems();
+    return categories.every(cat => reviewedChanges.has(cat));
+  };
+
+  // Helper: Get unreviewd change count
+  const getUnreviewedChangeCount = () => {
+    // If no processed records, return 0
+    if (!hasProcessedRecords()) return 0;
+
+    const categories = getChangeCategoriesWithItems();
+    return categories.filter(cat => !reviewedChanges.has(cat)).length;
+  };
+
+  // Handler: Mark a category as reviewed (only allowed for processed records)
+  const handleReviewCategory = (category: string) => {
+    if (!hasProcessedRecords()) return;
+    setReviewedChanges(prev => new Set([...prev, category]));
+  };
+
+  // Handler: Mark all categories as reviewed (only allowed for processed records)
+  const handleReviewAll = () => {
+    if (!hasProcessedRecords()) return;
+    const categories = getChangeCategoriesWithItems();
+    setReviewedChanges(new Set(categories));
+    setShowReviewAlert(false);
+  };
+
+  // Reset review state when period changes or comparison data changes
+  useEffect(() => {
+    setReviewedChanges(new Set());
+    setShowReviewAlert(false);
+  }, [selectedPeriod]);
+
+  // Show review alert when changes are detected (don't auto-expand comparison)
+  useEffect(() => {
+    if (comparisonData) {
+      const categories = getChangeCategoriesWithItems();
+      if (categories.length > 0) {
+        // Only show review alert for processed records
+        if (hasProcessedRecords() && !allChangesReviewed()) {
+          setShowReviewAlert(true);
+        }
+      }
+    }
+  }, [comparisonData, records]);
 
   // Load company information
   const loadCompany = async () => {
@@ -217,8 +551,14 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
   };
 
   useEffect(() => {
-    loadPayroll();
-    loadSummary();
+    const loadData = async () => {
+      await loadPayroll();
+      await loadSummary();
+      // Load previous period data and generate comparison
+      // This loads ALL records (not paginated) for accurate comparison
+      await loadPreviousPeriodData();
+    };
+    loadData();
   }, [selectedCompanyId, selectedPeriod, currentPage, pageSize, statusFilter]);
 
   // Reset to page 1 when period, company, or status filter changes
@@ -264,8 +604,9 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
         if (data.data.errors.length > 0) {
           console.error("Import errors:", data.data.errors);
         }
-        loadPayroll();
-        loadSummary();
+        await loadPayroll();
+        await loadSummary();
+        await loadPreviousPeriodData();
         setShowBulkImport(false);
         setBulkImportFile(null);
       } else {
@@ -308,6 +649,7 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
         });
         loadPayroll();
         loadSummary();
+        onPayrollChange?.(); // Refresh badge count
       } else {
         addToast({
           type: "error",
@@ -390,6 +732,7 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
       setShowDeleteConfirm(false);
       loadPayroll();
       loadSummary();
+      onPayrollChange?.(); // Refresh badge count
     } catch (error) {
       console.error("Failed to delete payroll records:", error);
       addToast({
@@ -481,8 +824,10 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
           title: "Records Processed",
           description: `Successfully processed ${data.count} payroll records`,
         });
-        loadPayroll();
-        loadSummary();
+        await loadPayroll();
+        await loadSummary();
+        await loadPreviousPeriodData();
+        onPayrollChange?.(); // Refresh badge count
       } else {
         addToast({
           type: "error",
@@ -528,8 +873,10 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
           title: "Records Approved",
           description: `Successfully approved ${data.count} payroll records`,
         });
-        loadPayroll();
-        loadSummary();
+        await loadPayroll();
+        await loadSummary();
+        await loadPreviousPeriodData();
+        onPayrollChange?.(); // Refresh badge count
       } else {
         addToast({
           type: "error",
@@ -546,6 +893,46 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
       });
     } finally {
       setApprovingBulk(false);
+    }
+  };
+
+  // Download Transactions Report for approved payroll
+  const handleDownloadTransactionsReport = async () => {
+    try {
+      const response = await fetch(
+        `${API_URL}/api/payroll/transactions-report/${selectedPeriod}?companyId=${selectedCompanyId}`
+      );
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to generate transaction report');
+      }
+
+      // Get the blob
+      const blob = await response.blob();
+
+      // Create download link
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Payroll_Transactions_${selectedPeriod}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+
+      addToast({
+        type: "success",
+        title: "Report Downloaded",
+        description: "Transaction report has been downloaded successfully",
+      });
+    } catch (error) {
+      console.error("Failed to download transaction report:", error);
+      addToast({
+        type: "error",
+        title: "Download Failed",
+        description: error instanceof Error ? error.message : "Failed to generate transaction report",
+      });
     }
   };
 
@@ -578,8 +965,10 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
           duration: 10000,
         });
         setShowBankFileModal(false);
-        loadPayroll();
-        loadSummary();
+        await loadPayroll();
+        await loadSummary();
+        await loadPreviousPeriodData();
+        onPayrollChange?.(); // Refresh badge count
       } else {
         addToast({
           type: "error",
@@ -930,33 +1319,50 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
             )}
 
             {statusCounts.processed > 0 && (
-              <button
-                onClick={handleBulkApprove}
-                disabled={approvingBulk}
-                className="flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {approvingBulk ? (
-                  <>
-                    <div className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full mr-2"></div>
-                    Approving...
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle className="h-4 w-4 mr-2" />
-                    Approve All Processed ({statusCounts.processed})
-                  </>
+              <div className="relative">
+                <button
+                  onClick={handleBulkApprove}
+                  disabled={approvingBulk || !allChangesReviewed()}
+                  className="flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  title={!allChangesReviewed() ? "Please review all period changes before approving" : ""}
+                >
+                  {approvingBulk ? (
+                    <>
+                      <div className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full mr-2"></div>
+                      Approving...
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle className="h-4 w-4 mr-2" />
+                      Approve All Processed ({statusCounts.processed})
+                    </>
+                  )}
+                </button>
+                {!allChangesReviewed() && comparisonData && getChangeCategoriesWithItems().length > 0 && (
+                  <div className="absolute -top-2 -right-2 h-5 w-5 bg-orange-500 rounded-full flex items-center justify-center">
+                    <span className="text-white text-xs font-bold">{getUnreviewedChangeCount()}</span>
+                  </div>
                 )}
-              </button>
+              </div>
             )}
 
             {statusCounts.approved > 0 && (
-              <button
-                onClick={() => setShowBankFileModal(true)}
-                className="flex items-center px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors"
-              >
-                <FileCheck className="h-4 w-4 mr-2" />
-                Generate Bank File ({statusCounts.approved})
-              </button>
+              <>
+                <button
+                  onClick={handleDownloadTransactionsReport}
+                  className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                >
+                  <FileText className="h-4 w-4 mr-2" />
+                  Transactions Report
+                </button>
+                <button
+                  onClick={() => setShowBankFileModal(true)}
+                  className="flex items-center px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors"
+                >
+                  <FileCheck className="h-4 w-4 mr-2" />
+                  Generate Bank File ({statusCounts.approved})
+                </button>
+              </>
             )}
 
             {/* Status filter */}
@@ -985,6 +1391,471 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
                   <strong>IMMUTABLE RECORDS:</strong> {statusCounts.paid} record(s) are PAID and LOCKED. These cannot be modified or deleted. Contact admin for emergency corrections.
                 </div>
               </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Draft Stage Alert - Info banner for preparer */}
+      {!hasProcessedRecords() && comparisonData && getChangeCategoriesWithItems().length > 0 && (
+        <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border-2 border-blue-300 rounded-lg shadow-md p-5">
+          <div className="flex items-start gap-4">
+            <div className="flex-shrink-0">
+              <AlertCircle className="h-7 w-7 text-blue-600" />
+            </div>
+            <div className="flex-1">
+              <h3 className="text-base font-bold text-blue-900 mb-1">
+                📊 Period Changes Detected
+              </h3>
+              <p className="text-sm text-blue-800">
+                <strong>{getChangeCategoriesWithItems().length}</strong> change categor{getChangeCategoriesWithItems().length === 1 ? 'y' : 'ies'} detected from previous period.
+                Please review the comparison below to verify all changes are expected (e.g., savings uploads, salary adjustments, new staff).
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Processed Stage Alert - Review banner for approver */}
+      {hasProcessedRecords() && showReviewAlert && comparisonData && getChangeCategoriesWithItems().length > 0 && !allChangesReviewed() && (
+        <div className="bg-gradient-to-r from-orange-50 to-red-50 border-2 border-orange-400 rounded-lg shadow-lg p-6 animate-pulse">
+          <div className="flex items-start justify-between">
+            <div className="flex items-start gap-4">
+              <div className="flex-shrink-0">
+                <AlertCircle className="h-8 w-8 text-orange-600" />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-lg font-bold text-orange-900 mb-2">
+                  ⚠️ Period Changes Require Review
+                </h3>
+                <p className="text-sm text-orange-800 mb-3">
+                  <strong>{getUnreviewedChangeCount()}</strong> change categor{getUnreviewedChangeCount() === 1 ? 'y' : 'ies'} detected from previous period.
+                  Please review all changes below before approving this payroll.
+                </p>
+                <div className="flex gap-3">
+                  <button
+                    onClick={() => setShowComparison(true)}
+                    className="px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 transition-colors font-medium text-sm flex items-center gap-2"
+                  >
+                    <Eye className="h-4 w-4" />
+                    Review Changes
+                  </button>
+                  <button
+                    onClick={handleReviewAll}
+                    className="px-4 py-2 bg-white text-orange-900 border-2 border-orange-400 rounded-lg hover:bg-orange-50 transition-colors font-medium text-sm flex items-center gap-2"
+                  >
+                    <CheckCircle className="h-4 w-4" />
+                    Mark All as Reviewed
+                  </button>
+                </div>
+              </div>
+            </div>
+            <button
+              onClick={() => setShowReviewAlert(false)}
+              className="text-orange-600 hover:text-orange-800 transition-colors"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Period Comparison */}
+      {comparisonData && (
+        <div className={`rounded-lg shadow ${
+          hasProcessedRecords() && !allChangesReviewed() && getChangeCategoriesWithItems().length > 0
+            ? 'bg-orange-50 border-2 border-orange-300'
+            : getChangeCategoriesWithItems().length > 0
+              ? 'bg-blue-50 border-2 border-blue-300'
+              : 'bg-white'
+        }`}>
+          <button
+            onClick={() => setShowComparison(!showComparison)}
+            className="w-full px-6 py-4 flex items-center justify-between hover:bg-gray-50 transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <History className={`h-6 w-6 ${
+                hasProcessedRecords() && !allChangesReviewed() && getChangeCategoriesWithItems().length > 0
+                  ? 'text-orange-600'
+                  : getChangeCategoriesWithItems().length > 0
+                    ? 'text-blue-600'
+                    : 'text-gray-600'
+              }`} />
+              <div className="text-left">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-lg font-semibold text-gray-900">
+                    Period Comparison Summary
+                  </h3>
+                  {hasProcessedRecords() && !allChangesReviewed() && getChangeCategoriesWithItems().length > 0 && (
+                    <span className="px-2 py-1 bg-orange-600 text-white text-xs font-bold rounded-full animate-pulse">
+                      NEEDS REVIEW
+                    </span>
+                  )}
+                  {!hasProcessedRecords() && getChangeCategoriesWithItems().length > 0 && (
+                    <span className="px-2 py-1 bg-blue-600 text-white text-xs font-bold rounded-full">
+                      CHANGES DETECTED
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm text-gray-600">
+                  Comparing {selectedPeriod} with {getPreviousPeriod(selectedPeriod)}
+                </p>
+              </div>
+              <span className={`ml-4 px-3 py-1 text-xs font-semibold rounded-full ${
+                hasProcessedRecords() && !allChangesReviewed() && getChangeCategoriesWithItems().length > 0
+                  ? 'bg-orange-200 text-orange-900'
+                  : getChangeCategoriesWithItems().length > 0
+                    ? 'bg-blue-200 text-blue-900'
+                    : 'bg-gray-100 text-gray-800'
+              }`}>
+                ({comparisonData.payIncreased.length + comparisonData.payDecreased.length + comparisonData.newStaff.length + comparisonData.removedStaff.length + comparisonData.savingsChanged.length + comparisonData.advancesChanged.length + comparisonData.otherDeductionsChanged.length} changes)
+              </span>
+            </div>
+            {showComparison ? (
+              <ChevronUp className="h-5 w-5 text-gray-400" />
+            ) : (
+              <ChevronDownIcon className="h-5 w-5 text-gray-400" />
+            )}
+          </button>
+
+          {showComparison && (
+            <div className="px-6 pb-6 space-y-6 border-t border-gray-200 pt-6">
+              {/* Pay Increased */}
+              {comparisonData.payIncreased.length > 0 && (
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <ArrowUp className="h-5 w-5 text-green-600" />
+                      <h4 className="font-semibold text-gray-900">
+                        Salary Increased ({comparisonData.payIncreased.length})
+                      </h4>
+                      {hasProcessedRecords() && reviewedChanges.has('payIncreased') && (
+                        <span className="ml-2 px-2 py-0.5 bg-green-100 text-green-800 text-xs rounded-full flex items-center gap-1">
+                          <Check className="h-3 w-3" /> Reviewed
+                        </span>
+                      )}
+                    </div>
+                    {hasProcessedRecords() && !reviewedChanges.has('payIncreased') && (
+                      <button
+                        onClick={() => handleReviewCategory('payIncreased')}
+                        className="px-3 py-1 text-xs bg-orange-100 text-orange-700 hover:bg-orange-200 rounded-md transition-colors flex items-center gap-1"
+                      >
+                        <Check className="h-3 w-3" /> Mark as Reviewed
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    {comparisonData.payIncreased.map((item, idx) => (
+                      <div key={idx} className="flex items-center justify-between p-3 bg-green-50 rounded-lg">
+                        <div>
+                          <span className="font-medium text-gray-900">
+                            {item.employee.employeeId} - {item.employee.firstName} {item.employee.lastName}
+                          </span>
+                          <span className="ml-2 px-2 py-0.5 bg-blue-100 text-blue-800 text-xs rounded">
+                            {item.employee.expenseClassification}
+                          </span>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-sm text-gray-600">
+                            {formatCurrency(item.previousGross)} → {formatCurrency(item.currentGross)}
+                          </div>
+                          <div className="text-xs font-semibold text-green-600">
+                            +{formatCurrency(item.change)}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Pay Decreased */}
+              {comparisonData.payDecreased.length > 0 && (
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <ArrowDown className="h-5 w-5 text-red-600" />
+                      <h4 className="font-semibold text-gray-900">
+                        Salary Decreased ({comparisonData.payDecreased.length})
+                      </h4>
+                      {hasProcessedRecords() && reviewedChanges.has('payDecreased') && (
+                        <span className="ml-2 px-2 py-0.5 bg-green-100 text-green-800 text-xs rounded-full flex items-center gap-1">
+                          <Check className="h-3 w-3" /> Reviewed
+                        </span>
+                      )}
+                    </div>
+                    {hasProcessedRecords() && !reviewedChanges.has('payDecreased') && (
+                      <button
+                        onClick={() => handleReviewCategory('payDecreased')}
+                        className="px-3 py-1 text-xs bg-orange-100 text-orange-700 hover:bg-orange-200 rounded-md transition-colors flex items-center gap-1"
+                      >
+                        <Check className="h-3 w-3" /> Mark as Reviewed
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    {comparisonData.payDecreased.map((item, idx) => (
+                      <div key={idx} className="flex items-center justify-between p-3 bg-red-50 rounded-lg">
+                        <div>
+                          <span className="font-medium text-gray-900">
+                            {item.employee.employeeId} - {item.employee.firstName} {item.employee.lastName}
+                          </span>
+                          <span className="ml-2 px-2 py-0.5 bg-blue-100 text-blue-800 text-xs rounded">
+                            {item.employee.expenseClassification}
+                          </span>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-sm text-gray-600">
+                            {formatCurrency(item.previousGross)} → {formatCurrency(item.currentGross)}
+                          </div>
+                          <div className="text-xs font-semibold text-red-600">
+                            -{formatCurrency(item.change)}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Savings Changed */}
+              {comparisonData.savingsChanged.length > 0 && (
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <TrendingUp className="h-5 w-5 text-purple-600" />
+                      <h4 className="font-semibold text-gray-900">
+                        Personal Savings Changed ({comparisonData.savingsChanged.length})
+                      </h4>
+                      {hasProcessedRecords() && reviewedChanges.has('savingsChanged') && (
+                        <span className="ml-2 px-2 py-0.5 bg-green-100 text-green-800 text-xs rounded-full flex items-center gap-1">
+                          <Check className="h-3 w-3" /> Reviewed
+                        </span>
+                      )}
+                    </div>
+                    {hasProcessedRecords() && !reviewedChanges.has('savingsChanged') && (
+                      <button
+                        onClick={() => handleReviewCategory('savingsChanged')}
+                        className="px-3 py-1 text-xs bg-orange-100 text-orange-700 hover:bg-orange-200 rounded-md transition-colors flex items-center gap-1"
+                      >
+                        <Check className="h-3 w-3" /> Mark as Reviewed
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    {comparisonData.savingsChanged.map((item, idx) => (
+                      <div key={idx} className="flex items-center justify-between p-3 bg-purple-50 rounded-lg">
+                        <div>
+                          <span className="font-medium text-gray-900">
+                            {item.employee.employeeId} - {item.employee.firstName} {item.employee.lastName}
+                          </span>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-sm text-gray-600">
+                            {formatCurrency(item.previousSavings)} → {formatCurrency(item.currentSavings)}
+                          </div>
+                          <div className={`text-xs font-semibold ${item.change > 0 ? 'text-purple-600' : 'text-orange-600'}`}>
+                            {item.change > 0 ? '+' : ''}{formatCurrency(item.change)}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Advance Repayments Changed */}
+              {comparisonData.advancesChanged.length > 0 && (
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <DollarSign className="h-5 w-5 text-orange-600" />
+                      <h4 className="font-semibold text-gray-900">
+                        Advance Repayments Changed ({comparisonData.advancesChanged.length})
+                      </h4>
+                      {hasProcessedRecords() && reviewedChanges.has('advancesChanged') && (
+                        <span className="ml-2 px-2 py-0.5 bg-green-100 text-green-800 text-xs rounded-full flex items-center gap-1">
+                          <Check className="h-3 w-3" /> Reviewed
+                        </span>
+                      )}
+                    </div>
+                    {hasProcessedRecords() && !reviewedChanges.has('advancesChanged') && (
+                      <button
+                        onClick={() => handleReviewCategory('advancesChanged')}
+                        className="px-3 py-1 text-xs bg-orange-100 text-orange-700 hover:bg-orange-200 rounded-md transition-colors flex items-center gap-1"
+                      >
+                        <Check className="h-3 w-3" /> Mark as Reviewed
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    {comparisonData.advancesChanged.map((item, idx) => (
+                      <div key={idx} className="flex items-center justify-between p-3 bg-orange-50 rounded-lg">
+                        <div>
+                          <span className="font-medium text-gray-900">
+                            {item.employee.employeeId} - {item.employee.firstName} {item.employee.lastName}
+                          </span>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-sm text-gray-600">
+                            {formatCurrency(item.previousAdvance)} → {formatCurrency(item.currentAdvance)}
+                          </div>
+                          <div className={`text-xs font-semibold ${item.change > 0 ? 'text-orange-600' : 'text-green-600'}`}>
+                            {item.change > 0 ? '+' : ''}{formatCurrency(item.change)}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Other Deductions Changed */}
+              {comparisonData.otherDeductionsChanged.length > 0 && (
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <Minus className="h-5 w-5 text-amber-600" />
+                      <h4 className="font-semibold text-gray-900">
+                        Other Deductions Changed ({comparisonData.otherDeductionsChanged.length})
+                      </h4>
+                      {hasProcessedRecords() && reviewedChanges.has('otherDeductionsChanged') && (
+                        <span className="ml-2 px-2 py-0.5 bg-green-100 text-green-800 text-xs rounded-full flex items-center gap-1">
+                          <Check className="h-3 w-3" /> Reviewed
+                        </span>
+                      )}
+                    </div>
+                    {hasProcessedRecords() && !reviewedChanges.has('otherDeductionsChanged') && (
+                      <button
+                        onClick={() => handleReviewCategory('otherDeductionsChanged')}
+                        className="px-3 py-1 text-xs bg-orange-100 text-orange-700 hover:bg-orange-200 rounded-md transition-colors flex items-center gap-1"
+                      >
+                        <Check className="h-3 w-3" /> Mark as Reviewed
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    {comparisonData.otherDeductionsChanged.map((item, idx) => (
+                      <div key={idx} className="flex items-center justify-between p-3 bg-amber-50 rounded-lg">
+                        <div>
+                          <span className="font-medium text-gray-900">
+                            {item.employee.employeeId} - {item.employee.firstName} {item.employee.lastName}
+                          </span>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-sm text-gray-600">
+                            {formatCurrency(item.previousDeductions)} → {formatCurrency(item.currentDeductions)}
+                          </div>
+                          <div className={`text-xs font-semibold ${item.change > 0 ? 'text-amber-600' : 'text-green-600'}`}>
+                            {item.change > 0 ? '+' : ''}{formatCurrency(item.change)}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* New Staff */}
+              {comparisonData.newStaff.length > 0 && (
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <Plus className="h-5 w-5 text-blue-600" />
+                      <h4 className="font-semibold text-gray-900">
+                        New Staff in Payroll ({comparisonData.newStaff.length})
+                      </h4>
+                      {hasProcessedRecords() && reviewedChanges.has('newStaff') && (
+                        <span className="ml-2 px-2 py-0.5 bg-green-100 text-green-800 text-xs rounded-full flex items-center gap-1">
+                          <Check className="h-3 w-3" /> Reviewed
+                        </span>
+                      )}
+                    </div>
+                    {hasProcessedRecords() && !reviewedChanges.has('newStaff') && (
+                      <button
+                        onClick={() => handleReviewCategory('newStaff')}
+                        className="px-3 py-1 text-xs bg-orange-100 text-orange-700 hover:bg-orange-200 rounded-md transition-colors flex items-center gap-1"
+                      >
+                        <Check className="h-3 w-3" /> Mark as Reviewed
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    {comparisonData.newStaff.map((item, idx) => (
+                      <div key={idx} className="flex items-center justify-between p-3 bg-blue-50 rounded-lg">
+                        <div>
+                          <span className="font-medium text-gray-900">
+                            {item.employee.employeeId} - {item.employee.firstName} {item.employee.lastName}
+                          </span>
+                          <span className="ml-2 px-2 py-0.5 bg-blue-100 text-blue-800 text-xs rounded">
+                            {item.employee.expenseClassification}
+                          </span>
+                          <span className="ml-2 px-2 py-0.5 bg-green-100 text-green-800 text-xs rounded font-semibold">
+                            NEW
+                          </span>
+                        </div>
+                        <div className="text-sm font-medium text-gray-900">
+                          {formatCurrency(item.grossPay)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Removed Staff */}
+              {comparisonData.removedStaff.length > 0 && (
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <Minus className="h-5 w-5 text-gray-600" />
+                      <h4 className="font-semibold text-gray-900">
+                        Removed from Payroll ({comparisonData.removedStaff.length})
+                      </h4>
+                      {hasProcessedRecords() && reviewedChanges.has('removedStaff') && (
+                        <span className="ml-2 px-2 py-0.5 bg-green-100 text-green-800 text-xs rounded-full flex items-center gap-1">
+                          <Check className="h-3 w-3" /> Reviewed
+                        </span>
+                      )}
+                    </div>
+                    {hasProcessedRecords() && !reviewedChanges.has('removedStaff') && (
+                      <button
+                        onClick={() => handleReviewCategory('removedStaff')}
+                        className="px-3 py-1 text-xs bg-orange-100 text-orange-700 hover:bg-orange-200 rounded-md transition-colors flex items-center gap-1"
+                      >
+                        <Check className="h-3 w-3" /> Mark as Reviewed
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    {comparisonData.removedStaff.map((item, idx) => (
+                      <div key={idx} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                        <div>
+                          <span className="font-medium text-gray-900">
+                            {item.employee.employeeId} - {item.employee.firstName} {item.employee.lastName}
+                          </span>
+                          <span className="ml-2 px-2 py-0.5 bg-red-100 text-red-800 text-xs rounded font-semibold">
+                            REMOVED
+                          </span>
+                        </div>
+                        <div className="text-sm text-gray-600">
+                          Previous: {formatCurrency(item.previousGross)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Unchanged Summary */}
+              {comparisonData.unchanged.length > 0 && (
+                <div className="text-sm text-gray-600 border-t pt-4">
+                  <span className="flex items-center gap-2">
+                    <CheckCircle className="h-4 w-4" />
+                    {comparisonData.unchanged.length} staff with unchanged gross salary
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1129,53 +2000,53 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
               <h4 className="text-lg font-bold text-gray-900 mb-4">
                 Summary Totals ({filteredRecords.length} employees)
               </h4>
-              <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
-                <div>
-                  <p className="text-xs text-gray-600 uppercase">Gross Salary</p>
+              <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-4">
+                <div className="text-center">
+                  <p className="text-xs text-gray-600 uppercase mb-1">Gross Salary</p>
                   <p className="text-lg font-bold text-gray-900">
-                    {formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.grossSalary), 0))}
+                    {formatCurrency(summaryTotals.gross)}
                   </p>
                 </div>
-                <div>
-                  <p className="text-xs text-red-600 uppercase">PAYE</p>
+                <div className="text-center">
+                  <p className="text-xs text-red-600 uppercase mb-1">PAYE</p>
                   <p className="text-lg font-bold text-red-700">
-                    -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.paye), 0))}
+                    -{formatCurrency(summaryTotals.paye)}
                   </p>
                 </div>
-                <div>
-                  <p className="text-xs text-red-600 uppercase">NSSF</p>
+                <div className="text-center">
+                  <p className="text-xs text-red-600 uppercase mb-1">NSSF</p>
                   <p className="text-lg font-bold text-red-700">
-                    -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.nssf), 0))}
+                    -{formatCurrency(summaryTotals.nssf)}
                   </p>
                 </div>
-                <div>
-                  <p className="text-xs text-red-600 uppercase">WHT</p>
+                <div className="text-center">
+                  <p className="text-xs text-red-600 uppercase mb-1">WHT</p>
                   <p className="text-lg font-bold text-red-700">
-                    -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.wht), 0))}
+                    -{formatCurrency(summaryTotals.wht)}
                   </p>
                 </div>
-                <div>
-                  <p className="text-xs text-red-600 uppercase">Savings</p>
+                <div className="text-center">
+                  <p className="text-xs text-red-600 uppercase mb-1">Savings</p>
                   <p className="text-lg font-bold text-red-700">
-                    -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.savings), 0))}
+                    -{formatCurrency(summaryTotals.savings)}
                   </p>
                 </div>
-                <div>
-                  <p className="text-xs text-orange-600 uppercase">Advance</p>
+                <div className="text-center">
+                  <p className="text-xs text-orange-600 uppercase mb-1">Advance</p>
                   <p className="text-lg font-bold text-orange-700">
-                    -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.advanceRepayment), 0))}
+                    -{formatCurrency(summaryTotals.advance)}
                   </p>
                 </div>
-                <div>
-                  <p className="text-xs text-red-600 uppercase">Other</p>
+                <div className="text-center">
+                  <p className="text-xs text-red-600 uppercase mb-1">Other</p>
                   <p className="text-lg font-bold text-red-700">
-                    -{formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.otherDeductions), 0))}
+                    -{formatCurrency(summaryTotals.other)}
                   </p>
                 </div>
-                <div className="md:col-span-2 lg:col-span-1">
-                  <p className="text-xs text-blue-600 uppercase font-semibold">Net Pay</p>
+                <div className="text-center">
+                  <p className="text-xs text-blue-600 uppercase font-semibold mb-1">Net Pay</p>
                   <p className="text-xl font-bold text-blue-700">
-                    {formatCurrency(filteredRecords.reduce((sum, r) => sum + Number(r.netPay), 0))}
+                    {formatCurrency(summaryTotals.net)}
                   </p>
                 </div>
               </div>

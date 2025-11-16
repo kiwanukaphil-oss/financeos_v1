@@ -1,7 +1,8 @@
 // components/ReportsDashboard.tsx
 import React, { useState } from "react";
 import TrialBalanceReport from "./Reports/TrialBalanceReport";
-import { BarChartHorizontal, PieChart } from "lucide-react";
+import PayrollStatusReport from "../pages/reports/PayrollStatusReport";
+import { BarChartHorizontal, PieChart, Users } from "lucide-react";
 
 // A placeholder for another report component to demonstrate the tab structure
 const ExpenseSummaryReportPlaceholder = () => (
@@ -25,6 +26,8 @@ const ReportsDashboard = () => {
         return <TrialBalanceReport />;
       case "expenseSummary":
         return <ExpenseSummaryReportPlaceholder />;
+      case "payrollStatus":
+        return <PayrollStatusReport />;
       default:
         return <TrialBalanceReport />;
     }
@@ -76,6 +79,11 @@ const ReportsDashboard = () => {
             id="expenseSummary"
             label="Expense Summary"
             icon={<PieChart className="h-5 w-5" />}
+          />
+          <TabButton
+            id="payrollStatus"
+            label="Payroll Status"
+            icon={<Users className="h-5 w-5" />}
           />
           {/* Add more tab buttons here for future reports */}
         </div>

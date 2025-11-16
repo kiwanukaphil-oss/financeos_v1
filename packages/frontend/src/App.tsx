@@ -25,6 +25,7 @@ import CurrencyManagement from "./components/CurrencyManagement";
 import ReportsDashboard from "./components/ReportsDashboard";
 import GroupManagement from "./components/groups/GroupManagement";
 import GLViewer from "./components/GLViewer";
+import AccountLedger from "./components/AccountLedger";
 import ChartOfAccounts from "./components/ChartOfAccounts";
 import PayrollManagement from "./components/payroll/PayrollManagement";
 import TaxConfigurationManager from "./components/admin/TaxConfigurationManager";
@@ -70,6 +71,12 @@ const App = () => {
       name: "GL Viewer",
       icon: Eye,
       description: "View and analyze transactions",
+    },
+    {
+      id: "ledger",
+      name: "Account Ledger",
+      icon: FileText,
+      description: "Account transaction detail",
     },
     {
       id: "accounts",
@@ -127,6 +134,8 @@ const App = () => {
         return <GLUpload />;
       case "viewer":
         return <GLViewer />;
+      case "ledger":
+        return <AccountLedger />;
       case "accounts":
         return <ChartOfAccounts />;
       case "payroll":

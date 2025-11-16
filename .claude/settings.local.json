@@ -49,7 +49,9 @@
       "Bash(timeout 10 npm run dev:*)",
       "Bash(timeout 15 bash:*)",
       "Bash(done)",
-      "Bash(if exist \"packages\\frontend\\src\\components\\payroll\\components\\NUL\" del \"packages\\frontend\\src\\components\\payroll\\components\\NUL\")"
+      "Bash(if exist \"packages\\frontend\\src\\components\\payroll\\components\\NUL\" del \"packages\\frontend\\src\\components\\payroll\\components\\NUL\")",
+      "Bash(npx tsc:*)",
+      "mcp__ide__getDiagnostics"
     ],
     "deny": [],
     "ask": []
