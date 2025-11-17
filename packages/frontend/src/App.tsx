@@ -24,8 +24,7 @@ import GLUpload from "./components/GLUpload";
 import CurrencyManagement from "./components/CurrencyManagement";
 import ReportsDashboard from "./components/ReportsDashboard";
 import GroupManagement from "./components/groups/GroupManagement";
-import GLViewer from "./components/GLViewer";
-import AccountLedger from "./components/AccountLedger";
+import GLManagement from "./components/gl/GLManagement";
 import ChartOfAccounts from "./components/ChartOfAccounts";
 import PayrollManagement from "./components/payroll/PayrollManagement";
 import TaxConfigurationManager from "./components/admin/TaxConfigurationManager";
@@ -67,16 +66,10 @@ const App = () => {
       description: "Upload and process files",
     },
     {
-      id: "viewer",
-      name: "GL Viewer",
-      icon: Eye,
-      description: "View and analyze transactions",
-    },
-    {
-      id: "ledger",
-      name: "Account Ledger",
+      id: "general-ledger",
+      name: "General Ledger",
       icon: FileText,
-      description: "Account transaction detail",
+      description: "GL transactions and account ledgers",
     },
     {
       id: "accounts",
@@ -132,10 +125,8 @@ const App = () => {
         return <GroupManagement />;
       case "upload":
         return <GLUpload />;
-      case "viewer":
-        return <GLViewer />;
-      case "ledger":
-        return <AccountLedger />;
+      case "general-ledger":
+        return <GLManagement />;
       case "accounts":
         return <ChartOfAccounts />;
       case "payroll":

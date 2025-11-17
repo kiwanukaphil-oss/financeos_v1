@@ -5,6 +5,7 @@ import { Decimal } from "@prisma/client/runtime/library";
 const prisma = new PrismaClient();
 
 export interface TrialBalanceRow {
+  accountId: string;
   accountCode: string;
   accountName: string;
   accountType: string;
@@ -421,6 +422,7 @@ export class FinancialReportingService {
     }
 
     return {
+      accountId: account.id,
       accountCode: account.accountCode,
       accountName: account.accountName,
       accountType: account.accountType,
@@ -626,6 +628,7 @@ export class FinancialReportingService {
     }
 
     return {
+      accountId: account.id,
       accountCode: account.accountCode,
       accountName: account.accountName,
       accountType: account.accountType,

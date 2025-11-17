@@ -2,7 +2,8 @@
 import React, { useState } from "react";
 import TrialBalanceReport from "./Reports/TrialBalanceReport";
 import PayrollStatusReport from "../pages/reports/PayrollStatusReport";
-import { BarChartHorizontal, PieChart, Users } from "lucide-react";
+import GLViewer from "./GLViewer";
+import { BarChartHorizontal, PieChart, Users, FileText } from "lucide-react";
 
 // A placeholder for another report component to demonstrate the tab structure
 const ExpenseSummaryReportPlaceholder = () => (
@@ -24,6 +25,8 @@ const ReportsDashboard = () => {
     switch (activeTab) {
       case "trialBalance":
         return <TrialBalanceReport />;
+      case "transactionReport":
+        return <GLViewer />;
       case "expenseSummary":
         return <ExpenseSummaryReportPlaceholder />;
       case "payrollStatus":
@@ -74,6 +77,11 @@ const ReportsDashboard = () => {
             id="trialBalance"
             label="Trial Balance"
             icon={<BarChartHorizontal className="h-5 w-5" />}
+          />
+          <TabButton
+            id="transactionReport"
+            label="Transaction Report"
+            icon={<FileText className="h-5 w-5" />}
           />
           <TabButton
             id="expenseSummary"

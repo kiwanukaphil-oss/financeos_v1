@@ -634,6 +634,50 @@ router.get(
 );
 
 /**
+ * GET /api/gl-upload/companies/:companyId
+ * Get company details including currency
+ */
+router.get(
+  "/companies/:companyId",
+  authenticateUser,
+  requireCompanyFromUrl,
+  async (req: Request, res: Response) => {
+    try {
+      const { companyId } = req.params;
+
+      const company = await prisma.company.findUnique({
+        where: { id: companyId },
+        select: {
+          id: true,
+          name: true,
+          currency: true,
+          presentationCurrency: true,
+          functionalCurrency: true,
+        },
+      });
+
+      if (!company) {
+        return res.status(404).json({
+          success: false,
+          message: `Company with ID '${companyId}' not found.`,
+        });
+      }
+
+      res.json({
+        success: true,
+        company,
+      });
+    } catch (error: any) {
+      console.error("Error fetching company:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to fetch company",
+      });
+    }
+  }
+);
+
+/**
  * GET /api/companies/:companyId/accounts
  * Get all accounts for a company
  */
@@ -1790,38 +1834,50 @@ router.get(
         });
       }
 
-      // Calculate opening balance (all transactions before start date)
-      const openingBalanceLines = await prisma.transactionLine.findMany({
-        where: {
-          accountId: accountId,
-          transaction: {
-            companyId: companyId,
-            transactionDate: {
-              lt: new Date(startDate),
+      // Calculate opening balance (all transactions before start date, excluding archived)
+      // Income and Expense accounts should not have opening balance (they reset each period)
+      let openingBalance = 0;
+
+      if (
+        account.accountType !== "Income" &&
+        account.accountType !== "Expense"
+      ) {
+        const openingBalanceLines = await prisma.transactionLine.findMany({
+          where: {
+            accountId: accountId,
+            transaction: {
+              companyId: companyId,
+              isArchived: false, // Exclude archived transactions
+              status: "POSTED", // Only include posted transactions
+              transactionDate: {
+                lt: new Date(startDate),
+              },
             },
           },
-        },
-        select: {
-          debitAmountFunctional: true,
-          creditAmountFunctional: true,
-        },
-      });
+          select: {
+            debitAmountFunctional: true,
+            creditAmountFunctional: true,
+          },
+        });
 
-      const openingDebits = openingBalanceLines.reduce(
-        (sum, line) => sum + Number(line.debitAmountFunctional || 0),
-        0
-      );
-      const openingCredits = openingBalanceLines.reduce(
-        (sum, line) => sum + Number(line.creditAmountFunctional || 0),
-        0
-      );
-      const openingBalance = openingDebits - openingCredits;
+        const openingDebits = openingBalanceLines.reduce(
+          (sum, line) => sum + Number(line.debitAmountFunctional || 0),
+          0
+        );
+        const openingCredits = openingBalanceLines.reduce(
+          (sum, line) => sum + Number(line.creditAmountFunctional || 0),
+          0
+        );
+        openingBalance = openingDebits - openingCredits;
+      }
 
-      // Fetch transactions in date range
+      // Fetch transactions in date range (excluding archived)
       const whereClause: any = {
         accountId: accountId,
         transaction: {
           companyId: companyId,
+          isArchived: false, // Exclude archived transactions
+          status: "POSTED", // Only include posted transactions
           transactionDate: {
             gte: new Date(startDate),
             lte: new Date(endDate),
@@ -1952,6 +2008,375 @@ router.get(
       res.status(500).json({
         success: false,
         message: error.message || "Failed to fetch account ledger",
+        ...(process.env.NODE_ENV === "development" && {
+          error: error.stack,
+        }),
+      });
+    }
+  }
+);
+
+/**
+ * PUT /api/gl-upload/transactions/:id
+ * Edit a financial transaction
+ * Updates transaction header and all lines atomically
+ */
+router.put(
+  "/transactions/:id",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    try {
+      const { id } = req.params;
+      const {
+        description,
+        transactionDate,
+        lines, // Array of lines to update
+        editReason,
+      } = req.body;
+
+      const userId = (req as any).user?.id || "system";
+
+      // Fetch existing transaction
+      const existingTransaction = await prisma.financialTransaction.findUnique({
+        where: { id },
+        include: { lines: true },
+      });
+
+      if (!existingTransaction) {
+        return res.status(404).json({
+          success: false,
+          message: "Transaction not found",
+        });
+      }
+
+      // Check if archived
+      if (existingTransaction.isArchived) {
+        return res.status(400).json({
+          success: false,
+          message: "Cannot edit archived transaction",
+        });
+      }
+
+      // Calculate new total from lines
+      const totalDebits = lines.reduce(
+        (sum: number, line: any) => sum + Number(line.debitAmountFunctional || 0),
+        0
+      );
+      const totalCredits = lines.reduce(
+        (sum: number, line: any) => sum + Number(line.creditAmountFunctional || 0),
+        0
+      );
+
+      // Validate double-entry
+      if (Math.abs(totalDebits - totalCredits) > 0.01) {
+        return res.status(400).json({
+          success: false,
+          message: "Transaction not balanced",
+          totalDebits,
+          totalCredits,
+          difference: totalDebits - totalCredits,
+        });
+      }
+
+      // Update transaction atomically
+      const updatedTransaction = await prisma.financialTransaction.update({
+        where: { id },
+        data: {
+          description: description || existingTransaction.description,
+          transactionDate: transactionDate
+            ? new Date(transactionDate)
+            : existingTransaction.transactionDate,
+          totalAmountFunctional: totalDebits, // Use debit total
+          lastEditedAt: new Date(),
+          lastEditedBy: userId,
+          updatedAt: new Date(),
+          // Delete existing lines and create new ones
+          lines: {
+            deleteMany: {},
+            create: lines.map((line: any, index: number) => ({
+              accountId: line.accountId,
+              debitAmountFunctional: Number(line.debitAmountFunctional || 0),
+              creditAmountFunctional: Number(line.creditAmountFunctional || 0),
+              debitAmountPresentation: Number(
+                line.debitAmountPresentation || line.debitAmountFunctional || 0
+              ),
+              creditAmountPresentation: Number(
+                line.creditAmountPresentation || line.creditAmountFunctional || 0
+              ),
+              lineDescription: line.lineDescription || description,
+              lineNumber: index + 1,
+              expenseFunction: line.expenseFunction,
+              revenueType: line.revenueType,
+              businessSegment: line.businessSegment,
+              department: line.department,
+              projectCode: line.projectCode,
+              costCenter: line.costCenter,
+              notes: line.notes,
+            })),
+          },
+        },
+        include: {
+          lines: {
+            include: {
+              account: true,
+            },
+          },
+        },
+      });
+
+      res.json({
+        success: true,
+        message: "Transaction updated successfully",
+        transaction: updatedTransaction,
+        editInfo: {
+          editedAt: updatedTransaction.lastEditedAt,
+          editedBy: updatedTransaction.lastEditedBy,
+          reason: editReason,
+        },
+      });
+    } catch (error: any) {
+      console.error("Error updating transaction:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to update transaction",
+        ...(process.env.NODE_ENV === "development" && {
+          error: error.stack,
+        }),
+      });
+    }
+  }
+);
+
+/**
+ * POST /api/gl-upload/transactions/:id/archive
+ * Archive a financial transaction (soft delete)
+ * Removes from all queries but preserves in database
+ */
+router.post(
+  "/transactions/:id/archive",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    try {
+      const { id } = req.params;
+      const { reason } = req.body;
+
+      const userId = (req as any).user?.id || "system";
+
+      // Check if transaction exists
+      const transaction = await prisma.financialTransaction.findUnique({
+        where: { id },
+      });
+
+      if (!transaction) {
+        return res.status(404).json({
+          success: false,
+          message: "Transaction not found",
+        });
+      }
+
+      if (transaction.isArchived) {
+        return res.status(400).json({
+          success: false,
+          message: "Transaction already archived",
+        });
+      }
+
+      // Archive the transaction
+      const archivedTransaction = await prisma.financialTransaction.update({
+        where: { id },
+        data: {
+          isArchived: true,
+          archivedAt: new Date(),
+          archivedBy: userId,
+          archiveReason: reason || "No reason provided",
+        },
+      });
+
+      res.json({
+        success: true,
+        message: "Transaction archived successfully",
+        transaction: archivedTransaction,
+      });
+    } catch (error: any) {
+      console.error("Error archiving transaction:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to archive transaction",
+        ...(process.env.NODE_ENV === "development" && {
+          error: error.stack,
+        }),
+      });
+    }
+  }
+);
+
+/**
+ * POST /api/gl-upload/transactions/:id/unarchive
+ * Restore an archived transaction
+ */
+router.post(
+  "/transactions/:id/unarchive",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    try {
+      const { id } = req.params;
+
+      const transaction = await prisma.financialTransaction.findUnique({
+        where: { id },
+      });
+
+      if (!transaction) {
+        return res.status(404).json({
+          success: false,
+          message: "Transaction not found",
+        });
+      }
+
+      if (!transaction.isArchived) {
+        return res.status(400).json({
+          success: false,
+          message: "Transaction is not archived",
+        });
+      }
+
+      // Restore the transaction
+      const restoredTransaction = await prisma.financialTransaction.update({
+        where: { id },
+        data: {
+          isArchived: false,
+          archivedAt: null,
+          archivedBy: null,
+          archiveReason: null,
+        },
+      });
+
+      res.json({
+        success: true,
+        message: "Transaction restored successfully",
+        transaction: restoredTransaction,
+      });
+    } catch (error: any) {
+      console.error("Error restoring transaction:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to restore transaction",
+        ...(process.env.NODE_ENV === "development" && {
+          error: error.stack,
+        }),
+      });
+    }
+  }
+);
+
+/**
+ * DELETE /api/gl-upload/transactions/:id
+ * Hard delete a financial transaction (PERMANENT - use with caution)
+ * This completely removes the transaction from the database
+ * Should only be used for data errors, not corrections
+ */
+router.delete(
+  "/transactions/:id",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    try {
+      const { id } = req.params;
+      const { confirmPermanentDelete } = req.body;
+
+      // Require explicit confirmation
+      if (confirmPermanentDelete !== true) {
+        return res.status(400).json({
+          success: false,
+          message: "Must explicitly confirm permanent delete",
+        });
+      }
+
+      // Check if transaction exists
+      const transaction = await prisma.financialTransaction.findUnique({
+        where: { id },
+        include: { lines: true },
+      });
+
+      if (!transaction) {
+        return res.status(404).json({
+          success: false,
+          message: "Transaction not found",
+        });
+      }
+
+      // Delete transaction (cascade will delete lines)
+      await prisma.financialTransaction.delete({
+        where: { id },
+      });
+
+      res.json({
+        success: true,
+        message: "Transaction permanently deleted",
+        deletedTransaction: {
+          id: transaction.id,
+          referenceNumber: transaction.referenceNumber,
+          period: transaction.period,
+          linesCount: transaction.lines.length,
+        },
+      });
+    } catch (error: any) {
+      console.error("Error deleting transaction:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to delete transaction",
+        ...(process.env.NODE_ENV === "development" && {
+          error: error.stack,
+        }),
+      });
+    }
+  }
+);
+
+/**
+ * GET /api/gl-upload/companies/:companyId/archived-transactions
+ * Get archived transactions for a company
+ */
+router.get(
+  "/companies/:companyId/archived-transactions",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    try {
+      const { companyId } = req.params;
+      const { startDate, endDate } = req.query;
+
+      const whereClause: any = {
+        companyId,
+        isArchived: true, // Only archived transactions
+      };
+
+      if (startDate && endDate) {
+        whereClause.transactionDate = {
+          gte: new Date(startDate as string),
+          lte: new Date(endDate as string),
+        };
+      }
+
+      const archivedTransactions = await prisma.financialTransaction.findMany({
+        where: whereClause,
+        include: {
+          lines: {
+            include: {
+              account: true,
+            },
+          },
+        },
+        orderBy: [{ archivedAt: "desc" }],
+      });
+
+      res.json({
+        success: true,
+        count: archivedTransactions.length,
+        transactions: archivedTransactions,
+      });
+    } catch (error: any) {
+      console.error("Error fetching archived transactions:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to fetch archived transactions",
         ...(process.env.NODE_ENV === "development" && {
           error: error.stack,
         }),

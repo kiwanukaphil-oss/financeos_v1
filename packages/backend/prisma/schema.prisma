@@ -42,6 +42,8 @@ model Company {
   uploadBatches                UploadBatch[]
   bankFiles                    BankFile[]
   paymentConfig                CompanyPaymentConfig?
+  recurringJournalTemplates    RecurringJournalTemplate[]
+  documentSequences            DocumentSequence[]
 
   @@map("companies")
 }
@@ -149,31 +151,51 @@ model InvalidTransactionRecord {
 }
 
 model FinancialTransaction {
-  id                      String            @id @default(cuid())
+  id                      String                    @id @default(cuid())
   companyId               String
   uploadBatchId           String?
-  transactionType         String            @default("journal_entry")
-  transactionDate         DateTime          @db.Date
+  transactionType         String                    @default("journal_entry")
+  transactionDate         DateTime                  @db.Date
   period                  String
   referenceNumber         String
   description             String
-  totalAmountFunctional   Decimal           @db.Decimal(15, 2)
-  totalAmountPresentation Decimal?          @db.Decimal(15, 2)
-  functionalCurrency      String            @default("USD")
-  exchangeRate            Decimal           @default(1) @db.Decimal(12, 6)
-  sourceSystem            String            @default("gl_upload")
-  isPosted                Boolean           @default(true)
-  postingDate             DateTime?         @db.Date
+  totalAmountFunctional   Decimal                   @db.Decimal(15, 2)
+  totalAmountPresentation Decimal?                  @db.Decimal(15, 2)
+  functionalCurrency      String                    @default("USD")
+  exchangeRate            Decimal                   @default(1) @db.Decimal(12, 6)
+  sourceSystem            String                    @default("gl_upload")
+  isPosted                Boolean                   @default(true)
+  postingDate             DateTime?                 @db.Date
   businessSegment         String?
   department              String?
   projectCode             String?
   costCenter              String?
-  createdAt               DateTime          @default(now())
-  updatedAt               DateTime          @updatedAt
+  createdAt               DateTime                  @default(now())
+  updatedAt               DateTime                  @updatedAt
   createdBy               String?
-  company                 Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  uploadBatch             UploadBatch?      @relation(fields: [uploadBatchId], references: [id])
+  isArchived              Boolean                   @default(false)
+  archivedAt              DateTime?
+  archivedBy              String?
+  archiveReason           String?
+  lastEditedAt            DateTime?
+  lastEditedBy            String?
+  // New fields for manual journal entries
+  status                  JournalEntryStatus        @default(POSTED)
+  approvedBy              String?
+  approvedAt              DateTime?
+  rejectedBy              String?
+  rejectedAt              DateTime?
+  rejectionReason         String?
+  reversedFromId          String?                   @unique
+  isRecurring             Boolean                   @default(false)
+  recurringTemplateId     String?
+  company                 Company                   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  uploadBatch             UploadBatch?              @relation(fields: [uploadBatchId], references: [id])
+  recurringTemplate       RecurringJournalTemplate? @relation(fields: [recurringTemplateId], references: [id])
   lines                   TransactionLine[]
+  attachments             JournalAttachment[]
+  reversedFrom            FinancialTransaction?     @relation("ReversalRelation", fields: [reversedFromId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversalEntry           FinancialTransaction?     @relation("ReversalRelation")
 
   @@unique([companyId, period, referenceNumber])
   @@index([companyId])
@@ -183,6 +205,12 @@ model FinancialTransaction {
   @@index([referenceNumber])
   @@index([period])
   @@index([transactionDate])
+  @@index([isArchived])
+  @@index([companyId, isArchived])
+  @@index([status])
+  @@index([companyId, status])
+  @@index([reversedFromId])
+  @@index([recurringTemplateId])
   @@map("financial_transactions")
 }
 
@@ -948,4 +976,92 @@ model PersonalSavingsDeduction {
   @@index([companyId, period])
   @@index([employeeId])
   @@map("personal_savings_deductions")
+}
+
+// ============================================================
+// Journal Entry Management - Enums and Models
+// ============================================================
+
+enum JournalEntryStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  POSTED
+  REJECTED
+  REVERSED
+}
+
+enum RecurringFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+model JournalAttachment {
+  id            String               @id @default(cuid())
+  transactionId String
+  fileName      String
+  fileSize      Int
+  fileType      String
+  fileUrl       String
+  uploadedBy    String
+  uploadedAt    DateTime             @default(now())
+  description   String?
+  transaction   FinancialTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([transactionId])
+  @@map("journal_attachments")
+}
+
+model RecurringJournalTemplate {
+  id                  String                 @id @default(cuid())
+  companyId           String
+  templateName        String
+  description         String?
+  frequency           RecurringFrequency
+  startDate           DateTime               @db.Date
+  endDate             DateTime?              @db.Date
+  nextRunDate         DateTime?              @db.Date
+  isActive            Boolean                @default(true)
+  referencePrefix     String
+  templateDescription String
+  department          String?
+  projectCode         String?
+  templateLines       Json
+  createdBy           String
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+  lastGeneratedAt     DateTime?
+  company             Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  generatedEntries    FinancialTransaction[]
+
+  @@index([companyId])
+  @@index([nextRunDate])
+  @@index([isActive])
+  @@map("recurring_journal_templates")
+}
+
+// ============================================================
+// Document Number Sequencing System
+// ============================================================
+
+model DocumentSequence {
+  id            String   @id @default(cuid())
+  companyId     String
+  sequenceType  String // e.g., "JOURNAL_ENTRY", "INVOICE", "PAYMENT"
+  prefix        String // e.g., "JE", "INV", "PMT"
+  nextNumber    Int      @default(1)
+  periodType    String   @default("YEARLY") // YEARLY, MONTHLY, CONTINUOUS
+  currentPeriod String? // e.g., "2025", "2025-01" for period-based sequences
+  numberLength  Int      @default(4) // Pad to this length (e.g., 4 = 0001)
+  format        String   @default("{PREFIX}-{YEAR}-{NUMBER}") // Format template
+  lastUsedAt    DateTime @updatedAt
+  createdAt     DateTime @default(now())
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, sequenceType, currentPeriod])
+  @@index([companyId, sequenceType])
+  @@map("document_sequences")
 }

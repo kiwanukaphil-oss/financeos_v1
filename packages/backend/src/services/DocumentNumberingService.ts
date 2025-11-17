@@ -1,0 +1,387 @@
+// FILE: packages/backend/src/services/DocumentNumberingService.ts
+// Document Numbering Service - Generates sequential document numbers
+
+import { PrismaClient } from "@prisma/client";
+
+const prisma = new PrismaClient();
+
+export interface DocumentNumberConfig {
+  prefix: string;
+  periodType: "YEARLY" | "MONTHLY" | "CONTINUOUS";
+  numberLength: number;
+  format: string;
+}
+
+export class DocumentNumberingService {
+  /**
+   * Get the next document number for a sequence type
+   * Uses database transaction to ensure uniqueness even under concurrent requests
+   */
+  static async getNextNumber(
+    companyId: string,
+    sequenceType: string,
+    transactionDate?: Date
+  ): Promise<string> {
+    const date = transactionDate || new Date();
+
+    // Get or create sequence configuration
+    let sequence = await prisma.documentSequence.findFirst({
+      where: {
+        companyId,
+        sequenceType,
+      },
+      orderBy: {
+        createdAt: "desc",
+      },
+    });
+
+    // If no sequence exists, create default one
+    if (!sequence) {
+      sequence = await this.createDefaultSequence(companyId, sequenceType);
+    }
+
+    // Determine current period based on period type
+    const currentPeriod = this.getCurrentPeriod(sequence.periodType, date);
+
+    // Check if we need to reset the sequence for a new period
+    if (
+      sequence.periodType !== "CONTINUOUS" &&
+      sequence.currentPeriod !== currentPeriod
+    ) {
+      // New period - create new sequence or reset
+      const existingPeriodSequence = await prisma.documentSequence.findUnique({
+        where: {
+          companyId_sequenceType_currentPeriod: {
+            companyId,
+            sequenceType,
+            currentPeriod: currentPeriod || "",
+          },
+        },
+      });
+
+      if (existingPeriodSequence) {
+        sequence = existingPeriodSequence;
+      } else {
+        // Create new sequence for this period
+        sequence = await prisma.documentSequence.create({
+          data: {
+            companyId,
+            sequenceType,
+            prefix: sequence.prefix,
+            nextNumber: 1,
+            periodType: sequence.periodType,
+            currentPeriod,
+            numberLength: sequence.numberLength,
+            format: sequence.format,
+          },
+        });
+      }
+    }
+
+    // Atomically increment and get the next number using a transaction
+    const result = await prisma.$transaction(async (tx) => {
+      // Lock the sequence row and get current number
+      const current = await tx.documentSequence.findUnique({
+        where: {
+          companyId_sequenceType_currentPeriod: {
+            companyId,
+            sequenceType,
+            currentPeriod: sequence!.currentPeriod || "",
+          },
+        },
+      });
+
+      if (!current) {
+        throw new Error("Sequence not found during transaction");
+      }
+
+      const numberToUse = current.nextNumber;
+
+      // Increment for next use
+      await tx.documentSequence.update({
+        where: {
+          id: current.id,
+        },
+        data: {
+          nextNumber: current.nextNumber + 1,
+        },
+      });
+
+      return numberToUse;
+    });
+
+    // Format the document number
+    return this.formatDocumentNumber(
+      sequence.format,
+      sequence.prefix,
+      result,
+      sequence.numberLength,
+      date,
+      currentPeriod
+    );
+  }
+
+  /**
+   * Create a default sequence configuration for a sequence type
+   */
+  private static async createDefaultSequence(
+    companyId: string,
+    sequenceType: string
+  ) {
+    const config = this.getDefaultConfig(sequenceType);
+    const currentPeriod = this.getCurrentPeriod(config.periodType, new Date());
+
+    return await prisma.documentSequence.create({
+      data: {
+        companyId,
+        sequenceType,
+        prefix: config.prefix,
+        periodType: config.periodType,
+        currentPeriod:
+          config.periodType === "CONTINUOUS" ? null : currentPeriod,
+        numberLength: config.numberLength,
+        format: config.format,
+        nextNumber: 1,
+      },
+    });
+  }
+
+  /**
+   * Get default configuration for different document types
+   */
+  private static getDefaultConfig(
+    sequenceType: string
+  ): DocumentNumberConfig {
+    const configs: Record<string, DocumentNumberConfig> = {
+      JOURNAL_ENTRY: {
+        prefix: "JE",
+        periodType: "YEARLY",
+        numberLength: 5,
+        format: "{PREFIX}-{YEAR}-{NUMBER}",
+      },
+      INVOICE: {
+        prefix: "INV",
+        periodType: "YEARLY",
+        numberLength: 5,
+        format: "{PREFIX}-{YEAR}-{NUMBER}",
+      },
+      PAYMENT: {
+        prefix: "PMT",
+        periodType: "MONTHLY",
+        numberLength: 4,
+        format: "{PREFIX}-{YEAR}{MONTH}-{NUMBER}",
+      },
+      RECEIPT: {
+        prefix: "RCT",
+        periodType: "MONTHLY",
+        numberLength: 4,
+        format: "{PREFIX}-{YEAR}{MONTH}-{NUMBER}",
+      },
+      CREDIT_NOTE: {
+        prefix: "CN",
+        periodType: "YEARLY",
+        numberLength: 4,
+        format: "{PREFIX}-{YEAR}-{NUMBER}",
+      },
+      DEBIT_NOTE: {
+        prefix: "DN",
+        periodType: "YEARLY",
+        numberLength: 4,
+        format: "{PREFIX}-{YEAR}-{NUMBER}",
+      },
+      PAYROLL_BATCH: {
+        prefix: "PR",
+        periodType: "MONTHLY",
+        numberLength: 3,
+        format: "{PREFIX}-{YEAR}{MONTH}-{NUMBER}",
+      },
+    };
+
+    return (
+      configs[sequenceType] || {
+        prefix: "DOC",
+        periodType: "YEARLY",
+        numberLength: 5,
+        format: "{PREFIX}-{YEAR}-{NUMBER}",
+      }
+    );
+  }
+
+  /**
+   * Determine the current period based on period type
+   */
+  private static getCurrentPeriod(
+    periodType: string,
+    date: Date
+  ): string | null {
+    if (periodType === "CONTINUOUS") {
+      return null;
+    }
+
+    const year = date.getFullYear().toString();
+    const month = (date.getMonth() + 1).toString().padStart(2, "0");
+
+    if (periodType === "YEARLY") {
+      return year;
+    } else if (periodType === "MONTHLY") {
+      return `${year}-${month}`;
+    }
+
+    return null;
+  }
+
+  /**
+   * Format the document number using the template
+   * Supported placeholders:
+   * {PREFIX} - Document prefix (e.g., "JE", "INV")
+   * {YEAR} - Full year (e.g., "2025")
+   * {YY} - Short year (e.g., "25")
+   * {MONTH} - Month with leading zero (e.g., "01", "12")
+   * {NUMBER} - Sequential number padded to numberLength
+   */
+  private static formatDocumentNumber(
+    format: string,
+    prefix: string,
+    number: number,
+    numberLength: number,
+    date: Date,
+    currentPeriod: string | null
+  ): string {
+    const year = date.getFullYear().toString();
+    const shortYear = year.slice(-2);
+    const month = (date.getMonth() + 1).toString().padStart(2, "0");
+    const paddedNumber = number.toString().padStart(numberLength, "0");
+
+    return format
+      .replace("{PREFIX}", prefix)
+      .replace("{YEAR}", year)
+      .replace("{YY}", shortYear)
+      .replace("{MONTH}", month)
+      .replace("{NUMBER}", paddedNumber);
+  }
+
+  /**
+   * Update sequence configuration for a company
+   */
+  static async updateSequenceConfig(
+    companyId: string,
+    sequenceType: string,
+    config: Partial<DocumentNumberConfig>
+  ): Promise<void> {
+    const currentPeriod = this.getCurrentPeriod(
+      config.periodType || "YEARLY",
+      new Date()
+    );
+
+    // Find existing sequence
+    const existing = await prisma.documentSequence.findFirst({
+      where: {
+        companyId,
+        sequenceType,
+      },
+      orderBy: {
+        createdAt: "desc",
+      },
+    });
+
+    if (existing) {
+      await prisma.documentSequence.update({
+        where: { id: existing.id },
+        data: {
+          prefix: config.prefix,
+          periodType: config.periodType,
+          numberLength: config.numberLength,
+          format: config.format,
+        },
+      });
+    } else {
+      await prisma.documentSequence.create({
+        data: {
+          companyId,
+          sequenceType,
+          prefix: config.prefix || "DOC",
+          periodType: config.periodType || "YEARLY",
+          currentPeriod,
+          numberLength: config.numberLength || 4,
+          format: config.format || "{PREFIX}-{YEAR}-{NUMBER}",
+          nextNumber: 1,
+        },
+      });
+    }
+  }
+
+  /**
+   * Get all sequence configurations for a company
+   */
+  static async getCompanySequences(companyId: string) {
+    return await prisma.documentSequence.findMany({
+      where: { companyId },
+      orderBy: [{ sequenceType: "asc" }, { currentPeriod: "desc" }],
+    });
+  }
+
+  /**
+   * Preview what the next document number will look like
+   */
+  static async previewNextNumber(
+    companyId: string,
+    sequenceType: string,
+    transactionDate?: Date
+  ): Promise<string> {
+    const date = transactionDate || new Date();
+
+    let sequence = await prisma.documentSequence.findFirst({
+      where: {
+        companyId,
+        sequenceType,
+      },
+      orderBy: {
+        createdAt: "desc",
+      },
+    });
+
+    if (!sequence) {
+      const config = this.getDefaultConfig(sequenceType);
+      const currentPeriod = this.getCurrentPeriod(config.periodType, date);
+
+      return this.formatDocumentNumber(
+        config.format,
+        config.prefix,
+        1,
+        config.numberLength,
+        date,
+        currentPeriod
+      );
+    }
+
+    const currentPeriod = this.getCurrentPeriod(sequence.periodType, date);
+    let nextNumber = sequence.nextNumber;
+
+    // Check if period changed
+    if (
+      sequence.periodType !== "CONTINUOUS" &&
+      sequence.currentPeriod !== currentPeriod
+    ) {
+      const periodSequence = await prisma.documentSequence.findUnique({
+        where: {
+          companyId_sequenceType_currentPeriod: {
+            companyId,
+            sequenceType,
+            currentPeriod: currentPeriod || "",
+          },
+        },
+      });
+
+      nextNumber = periodSequence ? periodSequence.nextNumber : 1;
+    }
+
+    return this.formatDocumentNumber(
+      sequence.format,
+      sequence.prefix,
+      nextNumber,
+      sequence.numberLength,
+      date,
+      currentPeriod
+    );
+  }
+}

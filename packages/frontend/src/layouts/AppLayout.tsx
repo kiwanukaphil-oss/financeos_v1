@@ -78,18 +78,11 @@ export default function AppLayout() {
       description: 'Upload and process files',
     },
     {
-      id: 'viewer',
-      name: 'GL Viewer',
-      path: '/gl-viewer',
-      icon: Eye,
-      description: 'View and analyze transactions',
-    },
-    {
-      id: 'ledger',
-      name: 'Account Ledger',
-      path: '/account-ledger',
+      id: 'general-ledger',
+      name: 'General Ledger',
+      path: '/general-ledger',
       icon: FileText,
-      description: 'Account transaction detail',
+      description: 'GL transactions and account ledgers',
     },
     {
       id: 'accounts',

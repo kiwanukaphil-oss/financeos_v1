@@ -292,11 +292,10 @@ const GLViewer: React.FC = () => {
         {/* Header */}
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-gray-900 mb-2">
-            General Ledger Viewer
+            Transaction Report
           </h1>
           <p className="text-gray-600">
-            View and analyze uploaded GL transactions for{" "}
-            {selectedCompanyData?.name}
+            View and analyze GL transactions{selectedCompanyData ? ` for ${selectedCompanyData.name}` : ""}
           </p>
           <div className="mt-2 flex items-center space-x-4 text-sm text-gray-500">
             <span

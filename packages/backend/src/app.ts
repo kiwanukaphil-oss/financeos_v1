@@ -5,6 +5,7 @@ import dotenv from "dotenv";
 import uploadRoutes from "./routes/upload";
 import companyRoutes from "./routes/company";
 import glUploadRoutes from "./routes/glUploadRoutes";
+import journalEntryRoutes from "./routes/journalEntryRoutes";
 import payrollRoutes from "./routes/payrollRoutes";
 import deductionRoutes from "./routes/deductionRoutes";
 import taxConfigRoutes from "./routes/admin/taxConfigRoutes";
@@ -58,6 +59,9 @@ app.use("/api/companies", companyRoutes);
 
 // GL Upload routes - mount at /api/gl-upload
 app.use("/api/gl-upload", glUploadRoutes);
+
+// Journal Entry routes - mount at /api/journal-entries
+app.use("/api/journal-entries", journalEntryRoutes);
 
 // Payroll routes - mount at /api/payroll
 app.use("/api/payroll", payrollRoutes);

@@ -14,8 +14,7 @@ import GLUpload from './components/GLUpload';
 import CurrencyManagement from './components/CurrencyManagement';
 import ReportsDashboard from './components/ReportsDashboard';
 import GroupManagement from './components/groups/GroupManagement';
-import GLViewer from './components/GLViewer';
-import AccountLedger from './components/AccountLedger';
+import GLManagement from './components/gl/GLManagement';
 import ChartOfAccounts from './components/ChartOfAccounts';
 import PayrollManagement from './components/payroll/PayrollManagement';
 
@@ -54,12 +53,8 @@ export const router = createBrowserRouter([
         element: <GLUpload />,
       },
       {
-        path: 'gl-viewer',
-        element: <GLViewer />,
-      },
-      {
-        path: 'account-ledger',
-        element: <AccountLedger />,
+        path: 'general-ledger',
+        element: <GLManagement />,
       },
       {
         path: 'chart-of-accounts',

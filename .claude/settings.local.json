@@ -51,7 +51,8 @@
       "Bash(done)",
       "Bash(if exist \"packages\\frontend\\src\\components\\payroll\\components\\NUL\" del \"packages\\frontend\\src\\components\\payroll\\components\\NUL\")",
       "Bash(npx tsc:*)",
-      "mcp__ide__getDiagnostics"
+      "mcp__ide__getDiagnostics",
+      "Bash(mkdir:*)"
     ],
     "deny": [],
     "ask": []
