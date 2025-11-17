@@ -34,6 +34,7 @@ Thumbs.db
 *.tmp
 *.temp
 packages/backend/NUL
+nul
 Reference docs/FinanceOS - Multi-Company Consolidation.pdf
 Reference docs/Monthly Payroll Report.pdf
 Reference docs/Payroll report.html
