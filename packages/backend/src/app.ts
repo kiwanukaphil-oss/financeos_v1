@@ -6,6 +6,7 @@ import uploadRoutes from "./routes/upload";
 import companyRoutes from "./routes/company";
 import glUploadRoutes from "./routes/glUploadRoutes";
 import journalEntryRoutes from "./routes/journalEntryRoutes";
+import recurringTemplateRoutes from "./routes/recurringTemplateRoutes";
 import payrollRoutes from "./routes/payrollRoutes";
 import deductionRoutes from "./routes/deductionRoutes";
 import taxConfigRoutes from "./routes/admin/taxConfigRoutes";
@@ -62,6 +63,9 @@ app.use("/api/gl-upload", glUploadRoutes);
 
 // Journal Entry routes - mount at /api/journal-entries
 app.use("/api/journal-entries", journalEntryRoutes);
+
+// Recurring Template routes - mount at /api/recurring-templates
+app.use("/api/recurring-templates", recurringTemplateRoutes);
 
 // Payroll routes - mount at /api/payroll
 app.use("/api/payroll", payrollRoutes);

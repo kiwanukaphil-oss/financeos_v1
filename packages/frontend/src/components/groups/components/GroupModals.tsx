@@ -935,17 +935,25 @@ export const RunConsolidationModal: React.FC<RunConsolidationModalProps> = ({
 
   // Compute and auto-fill As Of Date from selected period
   const getPeriodEndDate = (p: string): string => {
-    if (!p) return new Date().toISOString().split("T")[0];
+    // Format date as YYYY-MM-DD using local timezone (avoids UTC offset issues)
+    const formatLocalDate = (date: Date): string => {
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    };
+
+    if (!p) return formatLocalDate(new Date());
     if (/^\d{4}$/.test(p)) {
       const y = parseInt(p, 10);
-      return new Date(y, 11, 31).toISOString().split("T")[0];
+      return formatLocalDate(new Date(y, 11, 31));
     }
     if (/^\d{4}-\d{2}$/.test(p)) {
       const [ys, ms] = p.split("-");
       const y = parseInt(ys, 10);
       const m = parseInt(ms, 10) - 1;
       const end = new Date(y, m + 1, 0);
-      return end.toISOString().split("T")[0];
+      return formatLocalDate(end);
     }
     if (/^\d{4}-Q[1-4]$/.test(p)) {
       const [ys, qStr] = p.split("-");
@@ -953,9 +961,9 @@ export const RunConsolidationModal: React.FC<RunConsolidationModalProps> = ({
       const q = parseInt(qStr.substring(1), 10);
       const endMonth = q * 3 - 1; // Q1=2, Q2=5, Q3=8, Q4=11
       const end = new Date(y, endMonth + 1, 0);
-      return end.toISOString().split("T")[0];
+      return formatLocalDate(end);
     }
-    return new Date().toISOString().split("T")[0];
+    return formatLocalDate(new Date());
   };
 
   useEffect(() => {

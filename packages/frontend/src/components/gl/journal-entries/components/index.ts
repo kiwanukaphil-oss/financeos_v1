@@ -3,3 +3,4 @@
 
 export { AccountSelector } from "./AccountSelector";
 export { StatusBadge } from "./StatusBadge";
+export { AttachmentManager } from "./AttachmentManager";

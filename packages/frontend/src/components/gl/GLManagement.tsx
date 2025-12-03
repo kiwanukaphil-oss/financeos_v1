@@ -16,9 +16,10 @@ import {
 import AccountLedgerTab from "./tabs/AccountLedgerTab";
 import TrialBalanceTab from "./tabs/TrialBalanceTab";
 import JournalEntriesTab from "./tabs/JournalEntriesTab";
+import { RecurringTemplatesTab } from "./tabs/RecurringTemplatesTab";
 import GLReconciliationTab from "./tabs/GLReconciliationTab";
 
-type GLTab = "ledger" | "trial-balance" | "journal-entries" | "reconciliation";
+type GLTab = "ledger" | "trial-balance" | "journal-entries" | "recurring-templates" | "reconciliation";
 type View = "group-selection" | "company-selection" | "gl-workspace";
 
 interface ConsolidationGroup {
@@ -175,6 +176,12 @@ const GLManagement = () => {
       description: "Create manual journal entries",
     },
     {
+      id: "recurring-templates" as GLTab,
+      name: "Recurring Templates",
+      icon: RefreshCw,
+      description: "Automate recurring journal entries",
+    },
+    {
       id: "reconciliation" as GLTab,
       name: "GL Reconciliation",
       icon: RefreshCw,
@@ -229,6 +236,13 @@ const GLManagement = () => {
         );
       case "journal-entries":
         return <JournalEntriesTab selectedCompanyId={selectedCompanyId} />;
+      case "recurring-templates":
+        return (
+          <RecurringTemplatesTab
+            selectedCompanyId={selectedCompanyId}
+            companyCurrency={selectedCompany?.functionalCurrency || "USD"}
+          />
+        );
       case "reconciliation":
         return <GLReconciliationTab selectedCompanyId={selectedCompanyId} />;
       default:

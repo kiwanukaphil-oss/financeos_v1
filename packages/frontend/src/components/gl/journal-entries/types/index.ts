@@ -44,7 +44,6 @@ export interface JournalEntry {
 export type JournalEntryStatus =
   | "DRAFT"
   | "PENDING_APPROVAL"
-  | "APPROVED"
   | "POSTED"
   | "REJECTED"
   | "REVERSED";

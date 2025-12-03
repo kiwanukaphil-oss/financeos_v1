@@ -4,9 +4,64 @@
 import { Router, Request, Response } from "express";
 import { PrismaClient, JournalEntryStatus } from "@prisma/client";
 import { DocumentNumberingService } from "../services/DocumentNumberingService";
+import multer from "multer";
+import path from "path";
+import fs from "fs/promises";
+import { existsSync } from "fs";
 
 const router = Router();
 const prisma = new PrismaClient();
+
+// Configure file storage
+const UPLOAD_DIR = path.join(__dirname, "../../uploads/journal-attachments");
+
+// Ensure upload directory exists
+const ensureUploadDir = async () => {
+  if (!existsSync(UPLOAD_DIR)) {
+    await fs.mkdir(UPLOAD_DIR, { recursive: true });
+  }
+};
+
+// Configure multer for file uploads
+const storage = multer.diskStorage({
+  destination: async (req, file, cb) => {
+    await ensureUploadDir();
+    cb(null, UPLOAD_DIR);
+  },
+  filename: (req, file, cb) => {
+    // Generate unique filename: timestamp-randomstring-originalname
+    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
+    const sanitizedName = file.originalname.replace(/[^a-zA-Z0-9.-]/g, "_");
+    cb(null, `${uniqueSuffix}-${sanitizedName}`);
+  },
+});
+
+const upload = multer({
+  storage: storage,
+  limits: {
+    fileSize: 10 * 1024 * 1024, // 10MB limit
+  },
+  fileFilter: (req, file, cb) => {
+    // Allowed file types
+    const allowedTypes = [
+      "application/pdf",
+      "application/vnd.ms-excel",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/msword",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "image/jpeg",
+      "image/png",
+      "image/gif",
+      "text/csv",
+    ];
+
+    if (allowedTypes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error("Invalid file type. Allowed: PDF, Excel, Word, Images, CSV"));
+    }
+  },
+});
 
 // Simple user authentication placeholder (extend as needed)
 const authenticateUser = (req: Request, res: Response, next: any) => {
@@ -639,7 +694,7 @@ router.post("/:id/submit", authenticateUser, async (req: Request, res: Response)
 
 /**
  * POST /api/journal-entries/:id/approve
- * Approve journal entry
+ * Approve journal entry and automatically post to GL
  */
 router.post("/:id/approve", authenticateUser, async (req: Request, res: Response) => {
   try {
@@ -663,10 +718,13 @@ router.post("/:id/approve", authenticateUser, async (req: Request, res: Response
       });
     }
 
+    // Approve AND post to GL in one action
     const updatedEntry = await prisma.financialTransaction.update({
       where: { id },
       data: {
-        status: "APPROVED",
+        status: "POSTED",
+        isPosted: true,
+        postingDate: new Date(),
         approvedBy: req.user?.id || "system",
         approvedAt: new Date(),
       },
@@ -674,7 +732,7 @@ router.post("/:id/approve", authenticateUser, async (req: Request, res: Response
 
     res.json({
       success: true,
-      message: "Journal entry approved",
+      message: "Journal entry approved and posted to GL",
       entry: updatedEntry,
     });
   } catch (error: any) {
@@ -763,10 +821,10 @@ router.post("/:id/post", authenticateUser, async (req: Request, res: Response) =
       });
     }
 
-    if (!["DRAFT", "APPROVED"].includes(entry.status)) {
+    if (entry.status !== "DRAFT") {
       return res.status(400).json({
         success: false,
-        message: `Cannot post journal entry with status ${entry.status}`,
+        message: `Cannot post journal entry with status ${entry.status}. Only DRAFT entries can be posted directly.`,
       });
     }
 
@@ -928,5 +986,208 @@ router.post("/:id/reverse", authenticateUser, async (req: Request, res: Response
     });
   }
 });
+
+/**
+ * POST /api/journal-entries/:id/attachments
+ * Upload attachment to journal entry
+ */
+router.post(
+  "/:id/attachments",
+  authenticateUser,
+  upload.single("file"),
+  async (req: Request, res: Response) => {
+    try {
+      const { id } = req.params;
+      const file = req.file;
+      const { description } = req.body;
+
+      if (!file) {
+        return res.status(400).json({
+          success: false,
+          message: "No file uploaded",
+        });
+      }
+
+      // Verify journal entry exists
+      const entry = await prisma.financialTransaction.findUnique({
+        where: { id },
+      });
+
+      if (!entry) {
+        // Delete uploaded file if entry doesn't exist
+        await fs.unlink(file.path);
+        return res.status(404).json({
+          success: false,
+          message: "Journal entry not found",
+        });
+      }
+
+      // Only allow attachments on DRAFT and POSTED entries
+      if (!["DRAFT", "POSTED"].includes(entry.status)) {
+        await fs.unlink(file.path);
+        return res.status(400).json({
+          success: false,
+          message: `Cannot add attachments to ${entry.status} entries`,
+        });
+      }
+
+      // Create attachment record
+      const attachment = await prisma.journalAttachment.create({
+        data: {
+          transactionId: id,
+          fileName: file.originalname,
+          fileSize: file.size,
+          fileType: file.mimetype,
+          fileUrl: file.filename, // Store just the filename, not full path
+          uploadedBy: req.user?.id || "system",
+          description: description || null,
+        },
+      });
+
+      res.status(201).json({
+        success: true,
+        message: "File uploaded successfully",
+        attachment: {
+          id: attachment.id,
+          fileName: attachment.fileName,
+          fileSize: attachment.fileSize,
+          fileType: attachment.fileType,
+          uploadedAt: attachment.uploadedAt,
+          uploadedBy: attachment.uploadedBy,
+          description: attachment.description,
+        },
+      });
+    } catch (error: any) {
+      console.error("Error uploading attachment:", error);
+
+      // Clean up file if database operation failed
+      if (req.file) {
+        try {
+          await fs.unlink(req.file.path);
+        } catch (unlinkError) {
+          console.error("Error deleting file after failed upload:", unlinkError);
+        }
+      }
+
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to upload attachment",
+      });
+    }
+  }
+);
+
+/**
+ * GET /api/journal-entries/attachments/:attachmentId
+ * Download attachment
+ */
+router.get(
+  "/attachments/:attachmentId",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    try {
+      const { attachmentId } = req.params;
+
+      const attachment = await prisma.journalAttachment.findUnique({
+        where: { id: attachmentId },
+      });
+
+      if (!attachment) {
+        return res.status(404).json({
+          success: false,
+          message: "Attachment not found",
+        });
+      }
+
+      const filePath = path.join(UPLOAD_DIR, attachment.fileUrl);
+
+      // Check if file exists
+      if (!existsSync(filePath)) {
+        return res.status(404).json({
+          success: false,
+          message: "File not found on disk",
+        });
+      }
+
+      // Set headers for download
+      res.setHeader("Content-Type", attachment.fileType);
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${attachment.fileName}"`
+      );
+
+      // Stream file to client
+      res.sendFile(filePath);
+    } catch (error: any) {
+      console.error("Error downloading attachment:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to download attachment",
+      });
+    }
+  }
+);
+
+/**
+ * DELETE /api/journal-entries/attachments/:attachmentId
+ * Delete attachment
+ */
+router.delete(
+  "/attachments/:attachmentId",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    try {
+      const { attachmentId } = req.params;
+
+      const attachment = await prisma.journalAttachment.findUnique({
+        where: { id: attachmentId },
+        include: {
+          transaction: {
+            select: {
+              status: true,
+            },
+          },
+        },
+      });
+
+      if (!attachment) {
+        return res.status(404).json({
+          success: false,
+          message: "Attachment not found",
+        });
+      }
+
+      // Only allow deletion from DRAFT entries
+      if (attachment.transaction.status !== "DRAFT") {
+        return res.status(400).json({
+          success: false,
+          message: `Cannot delete attachments from ${attachment.transaction.status} entries`,
+        });
+      }
+
+      // Delete file from disk
+      const filePath = path.join(UPLOAD_DIR, attachment.fileUrl);
+      if (existsSync(filePath)) {
+        await fs.unlink(filePath);
+      }
+
+      // Delete database record
+      await prisma.journalAttachment.delete({
+        where: { id: attachmentId },
+      });
+
+      res.json({
+        success: true,
+        message: "Attachment deleted successfully",
+      });
+    } catch (error: any) {
+      console.error("Error deleting attachment:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to delete attachment",
+      });
+    }
+  }
+);
 
 export default router;

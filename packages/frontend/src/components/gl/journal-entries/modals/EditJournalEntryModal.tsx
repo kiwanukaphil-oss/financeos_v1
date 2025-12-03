@@ -7,6 +7,7 @@ import { formatCurrency } from "../../../../utils/currencyUtils";
 import { Account, JournalLine, JournalEntry } from "../types";
 import { API_BASE, parseAmount, formatAmountInput, formatAmountForEdit } from "../utils";
 import { AccountSelector } from "../components/AccountSelector";
+import { AttachmentManager } from "../components/AttachmentManager";
 
 interface EditJournalEntryModalProps {
   companyId: string;
@@ -42,6 +43,7 @@ export const EditJournalEntryModal: React.FC<EditJournalEntryModalProps> = ({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<any[]>(entry.attachments || []);
 
   const addLine = () => {
     setLines([
@@ -357,6 +359,17 @@ export const EditJournalEntryModal: React.FC<EditJournalEntryModalProps> = ({
                 </tfoot>
               </table>
             </div>
+          </div>
+
+          {/* Attachments */}
+          <div className="mt-6">
+            <AttachmentManager
+              journalEntryId={entry.id}
+              attachments={attachments}
+              onAttachmentsChange={setAttachments}
+              readOnly={false}
+              isDraft={true}
+            />
           </div>
         </div>
 

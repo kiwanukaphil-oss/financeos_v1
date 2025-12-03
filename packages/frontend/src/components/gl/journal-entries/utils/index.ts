@@ -46,9 +46,8 @@ export const getStatusConfig = (
     PENDING_APPROVAL: {
       bg: "bg-yellow-100",
       text: "text-yellow-800",
-      label: "Pending",
+      label: "Pending Approval",
     },
-    APPROVED: { bg: "bg-green-100", text: "text-green-800", label: "Approved" },
     POSTED: { bg: "bg-blue-100", text: "text-blue-800", label: "Posted" },
     REJECTED: { bg: "bg-red-100", text: "text-red-800", label: "Rejected" },
     REVERSED: {

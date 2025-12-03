@@ -42,7 +42,7 @@ export const ApprovalRejectModal: React.FC<ApprovalRejectModalProps> = ({
       <div className="bg-white rounded-lg shadow-xl max-w-2xl w-full">
         <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
           <h3 className="text-xl font-bold text-gray-900">
-            {action === "approve" ? "Approve" : "Reject"} Journal Entry
+            {action === "approve" ? "Approve & Post" : "Reject"} Journal Entry
           </h3>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
             <X className="h-6 w-6" />
@@ -85,7 +85,7 @@ export const ApprovalRejectModal: React.FC<ApprovalRejectModalProps> = ({
                   className="mr-2"
                 />
                 <CheckCircle className="h-5 w-5 text-green-600 mr-1" />
-                Approve
+                Approve & Post to GL
               </label>
               <label className="flex items-center">
                 <input
@@ -136,7 +136,7 @@ export const ApprovalRejectModal: React.FC<ApprovalRejectModalProps> = ({
                 : "bg-red-600 hover:bg-red-700"
             }`}
           >
-            {action === "approve" ? "Approve Entry" : "Reject Entry"}
+            {action === "approve" ? "Approve & Post to GL" : "Reject Entry"}
           </button>
         </div>
       </div>

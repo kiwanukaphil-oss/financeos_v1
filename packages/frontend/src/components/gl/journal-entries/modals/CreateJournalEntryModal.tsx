@@ -7,6 +7,7 @@ import { formatCurrency } from "../../../../utils/currencyUtils";
 import { Account, JournalLine } from "../types";
 import { API_BASE, parseAmount, formatAmountInput } from "../utils";
 import { AccountSelector } from "../components/AccountSelector";
+import { AttachmentManager } from "../components/AttachmentManager";
 
 interface CreateJournalEntryModalProps {
   companyId: string;
@@ -34,6 +35,8 @@ export const CreateJournalEntryModal: React.FC<
   ]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [createdEntryId, setCreatedEntryId] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<any[]>([]);
 
   // Fetch next reference number when date changes or on mount
   useEffect(() => {
@@ -158,12 +161,16 @@ export const CreateJournalEntryModal: React.FC<
         throw new Error(error.message || "Failed to create journal entry");
       }
 
-      alert(
-        `Journal entry ${
-          status === "DRAFT" ? "saved as draft" : "posted"
-        } successfully`
-      );
-      onSuccess();
+      const data = await response.json();
+      setCreatedEntryId(data.entry.id);
+
+      // If DRAFT, allow user to add attachments before closing
+      if (status === "DRAFT") {
+        alert("Journal entry saved as draft. You can now add attachments.");
+      } else {
+        alert("Journal entry posted successfully");
+        onSuccess();
+      }
     } catch (error: any) {
       setError(error.message || "Failed to create journal entry");
     } finally {
@@ -423,6 +430,19 @@ export const CreateJournalEntryModal: React.FC<
               </table>
             </div>
           </div>
+
+          {/* Attachments - Only show after entry is created */}
+          {createdEntryId && (
+            <div className="mt-6">
+              <AttachmentManager
+                journalEntryId={createdEntryId}
+                attachments={attachments}
+                onAttachmentsChange={setAttachments}
+                readOnly={false}
+                isDraft={true}
+              />
+            </div>
+          )}
         </div>
 
         {/* Footer */}

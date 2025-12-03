@@ -6,6 +6,7 @@ import { X, RotateCcw } from "lucide-react";
 import { formatCurrency } from "../../../../utils/currencyUtils";
 import { JournalEntry } from "../types";
 import { parseAmount } from "../utils";
+import { AttachmentManager } from "../components/AttachmentManager";
 
 interface ViewJournalEntryModalProps {
   entry: JournalEntry;
@@ -151,6 +152,14 @@ export const ViewJournalEntryModal: React.FC<ViewJournalEntryModalProps> = ({
               </tbody>
             </table>
           </div>
+
+          {/* Attachments */}
+          <AttachmentManager
+            journalEntryId={entry.id}
+            attachments={entry.attachments || []}
+            onAttachmentsChange={() => {}}
+            readOnly={true}
+          />
         </div>
 
         <div className="px-6 py-4 border-t border-gray-200 flex justify-end">

@@ -13,7 +13,6 @@ import {
   Check,
   CheckCircle,
   XCircle,
-  FileCheck,
   RotateCcw,
 } from "lucide-react";
 import { formatCurrency } from "../../../utils/currencyUtils";
@@ -56,6 +55,11 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+
+  // Bulk actions
+  const [selectedEntries, setSelectedEntries] = useState<Set<string>>(new Set());
+  const [bulkActionInProgress, setBulkActionInProgress] = useState(false);
+  const [lastSelectedIndex, setLastSelectedIndex] = useState<number | null>(null);
 
   useEffect(() => {
     if (selectedCompanyId) {
@@ -254,6 +258,213 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
     }
   };
 
+  // Bulk action handlers
+  const toggleSelectAll = () => {
+    if (selectedEntries.size === entries.length) {
+      setSelectedEntries(new Set());
+    } else {
+      setSelectedEntries(new Set(entries.map((e) => e.id)));
+    }
+  };
+
+  const toggleSelectEntry = (id: string, index: number, shiftKey: boolean) => {
+    const newSelected = new Set(selectedEntries);
+
+    if (shiftKey && lastSelectedIndex !== null) {
+      // Shift-click: select range
+      const start = Math.min(lastSelectedIndex, index);
+      const end = Math.max(lastSelectedIndex, index);
+
+      for (let i = start; i <= end; i++) {
+        newSelected.add(entries[i].id);
+      }
+    } else {
+      // Normal click: toggle single item
+      if (newSelected.has(id)) {
+        newSelected.delete(id);
+      } else {
+        newSelected.add(id);
+      }
+    }
+
+    setSelectedEntries(newSelected);
+    setLastSelectedIndex(index);
+  };
+
+  const getSelectedEntriesData = () => {
+    return entries.filter((e) => selectedEntries.has(e.id));
+  };
+
+  const handleBulkPost = async () => {
+    const selectedData = getSelectedEntriesData();
+    const postableEntries = selectedData.filter((e) => e.status === "DRAFT");
+
+    if (postableEntries.length === 0) {
+      alert("No DRAFT entries selected. Only DRAFT entries can be posted.");
+      return;
+    }
+
+    if (
+      !confirm(
+        `Post ${postableEntries.length} journal ${
+          postableEntries.length === 1 ? "entry" : "entries"
+        } to the General Ledger?\n\nThis action will post all selected DRAFT entries.`
+      )
+    ) {
+      return;
+    }
+
+    setBulkActionInProgress(true);
+    let successCount = 0;
+    let failCount = 0;
+    const errors: string[] = [];
+
+    for (const entry of postableEntries) {
+      try {
+        const response = await fetch(`${API_BASE}/journal-entries/${entry.id}/post`, {
+          method: "POST",
+        });
+
+        if (!response.ok) {
+          const error = await response.json();
+          throw new Error(error.message || "Failed to post entry");
+        }
+
+        successCount++;
+      } catch (error: any) {
+        failCount++;
+        errors.push(`${entry.referenceNumber}: ${error.message}`);
+      }
+    }
+
+    setBulkActionInProgress(false);
+    setSelectedEntries(new Set());
+
+    if (failCount === 0) {
+      alert(`Successfully posted ${successCount} ${successCount === 1 ? "entry" : "entries"}!`);
+    } else {
+      alert(
+        `Posted ${successCount} ${successCount === 1 ? "entry" : "entries"}.\n${failCount} failed:\n${errors.join("\n")}`
+      );
+    }
+
+    fetchEntries();
+  };
+
+  const handleBulkApprove = async () => {
+    const selectedData = getSelectedEntriesData();
+    const approvableEntries = selectedData.filter((e) => e.status === "PENDING_APPROVAL");
+
+    if (approvableEntries.length === 0) {
+      alert("No PENDING_APPROVAL entries selected. Only entries pending approval can be approved.");
+      return;
+    }
+
+    if (
+      !confirm(
+        `Approve and post ${approvableEntries.length} journal ${
+          approvableEntries.length === 1 ? "entry" : "entries"
+        }?\n\nThis action will approve and post all selected pending entries.`
+      )
+    ) {
+      return;
+    }
+
+    setBulkActionInProgress(true);
+    let successCount = 0;
+    let failCount = 0;
+    const errors: string[] = [];
+
+    for (const entry of approvableEntries) {
+      try {
+        const response = await fetch(`${API_BASE}/journal-entries/${entry.id}/approve`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ comments: "Bulk approval" }),
+        });
+
+        if (!response.ok) {
+          const error = await response.json();
+          throw new Error(error.message || "Failed to approve entry");
+        }
+
+        successCount++;
+      } catch (error: any) {
+        failCount++;
+        errors.push(`${entry.referenceNumber}: ${error.message}`);
+      }
+    }
+
+    setBulkActionInProgress(false);
+    setSelectedEntries(new Set());
+
+    if (failCount === 0) {
+      alert(`Successfully approved ${successCount} ${successCount === 1 ? "entry" : "entries"}!`);
+    } else {
+      alert(
+        `Approved ${successCount} ${successCount === 1 ? "entry" : "entries"}.\n${failCount} failed:\n${errors.join("\n")}`
+      );
+    }
+
+    fetchEntries();
+  };
+
+  const handleBulkSubmitForApproval = async () => {
+    const selectedData = getSelectedEntriesData();
+    const submittableEntries = selectedData.filter((e) => e.status === "DRAFT");
+
+    if (submittableEntries.length === 0) {
+      alert("No DRAFT entries selected. Only DRAFT entries can be submitted for approval.");
+      return;
+    }
+
+    if (
+      !confirm(
+        `Submit ${submittableEntries.length} journal ${
+          submittableEntries.length === 1 ? "entry" : "entries"
+        } for approval?`
+      )
+    ) {
+      return;
+    }
+
+    setBulkActionInProgress(true);
+    let successCount = 0;
+    let failCount = 0;
+    const errors: string[] = [];
+
+    for (const entry of submittableEntries) {
+      try {
+        const response = await fetch(`${API_BASE}/journal-entries/${entry.id}/submit`, {
+          method: "POST",
+        });
+
+        if (!response.ok) {
+          const error = await response.json();
+          throw new Error(error.message || "Failed to submit entry");
+        }
+
+        successCount++;
+      } catch (error: any) {
+        failCount++;
+        errors.push(`${entry.referenceNumber}: ${error.message}`);
+      }
+    }
+
+    setBulkActionInProgress(false);
+    setSelectedEntries(new Set());
+
+    if (failCount === 0) {
+      alert(`Successfully submitted ${successCount} ${successCount === 1 ? "entry" : "entries"} for approval!`);
+    } else {
+      alert(
+        `Submitted ${successCount} ${successCount === 1 ? "entry" : "entries"}.\n${failCount} failed:\n${errors.join("\n")}`
+      );
+    }
+
+    fetchEntries();
+  };
+
   return (
     <div className="space-y-4">
       {/* Header */}
@@ -355,6 +566,51 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
         </div>
       )}
 
+      {/* Bulk Action Bar */}
+      {selectedEntries.size > 0 && (
+        <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-3">
+              <span className="font-medium text-blue-900">
+                {selectedEntries.size} {selectedEntries.size === 1 ? "entry" : "entries"} selected
+              </span>
+              <button
+                onClick={() => setSelectedEntries(new Set())}
+                className="text-sm text-blue-700 hover:text-blue-900 underline"
+              >
+                Clear selection
+              </button>
+            </div>
+            <div className="flex items-center space-x-2">
+              <button
+                onClick={handleBulkSubmitForApproval}
+                disabled={bulkActionInProgress}
+                className="px-4 py-2 bg-yellow-600 text-white rounded-lg hover:bg-yellow-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center"
+              >
+                <Send className="h-4 w-4 mr-2" />
+                Submit for Approval
+              </button>
+              <button
+                onClick={handleBulkApprove}
+                disabled={bulkActionInProgress}
+                className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center"
+              >
+                <CheckCircle className="h-4 w-4 mr-2" />
+                Approve & Post
+              </button>
+              <button
+                onClick={handleBulkPost}
+                disabled={bulkActionInProgress}
+                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center"
+              >
+                <Check className="h-4 w-4 mr-2" />
+                Post to GL
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Entries Table */}
       <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
         {loading ? (
@@ -378,6 +634,14 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
             <table className="min-w-full divide-y divide-gray-200">
               <thead className="bg-gray-50">
                 <tr>
+                  <th className="px-4 py-3 text-left">
+                    <input
+                      type="checkbox"
+                      checked={selectedEntries.size === entries.length && entries.length > 0}
+                      onChange={toggleSelectAll}
+                      className="h-4 w-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                    />
+                  </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Date
                   </th>
@@ -399,8 +663,20 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
                 </tr>
               </thead>
               <tbody className="bg-white divide-y divide-gray-200">
-                {entries.map((entry) => (
+                {entries.map((entry, index) => (
                   <tr key={entry.id} className="hover:bg-gray-50">
+                    <td className="px-4 py-4 whitespace-nowrap">
+                      <input
+                        type="checkbox"
+                        checked={selectedEntries.has(entry.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSelectEntry(entry.id, index, e.shiftKey);
+                        }}
+                        onChange={() => {}} // Required for controlled component
+                        className="h-4 w-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                      />
+                    </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                       {new Date(entry.transactionDate).toLocaleDateString()}
                     </td>
@@ -508,16 +784,6 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
                               <XCircle className="h-4 w-4" />
                             </button>
                           </>
-                        )}
-
-                        {entry.status === "APPROVED" && (
-                          <button
-                            onClick={() => handlePostEntry(entry.id)}
-                            className="text-green-600 hover:text-green-900"
-                            title="Post to GL"
-                          >
-                            <FileCheck className="h-4 w-4" />
-                          </button>
                         )}
 
                         {entry.status === "POSTED" && !entry.reversalEntry && (
