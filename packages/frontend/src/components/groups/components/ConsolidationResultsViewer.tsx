@@ -57,6 +57,8 @@ export const ConsolidationResultsViewer: React.FC<
   >("overview");
   const [tbData, setTbData] = useState<any>(null);
   const [tbLoading, setTbLoading] = useState(true);
+  // Toggle between Period-Only (from consolidation engine) and YTD (from Trial Balance)
+  const [viewMode, setViewMode] = useState<"period" | "ytd">("period");
 
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat("en-US", {
@@ -146,9 +148,10 @@ export const ConsolidationResultsViewer: React.FC<
     };
   };
 
-  const financials: any = tbLoading
+  // Use period-only data from consolidation engine OR YTD from Trial Balance based on toggle
+  const financials: any = viewMode === "period"
     ? (result.consolidatedFinancials || {})
-    : calculateFinancialsFromTB();
+    : (tbLoading ? (result.consolidatedFinancials || {}) : calculateFinancialsFromTB());
 
   // Use backend keys with sensible fallbacks
   const companies: any[] = (result as any).companyBreakdown || (result as any).participatingCompanies || [];
@@ -214,6 +217,34 @@ export const ConsolidationResultsViewer: React.FC<
                 <div className="flex items-center">
                   <ArrowLeftRight className="h-4 w-4 mr-1" />
                   <span>{eliminations.length} Eliminations</span>
+                </div>
+                {/* P&L View Mode Toggle */}
+                <div className="flex items-center ml-4 pl-4 border-l border-gray-300">
+                  <span className="text-xs text-gray-500 mr-2">P&L View:</span>
+                  <div className="flex rounded-lg border border-gray-300 bg-white overflow-hidden">
+                    <button
+                      onClick={() => setViewMode("period")}
+                      className={`px-3 py-1 text-xs font-medium transition-colors ${
+                        viewMode === "period"
+                          ? "bg-blue-600 text-white"
+                          : "bg-white text-gray-600 hover:bg-gray-50"
+                      }`}
+                      title="Show Revenue/Expenses for the selected period only (e.g., June only for June 2025)"
+                    >
+                      Period Only
+                    </button>
+                    <button
+                      onClick={() => setViewMode("ytd")}
+                      className={`px-3 py-1 text-xs font-medium transition-colors ${
+                        viewMode === "ytd"
+                          ? "bg-blue-600 text-white"
+                          : "bg-white text-gray-600 hover:bg-gray-50"
+                      }`}
+                      title="Show Revenue/Expenses Year-to-Date (e.g., Jan-Jun for June 2025)"
+                    >
+                      YTD
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -378,9 +409,20 @@ export const ConsolidationResultsViewer: React.FC<
 
               {/* Financial Summary Table */}
               <div className="bg-white rounded-lg border border-gray-200 p-6">
-                <h3 className="text-lg font-semibold text-gray-900 mb-4">
-                  Financial Summary
-                </h3>
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-lg font-semibold text-gray-900">
+                    Financial Summary
+                  </h3>
+                  <span className={`px-3 py-1 text-xs font-medium rounded-full ${
+                    viewMode === "period"
+                      ? "bg-blue-100 text-blue-800"
+                      : "bg-green-100 text-green-800"
+                  }`}>
+                    {viewMode === "period"
+                      ? `Period Only: ${result.period}`
+                      : `YTD through ${result.period}`}
+                  </span>
+                </div>
                 <div className="overflow-x-auto">
                   <table className="min-w-full divide-y divide-gray-200">
                     <thead className="bg-gray-50">

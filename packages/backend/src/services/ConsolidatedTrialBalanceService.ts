@@ -708,6 +708,14 @@ export class ConsolidatedTrialBalanceService {
 
   /**
    * Parse input period (YYYY, YYYY-Qn, YYYY-MM) to start/end dates (UTC)
+   *
+   * IMPORTANT: For Trial Balance, P&L accounts need YTD treatment to ensure
+   * the TB balances. The startDate is always January 1 of the period's year.
+   * This works because:
+   * - BS accounts use cumulative logic (lte: endDate) - ignores startDate
+   * - P&L accounts use period logic (gte: startDate, lte: endDate) - uses YTD
+   * - RE is computed through prior year end
+   * - YTD P&L + Prior Year RE = Total equity for the TB to balance
    */
   private parsePeriodToDates(period: string): { startDate: Date; endDate: Date } {
     if (/^\d{4}$/.test(period)) {
@@ -721,17 +729,18 @@ export class ConsolidatedTrialBalanceService {
       const [y, qStr] = period.split("-");
       const year = parseInt(y, 10);
       const q = parseInt(qStr.substring(1), 10);
-      const startMonth = (q - 1) * 3;
-      const endMonth = startMonth + 2;
+      const endMonth = q * 3 - 1; // Q1=2(Mar), Q2=5(Jun), Q3=8(Sep), Q4=11(Dec)
       const endDate = new Date(Date.UTC(year, endMonth + 1, 0));
-      return { startDate: new Date(Date.UTC(year, startMonth, 1)), endDate };
+      // YTD: startDate is January 1 of the year
+      return { startDate: new Date(Date.UTC(year, 0, 1)), endDate };
     }
     if (/^\d{4}-\d{2}$/.test(period)) {
       const [y, m] = period.split("-");
       const year = parseInt(y, 10);
       const month = parseInt(m, 10) - 1;
       const endDate = new Date(Date.UTC(year, month + 1, 0));
-      return { startDate: new Date(Date.UTC(year, month, 1)), endDate };
+      // YTD: startDate is January 1 of the year
+      return { startDate: new Date(Date.UTC(year, 0, 1)), endDate };
     }
     const now = new Date();
     return { startDate: now, endDate: now };

@@ -777,6 +777,14 @@ export class ConsolidationEngine {
   /**
    * Parse period string to get start and end dates
    * Supports formats: "2025-01" (monthly), "2025-Q1" (quarterly), "2025" (yearly)
+   *
+   * IMPORTANT: Returns the actual period dates, not YTD
+   * - Monthly: First day to last day of the month
+   * - Quarterly: First day to last day of the quarter
+   * - Yearly: January 1 to December 31
+   *
+   * This enables proper period-based P&L reporting (e.g., Q2 only, not YTD)
+   * Balance sheet accounts use cumulative logic separately (lte: endDate)
    */
   private parsePeriodDates(period: string): {
     startDate: Date;
@@ -797,12 +805,13 @@ export class ConsolidationEngine {
       const year = parseInt(yearStr, 10);
       const q = parseInt(quarter.substring(1), 10);
 
-      // YTD: from Jan 1 to the last day of the quarter
-      const endMonth = q * 3 - 1; // Q1=2, Q2=5, Q3=8, Q4=11 (0-indexed)
-      const endDate = new Date(year, endMonth + 1, 0);
+      // Quarter-only: from first day of quarter to last day of quarter
+      const startMonth = (q - 1) * 3; // Q1=0(Jan), Q2=3(Apr), Q3=6(Jul), Q4=9(Oct)
+      const endMonth = q * 3 - 1; // Q1=2(Mar), Q2=5(Jun), Q3=8(Sep), Q4=11(Dec)
+      const endDate = new Date(year, endMonth + 1, 0); // Last day of end month
 
       return {
-        startDate: new Date(year, 0, 1),
+        startDate: new Date(year, startMonth, 1), // First day of quarter
         endDate,
       };
     }
@@ -813,11 +822,11 @@ export class ConsolidationEngine {
       const year = parseInt(yearStr, 10);
       const month = parseInt(monthStr, 10) - 1; // 0-indexed
 
-      // YTD: start from January 1st to last day of the selected month
-      const endDate = new Date(year, month + 1, 0);
+      // Month-only: from first day to last day of the selected month
+      const endDate = new Date(year, month + 1, 0); // Last day of month
 
       return {
-        startDate: new Date(year, 0, 1),
+        startDate: new Date(year, month, 1), // First day of month
         endDate,
       };
     }
