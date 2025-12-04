@@ -7,6 +7,7 @@ import { formatCurrency } from "../../../../utils/currencyUtils";
 import { Account, JournalLine } from "../types";
 import { API_BASE, parseAmount, formatAmountInput } from "../utils";
 import { AccountSelector } from "../components/AccountSelector";
+import { EntitySelector } from "../components/EntitySelector";
 import { AttachmentManager } from "../components/AttachmentManager";
 
 interface CreateJournalEntryModalProps {
@@ -15,11 +16,12 @@ interface CreateJournalEntryModalProps {
   companyCurrency: string;
   onClose: () => void;
   onSuccess: () => void;
+  entities?: Array<{ id: string; entityCode: string; entityName: string; entityType: string }>;
 }
 
 export const CreateJournalEntryModal: React.FC<
   CreateJournalEntryModalProps
-> = ({ companyId, accounts, companyCurrency, onClose, onSuccess }) => {
+> = ({ companyId, accounts, companyCurrency, onClose, onSuccess, entities = [] }) => {
   const [transactionDate, setTransactionDate] = useState(
     new Date().toISOString().split("T")[0]
   );
@@ -310,6 +312,9 @@ export const CreateJournalEntryModal: React.FC<
                       Account
                     </th>
                     <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
+                      Entity
+                    </th>
+                    <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
                       Description
                     </th>
                     <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">
@@ -385,7 +390,7 @@ export const CreateJournalEntryModal: React.FC<
                 </tbody>
                 <tfoot className="bg-gray-50">
                   <tr>
-                    <td colSpan={2} className="px-3 py-2 text-right font-semibold">
+                    <td colSpan={3} className="px-3 py-2 text-right font-semibold">
                       Totals:
                     </td>
                     <td className="px-3 py-2 text-right font-semibold">
@@ -403,7 +408,7 @@ export const CreateJournalEntryModal: React.FC<
                     </td>
                   </tr>
                   <tr>
-                    <td colSpan={2} className="px-3 py-2 text-right">
+                    <td colSpan={3} className="px-3 py-2 text-right">
                       Balance:
                     </td>
                     <td

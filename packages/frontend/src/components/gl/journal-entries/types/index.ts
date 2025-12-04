@@ -14,6 +14,9 @@ export interface JournalLine {
   revenueType?: string;
   department?: string;
   projectCode?: string;
+  entityId?: string;
+  entityName?: string;
+  entityReference?: string;
 }
 
 export interface JournalEntry {
@@ -80,4 +83,12 @@ export interface JournalEntryFormData {
   department?: string;
   projectCode?: string;
   lines: JournalLine[];
+}
+
+
+export interface Entity {
+  id: string;
+  entityCode: string;
+  entityName: string;
+  entityType: string;
 }

@@ -30,6 +30,7 @@ import PayrollManagement from "./components/payroll/PayrollManagement";
 import TaxConfigurationManager from "./components/admin/TaxConfigurationManager";
 import JurisdictionManagement from "./components/admin/JurisdictionManagement";
 import BankConfigurationManager from "./components/admin/BankConfigurationManager";
+import EntityManagementPage from "./components/entities/EntityManagementPage";
 import { ToastProvider } from "./components/ui/toast";
 import { AuthProvider } from "./contexts/AuthContext";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -76,7 +77,13 @@ const App = () => {
       name: "Chart of Accounts",
       icon: BookOpen,
       description: "Manage account classifications",
+    },    {
+      id: "entities",
+      name: "Entities",
+      icon: Building2,
+      description: "Vendors, customers & counterparties",
     },
+
     {
       id: "payroll",
       name: "Payroll",
@@ -129,6 +136,8 @@ const App = () => {
         return <GLManagement />;
       case "accounts":
         return <ChartOfAccounts />;
+      case "entities":
+        return <EntityManagementPage />;
       case "payroll":
         return <PayrollManagement />;
       case "currency":

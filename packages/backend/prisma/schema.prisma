@@ -44,6 +44,9 @@ model Company {
   paymentConfig                CompanyPaymentConfig?
   recurringJournalTemplates    RecurringJournalTemplate[]
   documentSequences            DocumentSequence[]
+  entities                     Entity[]
+  intercompanyEntities         Entity[]                   @relation("IntercompanyEntity")
+  entityMappingRules           EntityMappingRule[]
 
   @@map("companies")
 }
@@ -83,6 +86,7 @@ model Account {
   parent                     Account?          @relation("AccountHierarchy", fields: [parentAccountId], references: [id])
   children                   Account[]         @relation("AccountHierarchy")
   transactionLines           TransactionLine[]
+  defaultAccountForEntities  Entity[]
 
   @@unique([companyId, accountCode])
   @@index([companyId])
@@ -215,15 +219,15 @@ model FinancialTransaction {
 }
 
 model TransactionLine {
-  id                       String               @id @default(cuid())
+  id                       String  @id @default(cuid())
   transactionId            String
   accountId                String
-  debitAmountFunctional    Decimal              @default(0) @db.Decimal(15, 2)
-  creditAmountFunctional   Decimal              @default(0) @db.Decimal(15, 2)
-  debitAmountPresentation  Decimal              @default(0) @db.Decimal(15, 2)
-  creditAmountPresentation Decimal              @default(0) @db.Decimal(15, 2)
+  debitAmountFunctional    Decimal @default(0) @db.Decimal(15, 2)
+  creditAmountFunctional   Decimal @default(0) @db.Decimal(15, 2)
+  debitAmountPresentation  Decimal @default(0) @db.Decimal(15, 2)
+  creditAmountPresentation Decimal @default(0) @db.Decimal(15, 2)
   lineDescription          String?
-  lineNumber               Int                  @default(1)
+  lineNumber               Int     @default(1)
   expenseFunction          String?
   revenueType              String?
   businessSegment          String?
@@ -234,12 +238,19 @@ model TransactionLine {
   gaapClassification       String?
   managementReporting      String?
   notes                    String?
-  createdAt                DateTime             @default(now())
-  account                  Account              @relation(fields: [accountId], references: [id])
-  transaction              FinancialTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  // Entity (counterparty) reference
+  entityId        String? // Link to vendor/customer/counterparty
+  entity          Entity? @relation(fields: [entityId], references: [id])
+  entityReference String? // External reference (invoice #, PO #)
+
+  createdAt   DateTime             @default(now())
+  account     Account              @relation(fields: [accountId], references: [id])
+  transaction FinancialTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
 
   @@index([transactionId])
   @@index([accountId])
+  @@index([entityId])
   @@index([expenseFunction])
   @@index([revenueType])
   @@index([businessSegment])
@@ -1063,4 +1074,144 @@ model DocumentSequence {
   @@unique([companyId, sequenceType, currentPeriod])
   @@index([companyId, sequenceType])
   @@map("document_sequences")
+}
+
+// ============================================================
+// Entity Management - Vendors, Customers, and Counterparties
+// ============================================================
+
+model Entity {
+  id        String  @id @default(cuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  // Identification
+  entityCode String // User-defined code (e.g., "VEND-001", "CUST-ABC")
+  entityName String // Display name
+  entityType String // VENDOR, CUSTOMER, EMPLOYEE, INTERCOMPANY, GOVERNMENT, FINANCIAL, OTHER
+  category   String? // Sub-category for reporting (e.g., "Professional Services", "Enterprise")
+
+  // Status
+  status String @default("ACTIVE") // ACTIVE, INACTIVE, BLOCKED, PENDING
+
+  // Contact Information
+  contactName String?
+  email       String?
+  phone       String?
+  website     String?
+
+  // Address
+  addressLine1 String?
+  addressLine2 String?
+  city         String?
+  state        String?
+  postalCode   String?
+  country      String?
+
+  // Financial Information
+  taxId        String? // Tax ID / VAT number
+  currency     String? // Preferred currency
+  paymentTerms String? // NET30, NET60, etc.
+  creditLimit  Decimal? @db.Decimal(15, 2)
+
+  // Banking Information (for vendors)
+  bankName          String?
+  bankAccountNumber String?
+  bankRoutingNumber String?
+  bankSwiftCode     String?
+
+  // Intercompany Specific
+  relatedCompanyId String? // If INTERCOMPANY type, link to the related company
+  relatedCompany   Company? @relation("IntercompanyEntity", fields: [relatedCompanyId], references: [id])
+
+  // Default Account Mapping
+  defaultAccountId String? // Default GL account for this entity
+  defaultAccount   Account? @relation(fields: [defaultAccountId], references: [id])
+
+  // Metadata
+  notes     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+
+  // Relations
+  transactionLines TransactionLine[]
+  contacts         EntityContact[]
+  aliases          EntityAlias[]
+  mappingRules     EntityMappingRule[]
+
+  @@unique([companyId, entityCode])
+  @@index([companyId, entityType])
+  @@index([companyId, status])
+  @@index([entityName])
+  @@index([companyId, isActive])
+  @@map("entities")
+}
+
+model EntityContact {
+  id       String @id @default(cuid())
+  entityId String
+  entity   Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  contactName String
+  title       String?
+  email       String?
+  phone       String?
+  isPrimary   Boolean @default(false)
+  department  String? // AP, AR, Sales, etc.
+  notes       String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([entityId])
+  @@map("entity_contacts")
+}
+
+model EntityAlias {
+  id       String @id @default(cuid())
+  entityId String
+  entity   Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  aliasType  String // "name", "code", "taxId", "description"
+  aliasValue String // The alternative identifier
+  source     String? // Where this alias came from (e.g., "GL_UPLOAD", "MANUAL")
+
+  createdAt DateTime @default(now())
+
+  @@unique([entityId, aliasType, aliasValue])
+  @@index([aliasValue])
+  @@map("entity_aliases")
+}
+
+model EntityMappingRule {
+  id        String  @id @default(cuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  // Matching criteria (any combination)
+  descriptionPattern String? // Regex or contains pattern
+  referencePattern   String? // Invoice/reference number pattern
+  accountCodePattern String? // Account codes this rule applies to
+  amountMin          Decimal? @db.Decimal(15, 2)
+  amountMax          Decimal? @db.Decimal(15, 2)
+
+  // Result
+  entityId String
+  entity   Entity @relation(fields: [entityId], references: [id])
+
+  // Rule metadata
+  priority  Int       @default(50) // Higher = more specific
+  isActive  Boolean   @default(true)
+  hitCount  Int       @default(0) // How many times this rule matched
+  lastHitAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+
+  @@index([companyId, isActive])
+  @@index([entityId])
+  @@map("entity_mapping_rules")
 }

@@ -11,6 +11,7 @@ import payrollRoutes from "./routes/payrollRoutes";
 import deductionRoutes from "./routes/deductionRoutes";
 import taxConfigRoutes from "./routes/admin/taxConfigRoutes";
 import jurisdictionRoutes from "./routes/admin/jurisdictionRoutes";
+import entityRoutes from "./routes/entityRoutes";
 
 // Load environment variables
 dotenv.config({ path: "../../.env" });
@@ -79,5 +80,8 @@ app.use("/api/admin/jurisdictions", jurisdictionRoutes);
 
 // Tax configuration admin routes - mount at /api/admin
 app.use("/api/admin", taxConfigRoutes);
+
+// Entity management routes - mount at /api/entities
+app.use("/api/entities", entityRoutes);
 
 export default app;

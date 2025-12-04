@@ -34,6 +34,7 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
 }) => {
   const [entries, setEntries] = useState<JournalEntry[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [entities, setEntities] = useState<Array<{ id: string; entityCode: string; entityName: string; entityType: string }>>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [companyCurrency, setCompanyCurrency] = useState<string>("USD");
@@ -82,6 +83,18 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
     } catch (error) {
       console.error("Error fetching company currency:", error);
       setCompanyCurrency("USD");
+    }
+  };
+
+  const fetchEntities = async () => {
+    try {
+      const response = await fetch(`/api/entities?companyId=${selectedCompanyId}`);
+      const data = await response.json();
+      if (data.entities) {
+        setEntities(data.entities);
+      }
+    } catch (err) {
+      console.error("Error fetching entities:", err);
     }
   };
 
@@ -850,6 +863,7 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
           companyId={selectedCompanyId}
           accounts={accounts}
           companyCurrency={companyCurrency}
+          entities={entities}
           onClose={() => setShowCreateModal(false)}
           onSuccess={() => {
             setShowCreateModal(false);
