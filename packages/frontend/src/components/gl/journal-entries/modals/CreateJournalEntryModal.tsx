@@ -352,10 +352,7 @@ export const CreateJournalEntryModal: React.FC<
                           type="text"
                           value={line.debit as string}
                           onChange={(e) => {
-                            const formatted = formatAmountInput(
-                              e.target.value
-                            );
-                            if (formatted === null) return;
+                            const formatted = formatAmountInput(e.target.value);
                             updateLine(index, "debit", formatted);
                           }}
                           className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -367,10 +364,7 @@ export const CreateJournalEntryModal: React.FC<
                           type="text"
                           value={line.credit as string}
                           onChange={(e) => {
-                            const formatted = formatAmountInput(
-                              e.target.value
-                            );
-                            if (formatted === null) return;
+                            const formatted = formatAmountInput(e.target.value);
                             updateLine(index, "credit", formatted);
                           }}
                           className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500"

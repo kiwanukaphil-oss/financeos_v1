@@ -1,0 +1,1050 @@
+0:05
+welcome everybody today to our startup Cafe here at Enterprise Works we're happy to have you and we're very pleased
+0:11
+to have Troy hop joining us from Chicago and Tech Stars today just want to tell you a little bit more about his
+0:16
+background which I'm sure he'll tell you as well it's one that's quite impressive and has a long history of working in the
+0:22
+startup and investment community and uh currently in in a couple of capacities
+0:28
+um Choice managing director of Texas stars and I think he's going to talk a little bit about Tech Stars today mostly
+0:33
+at night will the lectures on campus um Tech Stars is really known I think in the US as the the leading accelerator
+0:41
+program that so many want to get involved with since it got started in Boulder and it's now in several cities
+0:46
+including Chicago uh fewer than 1% of the startups that apply actually get into Tech Stars and they've had
+0:52
+collectively a tremendous success with $1.3 billion do raised and much
+0:57
+accolades as their companies have gone on to great things uh Troy's also uh in addition to Leading Tech Stars involved
+1:04
+with several funds but before Tech Stars there was accelerate Labs there was a lot of buzz in Chicago when that program
+1:10
+began it's very competitive and their Hallmark has been the demo day that they have it's really impressive to see the
+1:16
+startups coming out of that accelerator program so I think they're still accepting applications tends to have a
+1:22
+lot of digital media types of startup companies and it's something I'm sure he can tell you more about in addition he's
+1:27
+been working on a new Venture group called called math Venture Partners which is a venture capital fund focused
+1:33
+on Technical and digital companies based in Chicago he also has been a lecture at Kell um speaking on entrepreneurship
+1:41
+digital marketing and he has also been with fire starter fund he's on the board of Chicago land entrepreneurial center
+1:47
+and before all of those activities he was a successful founder of companies and so uh he got there I think through
+1:53
+his own credibility and being very experienced and successful um most recent one was one wed and before that
+2:00
+probably best known for his role as the founder and president of sure payroll which is now America's number one
+2:06
+internet payroll service provider so he brings a lot of experience on all those fronts and today he's going to go a
+2:13
+little bit deeper on actually a lecture that he might give at another setting um where he's asked to speak so this is a
+2:19
+treat I think for us to get this in a short form here today so please join me in welcoming
+2:28
+Troy so can you guys in the back hear me if I don't use the mic Jed I got a thumbs up all right if you can't hear me
+2:34
+I'm happy to switch to the mic it'll just slow me down a little bit and uh and I don't want to get slowed down we
+2:40
+have a limited amount of time so normally when I do this session on financial modeling first thing is I have all the attendance to do a bunch of
+2:46
+homework which I didn't ask you guys to do so that you're thinking about the
+2:51
+problem ahead of time and the second thing is I usually spend an hour and a half on it and I'm told I have 40 minutes so I'm going to try to buzz
+2:58
+through this really quick L um hopefully you will get the high level of it I'm happy to stick around answer questions
+3:04
+whether it's about this whether it's about Tech Stars Venture finan whatever it is um shortly but as I tell our
+3:11
+companies and Tech Stars you should never start a meeting without an objective and uh so I want to highlight
+3:16
+what my objectives are so the first is I want you to walk away here seeing That's The Power of a financial model you
+3:22
+probably all heard about financial models but may not understand why I'm going to tell you that it's going to help you raise money it's going to help
+3:29
+help you run your business better and I want to teach you how to build one yourself is that fair so I'll give you
+3:37
+some best practices we'll use an example and let's get rolling but before I do what is a financial
+3:44
+model that was a question test oh this is working okay yes it's a financial simulation of your
+3:50
+business that is probably the best first answer I've ever gotten in a in a talk
+3:56
+like this awesome Financial simulation of your business right what's key about that is
+4:03
+he didn't say it's projections he didn't say it's a proor the analogy I make for people is
+4:10
+that you know in the 1950s when we were building automobiles people would build life-sized models I don't know if any of
+4:16
+you ever seen the movie Tucker or any of those they would build these life-sized clay models and they build life-sized
+4:22
+actual models of cars and they take them out on the track and they run around the track and up it flipped over in the turn
+4:27
+at 30 m hour and they crashed it and then they go back and theyd start from D they build a whole another life-size
+4:34
+model and they'd send it out with the driver and hopefully the driver doesn't die when the car flips again today we
+4:40
+use CAD cam we do all this stuff where we can do it really quickly and simulate we don't have to take all that time
+4:47
+spend all that money or put all those lives at risk driving those things wouldn't it be cool if you could do the
+4:53
+same with your business if you could have a simulation of your business that was accurate enough that you could tell
+5:01
+hey if I went down this path will I be successful if I go down that path would I be successful if I and that if you
+5:07
+could do that in the safety and comfort of your office without having to waste hundreds of thousands millions of
+5:12
+dollars in years of your life that be cool that would be cool simulation so um
+5:19
+Financial projections are different Financial projections are the output of
+5:24
+the model right you can have a model models have inputs and outputs you can
+5:30
+have the same model have multiple outputs right I could put in a set of conservative inputs set of more
+5:37
+aggressive inputs I get different outputs many times I see people who when they present business plans will present
+5:43
+an optimistic pessimistic and realistic projection or proforma same model just
+5:51
+slightly different inputs that makes sense okay so buzzing through this the output
+5:58
+from the model should should be a set of financial projections income statement balance
+6:04
+sheet statement of cash flows hopefully all of you know what those three statements are why do we use those three
+6:12
+statements why why does it matter anybody have an
+6:20
+idea what did I say we were going to do with the model what's one of the objectives of the model objectives of
+6:25
+this course for this talk who here cares about fundraising
+6:32
+anybody here going to be fundraising for their company okay so part of the reason
+6:37
+you're going to build a financial modelizer was to make it easier to fund raise let me tell you a short story when
+6:42
+I was raising money for sure payroll we did our pitch to our VCS and
+6:48
+we had a lightweight summary of our projections and inevitably it was so
+6:53
+great it was like I threw them a softball inevitably they'd say oh I want some more detail on that tell me more
+6:58
+about your customer requisition cost tell me more about your your cogs tell me more about how your whatever it was
+7:05
+and I said oh I have a little bit more detail and I flip right to that slide I
+7:12
+said but if you really want to understand that I have this sophisticated financial model that I built and I would love to sit down with
+7:18
+you and one of your analysts for 90 minutes and go through the model and
+7:23
+every single one of the VCS said the same thing they said Oh no just email it to me we're really good with Excel and I
+7:29
+said no I want to save you time I want to make this easy I want to walk you
+7:34
+through the model and then I'll leave you with a copy of it and they push back and say no no no just email we're really
+7:41
+good that's what I got my associates for their you know mbas all the and I I never let go I said nope I said I've
+7:47
+done this before I'm going to save you and your associate a ton of time let's schedule time you have time on Wednesday next Friday better 100% of the investors
+7:57
+who made the time to sit down with me and go through the 90-minute model either invested in the company or made
+8:03
+an offer to invest in the company 100% And one of the two reasons one is it was
+8:09
+a self- selecting group they had to have some interest in order to invest 90 minutes but two is when they walked out
+8:14
+of there they said wow do they understand their business I now as the
+8:20
+investor understand the risks in the business the financial model is a tool
+8:26
+to communicate to the investors in the language they speak and the language they speak is income statement balance
+8:32
+sheet cash flow you have to talk their language by the way that also means do
+8:39
+you think investors speak Google Docs or Excel Excel you may love your Google
+8:46
+Docs but I'm telling you you want to speak their language send them an Excel spreadsheet not a Google doc spreadsheet
+8:53
+right label that you you should understand a little bit about accounting um all right so
+8:59
+so that's what the output is the three main statements uh profit is a matter of opinion but cash is fact cash is the
+9:07
+most important thing all of you who are starting businesses here probably know that viscerally at this point um there's
+9:13
+nothing you can do to substitute for cap and there's only one reason investors are going to give you cash and what is
+9:19
+that profit they think that they are going to get more in return while minimizing their risk a big
+9:29
+mistake people make is they think Venture capitalists are big Risk Takers the reality is good Venture
+9:35
+capitalists are good at minimizing risk in an inherently risky environment by
+9:41
+the way I'm happy to share these slides and the spreadsheets and stuff I'm going to use today so you'll get I'll share
+9:47
+them with you and you'll distribute them um they're all about minimizing risk and
+9:52
+the way they do that with a model is understanding where the risks are sensitivity analysis if you can make
+9:57
+that easier for them demonstrate that you understand where the risks are you are a less risky
+10:04
+investment all right we're going to start so details financial model first tab is all about assumptions you're
+10:10
+going to have first sheet of the workbook is all about assumptions you got to get data for these assumptions some of them you can get from publicly
+10:16
+traded companies some of them you can get from common knowledge and talking to other people one big mistake that I see
+10:24
+MBA students in particular I don't know why but make all the time is they pick the wrong things for assumptions out of
+10:31
+the publicly traded data so we were starting a payroll company there were two big publicly traded companies
+10:37
+paychecks and ADP we saw all their financials it would have been a huge mistake to go and look and say ADP
+10:45
+spends 15% of their gross revenue on marketing therefore I should spend 15%
+10:51
+of my gross revenue on marketing why is that a
+10:58
+mistake I don't have any gross revenue I'm a startup that means I spend zero
+11:03
+which means I get zero customers which means I'm in an infinite Loop of zero right a startup you may spend 10 times
+11:11
+your Revenue in the first 6 months in marketing or in sales right so ratios
+11:17
+like that useless what we did learn though is for instance how much ADP and
+11:23
+paychecks made on interest on deposits per company they were processing
+11:29
+interest is a big there's a lot of flow to carry what we did learn is how much they were compensating sales reps what
+11:35
+we did learn is how much revenue they get for account those were useful does that make sense be careful of the
+11:42
+ratios um and this is your opportunity demonstrate clear and logical thinking
+11:48
+so sort of like how many of you have written code before all right so when
+11:53
+you write code you know I remember a friend of mine I used to complain he code was so hard to debug well was
+11:59
+really hard to write should be hard to debug and but developers who you really liked working with took the time to
+12:07
+structure things use long variable names that made sense and were logical this is
+12:13
+your job your job is not to make the financial model hard for the investor to understand your job is to make it easy
+12:21
+so use really clear text descriptions no acronyms right use Excel labels if you
+12:27
+don't know what the label function is I want to time to today go look it up it's awesome um we'll see it in the demo I
+12:33
+guess but think about this as your opportunity to demonstrate clear and logical thinking as an
+12:39
+investor I've invested in 28 companies as an angel investor 60 companies through Tech Stars and accelerate Labs
+12:46
+23 through MTH Ventures another 20 15 or so Through Fire Starter fund so I've
+12:51
+invested in a lot of companies you know what I love clear logical thinkers all right um what's the most
+13:00
+important thing so when I look at so someone sends me projections someone sends me a financial model what do you
+13:06
+think the most important thing that I look at first is what is
+13:12
+it huh profit profit nope cash flow cash
+13:21
+flow yeah no none of these early stage companies are going to have cash flow or
+13:27
+profit I saw hand way in the back the process they used to develop it I am very interested in the process they used
+13:33
+to develop it growth growth is interesting what kind of
+13:42
+growth Revenue I heard it Revenue I want to see
+13:48
+that Top Line I want to understand how that grows right I said profit is a
+13:53
+matter of opinion cash is a matter of fact without Revenue Nothing Else Matters right and we can do here's the
+14:01
+problem one of the reasons we're entrepreneurs is we love to be in control we love control of our destiny
+14:07
+you're building a financial model you can control how much you spend on pencils and on printer paper and what
+14:13
+kind of computers you buy and how much they cost and none of that matters if you don't have
+14:18
+Revenue it's really hard to control customer behavior and we're not comfortable with that cuz we can't
+14:25
+control it so we shy away so we spend 90% of our time on the financial model on all those little details that we can
+14:31
+control precisely that really don't matter this is the most difficult thing
+14:36
+to predict it's the most difficult thing to control it's the reason most
+14:41
+businesses fail and this is where you need to spend your time formatting the income statement
+14:48
+you're going to get a copy of this so whatever revenues direct expenses get your gross profit indirect expenses
+14:54
+notice I do not call them fixed expenses which many people do if you are of the mindset that any expense in your
+15:01
+business is fixed you are setting yourself up for failure I have a three-year lease for my office that is
+15:07
+not a fixed expense if it turns out I need to blow up that lease I got to go to the landlord and blow up that lease
+15:14
+nothing is fixed in a startup um all right so here's what
+15:19
+happened I was teaching at Kellogg and I had the opportunity to teach a take a
+15:24
+course in new Venture development and squeeze it from a quarter down to 10
+15:29
+days and teach it in Croatia and uh with one of the professors Barry Merkin and ernston
+15:36
+young was going to sponsor this and so they gave us this book and they said hey use this to teach your class we'll give
+15:42
+you some money we'll give you books for all the students and Barry who's a great guy he was the CEO of dresser beds he's
+15:49
+he's done a lot of stuff he's been a professor for a long time isn't as good with the numbers so Barry asks me to do
+15:55
+the financial modeling I said sure So we're on the plane going over there and I started thumbing through the this book
+16:02
+and it was horrible so Ernst and Young right this is like one of at the time
+16:08
+that they Hae accounting firms I think it was but anyway it's one of the biggest accounting firms in the country
+16:14
+and it was the worse so I actually on the 12-hour plane ride built all of the
+16:20
+the the structure of this example and uh what we're going to use today so act
+16:26
+live from this book so let's see so what I did is hopefully you can all read this
+16:34
+and I want you to read this this is the summary of the business we're going to use as our example today
+16:42
+so when you're finished if someone's finished and wants to share with the group what the business is raise your
+16:51
+hand pretty simple [Music]
+16:57
+business
+17:10
+all right so what's the business selling nich foods to uh parents yeah they're selling baby food
+17:17
+to parents they have two product lines how are they selling they going door to door retail outlets retail so they're
+17:24
+operating these retail outlets how are they selling it so the people who run the retail out huh the
+17:31
+people who run the retail out so they're really a wholesaler who's selling to the retailer right and uh what are their
+17:44
+margins 50% because they have a contract that someone's going to manufacture this stuff for half of what they're going to
+17:50
+sell it for pretty simple business I'm going to tweak it a little bit to make
+17:55
+it make you think about it as a recurring Revenue business because I love recurring Revenue businesses so I'm
+18:01
+going to make the assumption that when I sign up a store a grocery store a drug store a health food store that they're
+18:06
+going to order the same amount of my baby food every single month because their customers are going to come in and buy them it's a simple assumption we're
+18:13
+trying to keep this simple so here is what they provided for us in
+18:19
+the book they provided this statement and um who thinks this is a
+18:27
+great good investment [Music] who thinks it's a bad
+18:34
+investment seems like almost nobody has any opinion why don't you have an opinion I can't read it oh yeah I said
+18:42
+the old people have to move to the front that's why I'm up here um yeah it's a little it's a little
+18:48
+small but uh you know down here it says they're going to have $649,000 in uh income after tax in year
+18:56
+five you know 11% % I don't know maybe maybe not they said they're going to
+19:02
+start they're going to $511,000 in sales of their first product at75 of the second for total 1.2 million in year one
+19:09
+who believes they're going to hit 1.2 million in year one I think it' be more
+19:16
+less okay so you're like me I just I hear a number I say I'll take the under um but let's see where did that
+19:22
+5'11 come from oh it was tight
+19:31
+in how about the 705 that was typed in also I'm very proud that the
+19:38
+1216 of those two numbers right but there is no way that I have any ability
+19:46
+to dig in and understand and have confidence or not confidence in these numbers it's
+19:52
+511 how did you get there I don't know right and um oh there's this numbering
+19:58
+gray let's see what's going on there that number actually refers to
+20:06
+something the marketing detail there's going to be some backup this is awesome there's a tab called marketing detail
+20:12
+let's take a look there it is notice it doesn't even tell you what
+20:18
+time period that spend is over let alone what it results you're going to get for
+20:23
+it it's not tied to anything if I change the marketing detail to make it 4
+20:29
+million do any numbers change in my revenue on this
+20:35
+page no that's not a model what was the phrase you used it was great phas simulation that's not a simulation the
+20:43
+simulation should logically say if I spend more in marketing I'm going to get more in sales right that's what we want
+20:51
+so here's what I did I took basically these numbers that they gave us and I
+20:57
+created what I thought would be an appropriate model for this business and it looks sort of like this
+21:04
+and at one point if I go back to the the annual income statement these numbers
+21:11
+actually tied out to exactly what the numbers were on the sheet I just showed you I've done this talk so many times
+21:17
+and tweaked it so many times it no longer matches but believe me I can get it to time so what in the world is all of
+21:25
+this so I have relatively little time to go through it but I think I can illustrate the simulation and I can
+21:32
+illustrate why this is so important so what this is you are looking at two views of the same spreadsheet I'll prove
+21:39
+it to you by clicking on that little tab that says assumptions on this view you
+21:44
+see that it's identical to the one over on the left I'm just giving you two views so that we can see what happens in
+21:51
+real time I have a series of assumptions here about my business right so how much
+21:57
+monthly s per store ages 6 to 12 months hopefully this is clear right that's a
+22:03
+good long description you guys all know what that is right new stores per sales rep per month okay one and a half I get
+22:10
+it and what happens at the end is that all of these assumptions are the inputs
+22:16
+to the simulation that say this will be your output this will be your results
+22:21
+I'm going to Anchor you on this $1.3 million this is a statement of cash flow
+22:27
+cash is K five years now
+22:32
+hypothetically if instead of $1,500 first store per month of that
+22:38
+category baby food the sales reps turn out the demand is higher and it's 2,000
+22:44
+when I hit enter on 2000 what is that going to do to my ending cash balance go
+22:49
+up it's going to go up how much I increase this by
+22:57
+33% 33% more than who thinks more than 33%
+23:04
+who thinks less than 33% lot of undecided let's
+23:09
+see oh it went from 13 to 2 1.3 2.1 went
+23:14
+up over 50% by the way I only increased one of
+23:20
+the two product lines 33% why did that happen well we could dig into the
+23:26
+simulation and understand but basically we have a lot of indirect costs that we have to cover this is the cash that's
+23:31
+left over at the end we've already covered that cost with the first million
+23:37
+of sales and on the incremental sale we make a lot more profit right but let's go back so we I'm going to undo
+23:45
+that now I'm going to say what happens if I change this number instead we increased the sales of a product by 33%
+23:55
+and we went to 2.1 million If instead of doing that we increase the number of stores that each sales rep signs up each
+24:02
+month by the same percentage 33% from 1 and A2 to
+24:10
+two what's going to do this number how many people think it'll make
+24:15
+it bigger smaller all right everybody thinks more selling more stores will get you more
+24:22
+cash that's good now does this have a bigger impact than increasing a product
+24:27
+or a small smaller impact small I hear a lot how many people think smaller how many think people think
+24:35
+bigger right this is why we need a simulation 2.9
+24:42
+Million wait a minute that's more than double all I did was increase the number
+24:48
+of stores I added each month by 33% and I more than doubled the amount
+24:53
+of cash I had by the way the other thing oh
+24:59
+uh the other thing is that I didn't point out is that my cash balance goes
+25:04
+to a low of about half a million dollar here when before my cash balance got down to about
+25:12
+100,000 not only did I have more than twice as much cash at the end I actually
+25:17
+didn't have to raise as much Capital during the process so I could keep a bigger percentage of the company so I
+25:24
+could keep a bigger percentage of the company and have a lot more cash at the end that's a really good outcome but
+25:30
+that doesn't come for free I'm going to go back to it 2.9
+25:35
+doesn't come for free because I can't just go to my existing Salesforce and say hey Salesforce you have to sell 33%
+25:42
+more I got to upgrade my Salesforce so let's look at the next assumption I'm paying a base salary of
+25:49
+$35,000 for my sales reps that might be good for someone who's a year or two out of school whatever at sure payroll
+25:56
+that's actually what our base was we we people who would sell copy machines for a year or something like that and then
+26:02
+come to sh payroll sort of a stepping stone sales but you know good sales people are
+26:07
+expensive maybe $35,000 base isn't going to get me the quality sales person I
+26:13
+need maybe I need to double it if I offer a base of $70,000 I can attract a higher caliber
+26:20
+salesperson with more experience and remember they're getting Commission on top of that so they're all in comp will
+26:26
+be H but maybe now that's going to get me the kind of sales so now wait a minute I doubled my cost of my sales
+26:34
+people what's that going to do that's clearly going to cost me a bunch of money but am I better off or Worse
+26:41
+better I don't know let's see okay so it cost me $400,000 over 5
+26:47
+years but if I believe that a $70,000 salesperson could sell two stores when a
+26:54
+35,000 would sell one and a half that is a net huge game P for
+26:59
+me is all this making sense you see the power of the model now when you present
+27:06
+to an investor and you walk them through the model and you say here are my assumptions and you tell them what each
+27:11
+assumption is the first piece of advice I have for you is to get yourself on the
+27:18
+same side of the fence as the investor so if I come up there and I say here's my model it's perfect it's all about our
+27:25
+business and it's going to project the future you're going to have an the serial conversation but if you're more humble
+27:31
+about it and you say investors here are my investors I'm
+27:37
+presenting to these three you guys I'm excited to share this with you but
+27:42
+before we go forward the thing I want to let you know is the only thing I know for sure about this model is it's
+27:48
+wrong our job together I want your input is to go through the assumptions help me
+27:54
+validate these assumptions and if there ones you're curious about you think are wrong let's put what you think is right
+27:59
+in and see what the output is see what the the results are and let's get to somewhere where we have a set of
+28:04
+assumptions that you're comfortable with are you good with that we just I just put myself on the
+28:10
+same side of the table as these three right she's not going to feel like we're combative but we're working together
+28:15
+towards a common solution and it is very disarming when the first thing I say is
+28:21
+the only thing I know about my model is it's wrong and by the way it's
+28:27
+wrong sure payroll I spent a lot of time and built a really sophisticated model
+28:33
+and it had all kinds of detail way more detailed than this and in hindsight it
+28:38
+was actually about right if I had stretched my threeyear
+28:44
+model out for 11 years so we got to the numbers I had in
+28:49
+the model what I thought we'd do in 3 years took about 11 um and that's typical by the way
+28:57
+we're all entrepreneur URS to be an entrepreneur you have to be optimistic to be optimistic you're going to you're
+29:02
+going to have optimistic projections um so we don't have time to
+29:09
+go through all of these assumptions I will leave
+29:15
+you all right is that better all right I will leave you with a copy of this model
+29:23
+um that you can play with under one condition and and the condition is
+29:29
+that you promise me you will not try to use this model to shoehorn your business
+29:35
+into it here's what happens I'm not doing it because I have any intellectual property I'm not saying
+29:42
+that because I have pride of authorship I'm saying it because I'm trying to save you a lot of time you can't shoehorn
+29:49
+your business into this model there's so many interconnected cells that it will
+29:54
+break you'll try to figure it out try to figure it out try to figure out you'll get frustrated you'll be swearing at me
+29:59
+and after 2 days you'll throw it out and start from scratch and do it the right way when I built very detailed we ran it
+30:05
+for a year and then I had to do my model for the next year because I had learned a lot and when I went to do it of course
+30:12
+I started with my model from the same business oh but I have a bunch of new
+30:17
+assumptions it turns out that my sales reps don't all get paid the same amount I have sales reps in category a b and c
+30:23
+and I need a distribution of them so I need three different kinds of sales reps and it turns out that they're committ aren't all the same and it turns up
+30:29
+whatever it is and I started tweaking it and after 2 days of frustration I had to
+30:35
+throw that out and start from scratch so if I couldn't do it if the model that I buil for the same business you certainly
+30:42
+won't be able to do it with somebody else's logic in a business unrelated so I'm happy to share
+30:48
+this and what what the what you should do with this is put it up like I have it
+30:53
+here play with it have a blank spreadsheet to the on to the other side of it and start building cell for cell
+31:00
+if you want to do that your model where you know what all the cells represent and how they're interconnected do not
+31:08
+try to just start putting your numbers in here and expect that you're going to get a model that will work for your business it will not work I
+31:14
+promise so let's talk about a couple other things um real quickly as long as
+31:20
+I'm talking about fundraising um I'm going to show you a little trick so you have a lot of Det
+31:27
+detail behind each of these so going back to how I was making fun of the original model let's go to the uh annual
+31:35
+income statement here's the annual income statement so the question could be do we do you believe my
+31:43
+$252,000 in line item revenue or my half a million in total revenue you might say no and I'll say well let me show you
+31:50
+where that came from when I highlight that that cell each of these cells you can see that it came from a detailed
+31:56
+statement the monthly income statement so I can go to the monthly income statement you can see that there is
+32:01
+detail behind here that all rolls up into that number um I this goes on and
+32:08
+on if you say well wait a minute where did this sales revenue come from how did you get $3,000 that month that was a
+32:15
+function of this input and how many sales reps so I had sales reps are selling two stores to, 1500 per store if
+32:23
+it was 1,600 per store you'll see that all the numbers change it's now 3200
+32:29
+right so it's all interconnected and it's all driven by the I'm going to go
+32:34
+back to my base it's all driven by the assumptions as a matter of fact when you go through here there is not a single
+32:41
+number typed into any one of these cells every single cell refer is a Formula
+32:48
+that refers back to assumptions the only exceptions are I'll let you type in the
+32:54
+number 7 12 or 365 as long as they represent days of the week months in the
+33:00
+year or days in the year because those aren't going to change but you really should never type
+33:07
+anything in to the detail Pages they should all be formulas that are driven
+33:12
+and all of your numbers that you type in are here I'm going to go show you a couple other things as soon as I gave
+33:18
+you a rule I'll give you an exception so I have detail behind each of these
+33:25
+and one of the detail here is the sales detail so this is
+33:31
+driven off of here's where we said we're going to get one and a half stores per month again if we were to change our
+33:37
+assumption to say we got 2.2 Just for kicks you'll see that all those numbers change right it's all interconnected but
+33:44
+this row here number of sales reps I actually did type in the number it would not make sense I'm doing a 5year model
+33:51
+for me to have 60 assumptions how many sales reps in month one how many sales
+33:56
+reps in month two how many many sales reps in month three so I highlighted in green that row just like I did Green as
+34:03
+inputs here and that's an input across the top and then I have you see this
+34:09
+kind of shaded row that says average annualized comp what do you think that's
+34:14
+there for I'll go a little further down line
+34:20
+what's going on there why do I have that
+34:26
+row what do you think yep some months are going to be better
+34:31
+than others some months are going to be better than others yeah it's not really why I put it there so when I increased
+34:38
+my comp to $70,000 base and my sales reps were making uh two sales so let's
+34:46
+go back over here and do that uh when I put 70,000 base and they're selling two
+34:52
+stores a month like how much money are these guys making 70,000 oh I'll change
+34:57
+that by the way you want to see something crazy if I if I at 70,000 I don't know
+35:03
+that it'll work at 70,000 I'm out of business I 700,000 sorry but like literally even if
+35:10
+I paid them 250,000 I well I go out of business
+35:15
+almost if they could do like three stores a month I'm actually better off
+35:20
+like sales is such a powerful engine um but let's go back to something reasonable where we work 70,000
+35:29
+um and I was trying to get to sales detail so these guys are Mak it
+35:36
+you know aund whatever $130,000 a a
+35:41
+year and what this is is this is not a number that is in the total it's a
+35:46
+reference because I can't tell 70,000 base 3% commission I wanted to triangulate is that a reasonable number
+35:53
+can I get a decent sales rep for1 130,000 right I had to do a check
+35:58
+and now that's why that's in there and it's colored a different number because it doesn't add up into any of the total
+36:04
+totals it's just a reference but what I'll do is I'll do something like this and I'm kind of
+36:09
+hanging out here you guys haven't said anything yet but usually an astute investor will
+36:17
+say wait a minute what happened you went from 138,000 to 8,000 you got a bug in your
+36:24
+model and this is your opportunity this is another softare you know what you're
+36:30
+right I saw that too and I couldn't figure out what was going on who knows
+36:35
+what's going on so I added another sales rep I went from
+36:44
+two to three these two are certainly going to make about 140,000 in the next month but the new rep has no book of
+36:51
+business and it's going to be at 70 70 plus two of them at 140 can aage job to
+36:57
+be about 120 118 that's what's going on here's what happens when the investor is
+37:04
+asking questions they're poking they're trying to find that soft underbelly where's your mistake and as soon as they
+37:10
+think they find a mistake and you have an awesome answer they stop asking about that category right they'll go they'll
+37:17
+go hunt somewhere else and so I planted a bunch of softballs in here like that and that's an example of one of them
+37:24
+there's one last thing I want to talk about before we take some Q&A and that is how do you use this
+37:30
+effectively and the best way that I know to use this as an operating tool is to
+37:37
+go to your monthly so these are just the monthly projections that come off of here so you can see we said we're going
+37:43
+to sell two stores a month at 1500 you can see two times right you all should be familiar enough with where we are all
+37:49
+of these numbers go in go in here and then the end of my first month happens
+37:54
+what should I do month one is over I have actual numbers
+38:00
+right I have results out of QuickBooks what do I do fix your model huh you fix your model what do you mean fix my model
+38:07
+continually refine it so how do I do that uh by comparison of act es yeah
+38:14
+after his Testament so here's what I'll tell you what I do what I do is I look
+38:19
+at these I insert a row and I put the actuals in between these two actuals and
+38:26
+then I start tweaking my assumptions and say what assumptions were off what how
+38:31
+do I tweak these assumptions to get them as close to what really happened as possible you'll never get it exactly but
+38:38
+you'll get it close and then I do two things one is I paste the
+38:44
+actuals in here hardcoded cuz I don't want them to ever change they were actuals now and I color that cell gray
+38:52
+light gray so it's done and now what's happened is I have a better
+38:57
+set of inputs that hopefully will be more accurate in projecting next month and
+39:03
+the month after because they're based on what actually happened in the first month and the second month I'm going to
+39:09
+do the same process and I'm going to refine and remember because I've typed over these with actuals they won't
+39:15
+change so in month two I'll tweak these further to try to hit the numbers and in
+39:20
+month three tweak them further and by the time I'm out to month three or four my inputs are so good that I'm really
+39:27
+accurate at projecting the rest of how my business is going to go many times in
+39:32
+this process you realize you missed a bunch of assumptions and so you have to add some assumptions and it is a living
+39:38
+model but if you have the discipline each month to go back and review your
+39:43
+actuals to your projections change them by tweaking the inputs you will become
+39:50
+much smarter about operating your business so
+39:56
+hopefully the last half hour or so you've gotten some insight as to how you
+40:01
+can use a financial model to help you raise money and how you can use a financial
+40:08
+model to help you operate your business better it's hard it it will take you
+40:14
+hours to put this together it is an amazing learning experience you will end up asking yourself questions about your
+40:20
+business you hadn't thought about and I believe that as a Founder most of the
+40:25
+time the CEO but as a found founder you need this level of understanding of how your business runs if you're going to
+40:31
+successfully run a business so I think that's all I have
+40:39
+to let's see I'll do a little quick summary um wrap up and then we can do some
+40:44
+Q&A um so keep the original we talked about how to update how to predict the
+40:50
+future um and I'm happy to share it with you use it as a reference not a template always build from scratch even from your
+40:57
+own company so I'm open to Q&A about anything it can be Financial models Tech
+41:04
+Stars investing Finance bicycles love to talk about bicycles uh anything you
+41:10
+want yeah just want to you say so many numbers can you like also Pro like
+41:16
+figures curves show you the train and how many years and how how you increase
+41:22
+the changeable how was the C change yeah so the question was instead of many
+41:27
+numbers can you use can you plot and have curves and there are some some key performance indicators that I think are
+41:34
+very good to be used visually and um with graphs so things like numbers of
+41:40
+customers and hopefully you guys have all read Lan startup and know about vanity metrics versus engagement metrics
+41:47
+so I like to see engagement metrics those things that change each month right I don't want to see a graph of
+41:53
+cumulative registrations that can only go up into the right by definition it cannot go down I want
+42:00
+to see how many registrations you get each week some weeks you know oh that was Thanksgiving week it went down okay
+42:07
+I understand that that's a much better tool to manage by um churn is the kind
+42:12
+kind of thing I would like to see as a graph you want to see how churn changes over time there's a lot of detail in
+42:18
+here that um when you want to get to the bottom of what's happening the raw numbers are really important and
+42:24
+remember you need these raw numbers to produce those graphs so on a summary that you're giving to your investors or
+42:32
+uh you know man talk you may want to just pull out some simple graphs that's fine but it you can't get the graphs if
+42:37
+you don't have the numbers yep I was wondering how you deal with un events full Foods goes out of
+42:44
+business long there is a lot of unforeseen this is part of the reason that entrepreneurship is so hard so you
+42:51
+know you'll do things as your numbers get bigger you do things that um You can
+42:57
+predict so in the payroll business we had an allowance for doubt you know there you see in many companies allowance for doubtful accounts you know
+43:05
+statistically you know one half or 1% of your companies aren't going to pay what I made that up but whatever it is you
+43:10
+don't know which ones you don't know but you'll you'll have an allowance for bad debt that sort of thing um when you're
+43:17
+very small it's almost impossible because you're you're uh what's the
+43:22
+opposite of very granular you're very you're each customer represents such such a big percentage of your business
+43:29
+if one of them goes under like oh my God right when you get to the point so sure payroll today has 80,000 100,000
+43:36
+customers you know what I'm sure that today 200 of them went out of business
+43:42
+right but that's okay statistically you can figure out what that is when we had 10 customers if one went out of business
+43:50
+that was 10% of our Revenue like that was disaster it's hard I don't have a good answer for it B you so what factor
+43:58
+have you seen in all these companies in terms of how much the state's going to take to do something versus how much it
+44:04
+takes it always takes longer it always costs more how much a lot so and and I
+44:10
+want to be clear I say that like I'm making fun of entrepreneurs so I've started many companies I think I've
+44:16
+signed the Articles of Incorporation 11 times um not all of them became real companies depends how big they have to
+44:23
+be before you consider them real so but really run six companies that were significant companies and every single
+44:31
+time I'm too much of an optimist I I will I remember I was I was we're starting out something new and I'm
+44:37
+sitting in my office at home and I'm building my financial model and I'm like okay but I know I'm an optimist and I'm
+44:44
+experienced it's going to take longer it's going to cost more so I'm going to dampen my Revenue numbers I'm going to
+44:49
+increase my expense numbers I'm going to give myself a Time buffer and I looked I said no no no but I know it's going to
+44:55
+take take longer to cost more so I'll give myself more buffer and then of course I was way too
+45:02
+optimistic even knowing thinking to myself I'm giving myself more buffer we are inherently optimists as
+45:09
+entrepreneurs if you knew if I knew how hard it was going to be to be build the payroll business I never would have done
+45:14
+that that was really hard there are 4,000 taxing entities in the US and they
+45:19
+all penalize you if you don't do it right and I mean it's just really hard people don't come up to you and
+45:25
+congratulate you say great job got my paycheck right today but if you're off by a penny they are on the phone
+45:31
+screaming at you payroll is really hard um but we were too naive and we just
+45:37
+plowed ahead and did it we made a bunch of mistakes and um but the only reason we could do it is cuz we're Optimist
+45:43
+we're entrepreneurs right um so it that's a hard one that's a hard one so I
+45:49
+I want to ask you a question about evaluation uh especially to an angel investor so you you show these uh
+45:55
+spreadsheets and these Revenue models and everything and let's say I've got a million dollar to uh invest in your
+46:01
+company so um so obviously you know I want to I want to participate in your
+46:06
+Revenue at the maximum extent possible so how will you as the owner of the
+46:11
+company and and me as a venture capital what where's that midpoint where we can say okay I'm going to put my million and
+46:17
+here's going to be what I'm going to be getting or making I mean can you project a cash FL for me yeah so the question
+46:23
+was around how do you get to valuation especially with Angel Investments um and the answer is first of all um there you
+46:32
+can't look at just valuation so in a deal term when we're raising money we
+46:37
+were raising money for share payroll there were a bunch of deal terms that are really important valuation is one of
+46:42
+them preference is another one do the investors get I don't know if you guys have gone into this how many of you know
+46:48
+it um you know do you get a onetime preference do you get two-time preference are you buying common stock preferred stock is it participating
+46:54
+preferred is there a full round it is a weighted average there are a lot of things that go into that deal and you
+47:01
+can't move one without moving the other and so there is no one valuation that's
+47:06
+right for the company and the best way I know to illustrate this is um if I have
+47:12
+a company and you're willing to invest a million dollars at a 3 million pre-money valuation for a 1x
+47:18
+preference you'd probably be willing to do it at a higher valuation for a 2X
+47:23
+preference it's the same company they were two different valuations and we
+47:28
+could put two different valuations on them the misnomer is that people think valuation or pre-money valuation is a
+47:35
+valuation of your company because that's what the word says valuation it is not it has nothing to do with what your
+47:41
+company is worth today as a matter of fact that that hypothetical company that
+47:46
+you were going to invest in at a 3 million pre there is I guarantee you there's no way you could have gone out
+47:52
+and sold the company as is for $3 million to a third party even though you
+47:57
+have a term sheet that says there's a $3 million pre-money valuation that does not mean you can go sell that company
+48:03
+for3 million but that really means is that the investor did some calculus and
+48:08
+said okay what Troy built plus my million doar and my help I think we can
+48:14
+grow over time and my expectation is I want a certain return on my money in a certain time so if I want to get a 10x
+48:21
+return on my money it was a 4 million post so we got to sell for 40 million bucks can I get that with the million
+48:28
+dollars and his time can we get it to $40 million exit in 8 to 10 years okay
+48:33
+if I can that's a great deal for me but it has nothing to do with what
+48:38
+it's worth today we're buying the future and it's all a calculus about risk and
+48:44
+reward if you guys want to learn more about this the the best book by far on
+48:49
+it is a book called Venture deals written by Brad Feld um I think it's volume two might be it might be on the
+48:55
+third revision now it is an awesome book it lays out all of this stuff and what you should care about um and it's the
+49:03
+least dry of all of the books about this but if you're raising money for your company read Venture deals like to he
+49:11
+Brad is one of the best I Theses in the country he's very transparent he's
+49:17
+awesome Yep so I can see this being a really useful tool for even like evalu
+49:22
+whether or not go into a particular absolutely but risk outs is that without
+49:29
+um those first few months where you actually get to validate or invalidate
+49:35
+all of your assumptions the effect that those assumptions have on whether or not well here's what I didn't have time to go through what you should do for sure
+49:43
+is you build this model of what you think you're going to do and then you spend a bunch of time with these inputs
+49:50
+and you quickly realize which ones matter and which ones don't so I know that how much I pay a sales doesn't
+49:57
+matter that much we discovered that right by 70,000 we doubled the salary didn't really have that big impact but
+50:03
+how much they sell has a huge impact so when I was doing that little trick with
+50:08
+SH payroll I knew which numbers you can tweak and not have any impact and which ones you can have a big impact and by
+50:14
+the way so the thing that you do with this before you start the business is you look at it and say oh my God this is
+50:20
+the critical number of this entire thing is right here right because and I'm
+50:27
+going to demonstrate if I go back to the cash flow I'm going to go back to 35,000 just
+50:32
+so we're at our base case and I'm going to go back to 1.5 so we're at our base case we should that
+50:38
+should take us to the 1.3 million all right this is the most sensitive number in this model if that number is
+50:48
+1.0 the business fails fails fails I'm out of business I'm
+50:54
+done wow if it's you know
+51:00
+1.3 I almost scooch by okay okay okay 1.35 how a
+51:06
+1.35 you see what I'm doing right oh I'm not quite there have a
+51:11
+1.4 and you can use solver and you can use some tools but okay so now I know like that is a really important number
+51:19
+so now before I start that business I have to go and validate is that doable
+51:25
+is that reality what are other similar businesses doing how can I test this as
+51:30
+quickly and inexpensively as possible could I go buy some baby food forget
+51:36
+about building my whole infrastructure but could I go out and try to sell baby food to stores myself even if I go buy
+51:42
+it from another store at retail and sell it to them at wholesale at a loss but if
+51:48
+I can prove that I can sell this stuff and how much and I can sell more than 1.4 stores I'm in business and I'll take
+51:55
+a loss of for a short period of time to learn that piece of information if it turns out that number is two or 2 and
+52:03
+A2 but so you do a sensitivity analysis and you use the model to figure out what
+52:08
+really matters and what doesn't you just the the did something which is backward
+52:13
+of the way a lot of stuff comes off campus you said I'm going to figure out if this business is going to make money before I start it yeah but the other way
+52:22
+that things can work is that you get a technology idea and if you develop technology do you generate a market that
+52:27
+doesn't currently exist this is you know the Steve Jobs line about people don't know what they want to you show it to
+52:32
+them yeah that's much that work this where you got toel technology first and
+52:38
+then this all make sense so I'm a good conservative Midwest investor I like to
+52:43
+start with a problem I like to start with a market and solve a problem or a market I know that you guys do a lot of
+52:50
+deep science and research and all kind like there's some really amazing stuff that comes out of here that I just don't
+52:55
+know enough to invest in that's not my job right so we math Venture Partners
+53:01
+tend to invest in businesses where there's a pretty welldefined problem a well-defined market and we're
+53:08
+solving that problem for that market um that is a very different world than
+53:13
+taking in science Innovation and saying hey I saw something going on with uh thin film and gold and I have no idea
+53:21
+what that does I we didn't spend that much time with it it seemed like cool science I'm sure there are great
+53:27
+applications for it that's a business I wouldn't even know how to Value it's a
+53:32
+totally different business model from the investor side and um so so what
+53:39
+fundraising advice do you have for science companies I'm the wrong person to be giving fundraising advice for deep
+53:44
+science company that's my advice no they're people who specialize in this who um and we'll so find simar this room
+53:53
+that's the exact question that this the people in this building need to know right who's interested in helping develop technology right so then this
+54:00
+tool to help us all that right right no no no that's a great question so what I so people come to me I had someone come
+54:07
+to me the other day who was um doing a consumer facing product in an area we
+54:12
+don't have any expertise and so well can you introduce me to these 27 investors and I said well I know most of those 27
+54:19
+investors I don't think they've ever invested in anything like this well I'm frustrated where do I go where do I do said okay find companies that are
+54:26
+similar to yours use mattermark use Angel list use crunch face whatever it is and figure
+54:33
+out who invested in them because if someone has a track record of investing in companies that are similar they're
+54:40
+likely to understand your problem they're likely to have a rubric there and by the way there's probably a lot of
+54:46
+money to be made investing in Innovative technology I mean there there clearly is
+54:52
+but it's a different model right the risk reward is going to be different in my work world you know I say for every
+54:58
+10 companies we invest in four are going to fail three will Tri water two will do well and one will pay back the whole
+55:03
+fund um you know I don't know is yours I assume yours is more risky particularly
+55:09
+if you invest earlier you might have to invest in a 100 to get one that's going to pay back the whole fund but it's going to pay it back 10x it's a
+55:15
+different risk reward model it requires a different set of knowledge um so I would be looking at who else has
+55:22
+invested in similar stuff that's what I would be doing

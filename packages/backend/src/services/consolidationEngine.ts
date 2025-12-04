@@ -783,6 +783,10 @@ export class ConsolidationEngine {
    * - Quarterly: First day to last day of the quarter
    * - Yearly: January 1 to December 31
    *
+   * CRITICAL: Uses UTC dates to ensure strict year/month boundaries
+   * regardless of server timezone. This prevents Dec 31 of previous year
+   * from being included when selecting a new year.
+   *
    * This enables proper period-based P&L reporting (e.g., Q2 only, not YTD)
    * Balance sheet accounts use cumulative logic separately (lte: endDate)
    */
@@ -790,12 +794,12 @@ export class ConsolidationEngine {
     startDate: Date;
     endDate: Date;
   } {
-    // Yearly format: "2025"
+    // Yearly format: "2025" - STRICT year boundaries
     if (/^\d{4}$/.test(period)) {
       const year = parseInt(period, 10);
       return {
-        startDate: new Date(year, 0, 1), // January 1st
-        endDate: new Date(year, 11, 31), // December 31st
+        startDate: new Date(Date.UTC(year, 0, 1)), // January 1st UTC
+        endDate: new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999)), // December 31st 23:59:59.999 UTC
       };
     }
 
@@ -808,10 +812,10 @@ export class ConsolidationEngine {
       // Quarter-only: from first day of quarter to last day of quarter
       const startMonth = (q - 1) * 3; // Q1=0(Jan), Q2=3(Apr), Q3=6(Jul), Q4=9(Oct)
       const endMonth = q * 3 - 1; // Q1=2(Mar), Q2=5(Jun), Q3=8(Sep), Q4=11(Dec)
-      const endDate = new Date(year, endMonth + 1, 0); // Last day of end month
+      const endDate = new Date(Date.UTC(year, endMonth + 1, 0, 23, 59, 59, 999)); // Last day of end month UTC
 
       return {
-        startDate: new Date(year, startMonth, 1), // First day of quarter
+        startDate: new Date(Date.UTC(year, startMonth, 1)), // First day of quarter UTC
         endDate,
       };
     }
@@ -823,10 +827,10 @@ export class ConsolidationEngine {
       const month = parseInt(monthStr, 10) - 1; // 0-indexed
 
       // Month-only: from first day to last day of the selected month
-      const endDate = new Date(year, month + 1, 0); // Last day of month
+      const endDate = new Date(Date.UTC(year, month + 1, 0, 23, 59, 59, 999)); // Last day of month UTC
 
       return {
-        startDate: new Date(year, month, 1), // First day of month
+        startDate: new Date(Date.UTC(year, month, 1)), // First day of month UTC
         endDate,
       };
     }

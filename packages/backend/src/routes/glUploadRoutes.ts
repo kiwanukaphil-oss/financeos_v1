@@ -1953,6 +1953,7 @@ router.get(
             description: line.transaction.description,
             lines: line.transaction.lines.map((l) => ({
               id: l.id,
+              accountId: l.account.id, // Include accountId for editing
               accountCode: l.account.accountCode,
               accountName: l.account.accountName,
               accountType: l.account.accountType,

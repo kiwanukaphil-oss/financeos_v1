@@ -1972,6 +1972,65 @@ router.patch("/:companyId/accounts/:accountId", async (req, res) => {
   }
 });
 
+// Delete a specific account (only if no activity)
+router.delete("/:companyId/accounts/:accountId", async (req, res) => {
+  console.log("🗑️ DELETE /:companyId/accounts/:accountId called");
+  try {
+    const { companyId, accountId } = req.params;
+
+    // Verify the account belongs to the company
+    const existingAccount = await prisma.account.findFirst({
+      where: {
+        id: accountId,
+        companyId,
+      },
+    });
+
+    if (!existingAccount) {
+      return res.status(404).json({
+        success: false,
+        message: "Account not found or does not belong to this company",
+      });
+    }
+
+    // Check if account has any transaction lines (activity)
+    const transactionLineCount = await prisma.transactionLine.count({
+      where: {
+        accountId,
+      },
+    });
+
+    if (transactionLineCount > 0) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot delete account with activity. This account has ${transactionLineCount} transaction line(s). Consider marking it as inactive instead.`,
+        transactionCount: transactionLineCount,
+      });
+    }
+
+    // Delete the account
+    await prisma.account.delete({
+      where: { id: accountId },
+    });
+
+    res.json({
+      success: true,
+      message: `Account ${existingAccount.accountCode} - ${existingAccount.accountName} deleted successfully`,
+      deletedAccount: {
+        id: existingAccount.id,
+        accountCode: existingAccount.accountCode,
+        accountName: existingAccount.accountName,
+      },
+    });
+  } catch (error) {
+    console.error("❌ DELETE /:companyId/accounts/:accountId error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to delete account",
+    });
+  }
+});
+
 // Get company transactions
 router.get("/:companyId/transactions", async (req, res) => {
   console.log("🔍 GET /:companyId/transactions called");

@@ -63,9 +63,13 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
     setLines(lines.filter((_, i) => i !== index));
   };
 
-  const updateLine = (index: number, field: string, value: any) => {
+  const updateLine = (
+    index: number,
+    field: keyof TemplateLine,
+    value: any
+  ) => {
     const newLines = [...lines];
-    (newLines[index] as any)[field] = value;
+    newLines[index] = { ...newLines[index], [field]: value };
     setLines(newLines);
   };
 
@@ -392,7 +396,6 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
                           value={line.debit as string}
                           onChange={(e) => {
                             const formatted = formatAmountInput(e.target.value);
-                            if (formatted === null) return;
                             updateLine(index, "debit", formatted);
                           }}
                           className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -405,7 +408,6 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
                           value={line.credit as string}
                           onChange={(e) => {
                             const formatted = formatAmountInput(e.target.value);
-                            if (formatted === null) return;
                             updateLine(index, "credit", formatted);
                           }}
                           className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500"

@@ -1,6 +1,6 @@
 // FILE: packages/frontend/src/components/gl/tabs/AccountLedgerTab.tsx
 // Account Ledger tab - refactored to receive company context from parent
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   FileText,
   Calendar,
@@ -58,6 +58,7 @@ interface SortableRowProps {
   accounts: Account[];
   editLines: JournalLine[];
   updateEditLine: (index: number, field: keyof JournalLine, value: any) => void;
+  updateEditLineMultiple: (index: number, updates: Partial<JournalLine>) => void;
   removeEditLine: (index: number) => void;
   insertLineAt: (index: number) => void;
   formatNumberWithCommas: (num: number | string) => string;
@@ -70,6 +71,7 @@ const SortableRow: React.FC<SortableRowProps> = ({
   accounts,
   editLines,
   updateEditLine,
+  updateEditLineMultiple,
   removeEditLine,
   insertLineAt,
   formatNumberWithCommas,
@@ -83,6 +85,37 @@ const SortableRow: React.FC<SortableRowProps> = ({
     transition,
     isDragging,
   } = useSortable({ id: line.id });
+
+  // Local state for raw input values (allows typing without formatting interference)
+  const [debitInput, setDebitInput] = React.useState(
+    line.debit > 0 ? formatNumberWithCommas(line.debit) : ""
+  );
+  const [creditInput, setCreditInput] = React.useState(
+    line.credit > 0 ? formatNumberWithCommas(line.credit) : ""
+  );
+  const [debitFocused, setDebitFocused] = React.useState(false);
+  const [creditFocused, setCreditFocused] = React.useState(false);
+
+  // Refs to track previous values - only reset local state when parent value actually changes
+  const prevDebitRef = React.useRef(line.debit);
+  const prevCreditRef = React.useRef(line.credit);
+
+  // Sync local state when line values change externally (e.g., credit zeroed when debit entered)
+  React.useEffect(() => {
+    // Only update if the parent value actually changed and we're not focused
+    if (!debitFocused && prevDebitRef.current !== line.debit) {
+      setDebitInput(line.debit > 0 ? formatNumberWithCommas(line.debit) : "");
+    }
+    prevDebitRef.current = line.debit;
+  }, [line.debit, debitFocused, formatNumberWithCommas]);
+
+  React.useEffect(() => {
+    // Only update if the parent value actually changed and we're not focused
+    if (!creditFocused && prevCreditRef.current !== line.credit) {
+      setCreditInput(line.credit > 0 ? formatNumberWithCommas(line.credit) : "");
+    }
+    prevCreditRef.current = line.credit;
+  }, [line.credit, creditFocused, formatNumberWithCommas]);
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -105,47 +138,51 @@ const SortableRow: React.FC<SortableRowProps> = ({
         {/* Line Number */}
         <td className="py-2 px-2 text-sm text-gray-600">{index + 1}</td>
 
-        {/* Account Selection */}
+        {/* Account Selection - Searchable dropdown */}
         <td className="py-2 px-2">
-          <select
-            value={line.accountCode}
-            onChange={(e) => {
-              const selectedAccount = accounts.find(
-                (acc) => acc.accountCode === e.target.value
-              );
+          <AccountSelector
+            accounts={accounts}
+            value={line.accountId || ""}
+            onChange={(accountId) => {
+              const selectedAccount = accounts.find((acc) => acc.id === accountId);
               if (selectedAccount) {
-                updateEditLine(index, "accountCode", selectedAccount.accountCode);
-                updateEditLine(index, "accountName", selectedAccount.accountName);
-                updateEditLine(index, "accountType", selectedAccount.accountType);
+                // Update all account fields at once to avoid state race conditions
+                updateEditLineMultiple(index, {
+                  accountId: selectedAccount.id,
+                  accountCode: selectedAccount.accountCode,
+                  accountName: selectedAccount.accountName,
+                  accountType: selectedAccount.accountType,
+                });
               }
             }}
-            className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            <option value="">Select account...</option>
-            {accounts.map((acc) => (
-              <option key={acc.id} value={acc.accountCode}>
-                {acc.accountCode} - {acc.accountName}
-              </option>
-            ))}
-          </select>
+            placeholder="Type to search accounts..."
+          />
         </td>
 
         {/* Debit Amount */}
         <td className="py-2 px-2">
           <input
             type="text"
-            value={line.debit > 0 ? formatNumberWithCommas(line.debit) : ""}
+            inputMode="decimal"
+            value={debitInput}
             onChange={(e) => {
+              // Allow typing without formatting - just store raw input
+              const rawValue = e.target.value.replace(/[^\d.,]/g, "");
+              setDebitInput(rawValue);
+              // Also update parent state so totals update in real-time
+              const numValue = parseNumberFromInput(rawValue);
+              updateEditLine(index, "debit", numValue);
+            }}
+            onFocus={() => setDebitFocused(true)}
+            onBlur={(e) => {
+              setDebitFocused(false);
               const numValue = parseNumberFromInput(e.target.value);
               updateEditLine(index, "debit", numValue);
               if (numValue > 0) {
                 updateEditLine(index, "credit", 0);
-              }
-            }}
-            onBlur={(e) => {
-              const numValue = parseNumberFromInput(e.target.value);
-              if (numValue > 0) {
-                updateEditLine(index, "debit", numValue);
+                setDebitInput(formatNumberWithCommas(numValue));
+              } else {
+                setDebitInput("");
               }
             }}
             className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm text-right font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -157,18 +194,26 @@ const SortableRow: React.FC<SortableRowProps> = ({
         <td className="py-2 px-2">
           <input
             type="text"
-            value={line.credit > 0 ? formatNumberWithCommas(line.credit) : ""}
+            inputMode="decimal"
+            value={creditInput}
             onChange={(e) => {
+              // Allow typing without formatting - just store raw input
+              const rawValue = e.target.value.replace(/[^\d.,]/g, "");
+              setCreditInput(rawValue);
+              // Also update parent state so totals update in real-time
+              const numValue = parseNumberFromInput(rawValue);
+              updateEditLine(index, "credit", numValue);
+            }}
+            onFocus={() => setCreditFocused(true)}
+            onBlur={(e) => {
+              setCreditFocused(false);
               const numValue = parseNumberFromInput(e.target.value);
               updateEditLine(index, "credit", numValue);
               if (numValue > 0) {
                 updateEditLine(index, "debit", 0);
-              }
-            }}
-            onBlur={(e) => {
-              const numValue = parseNumberFromInput(e.target.value);
-              if (numValue > 0) {
-                updateEditLine(index, "credit", numValue);
+                setCreditInput(formatNumberWithCommas(numValue));
+              } else {
+                setCreditInput("");
               }
             }}
             className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm text-right font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -218,6 +263,7 @@ const SortableRow: React.FC<SortableRowProps> = ({
 
 interface JournalLine {
   id: string;
+  accountId?: string; // Account ID for saving to backend
   accountCode: string;
   accountName: string;
   accountType: string;
@@ -852,28 +898,39 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
     setShowEditModal(true);
   };
 
-  // Update a line in the edit modal
+  // Update a line in the edit modal (uses functional setState to handle rapid updates)
   const updateEditLine = (index: number, field: keyof JournalLine, value: any) => {
-    const newLines = [...editLines];
-    newLines[index] = { ...newLines[index], [field]: value };
-    setEditLines(newLines);
+    setEditLines((prevLines) => {
+      const newLines = [...prevLines];
+      newLines[index] = { ...newLines[index], [field]: value };
+      return newLines;
+    });
   };
 
-  // Format number with thousand separators
-  const formatNumberWithCommas = (num: number | string): string => {
+  // Update multiple fields of a line at once (for account selection)
+  const updateEditLineMultiple = (index: number, updates: Partial<JournalLine>) => {
+    setEditLines((prevLines) => {
+      const newLines = [...prevLines];
+      newLines[index] = { ...newLines[index], ...updates };
+      return newLines;
+    });
+  };
+
+  // Format number with thousand separators (memoized to prevent unnecessary re-renders)
+  const formatNumberWithCommas = useCallback((num: number | string): string => {
     if (!num && num !== 0) return "";
     const value = typeof num === "string" ? parseFloat(num) : num;
     if (isNaN(value)) return "";
     return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  };
+  }, []);
 
-  // Parse number from comma-separated string
-  const parseNumberFromInput = (str: string): number => {
+  // Parse number from comma-separated string (memoized to prevent unnecessary re-renders)
+  const parseNumberFromInput = useCallback((str: string): number => {
     if (!str) return 0;
     const cleaned = str.replace(/,/g, "");
     const value = parseFloat(cleaned);
     return isNaN(value) ? 0 : value;
-  };
+  }, []);
 
   // Add new line
   const addEditLine = () => {
@@ -956,9 +1013,10 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
 
     setActionLoading(true);
     try {
-      // Format lines for API
+      // Format lines for API - must include accountId for backend
       const formattedLines = editLines.map((line) => ({
-        accountCode: line.accountCode,
+        accountId: line.accountId, // Required for backend
+        accountCode: line.accountCode, // For reference
         description: line.description,
         debitAmountFunctional: Number(line.debit || 0),
         creditAmountFunctional: Number(line.credit || 0),
@@ -1861,6 +1919,7 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
                           accounts={accounts}
                           editLines={editLines}
                           updateEditLine={updateEditLine}
+                          updateEditLineMultiple={updateEditLineMultiple}
                           removeEditLine={removeEditLine}
                           insertLineAt={insertLineAt}
                           formatNumberWithCommas={formatNumberWithCommas}

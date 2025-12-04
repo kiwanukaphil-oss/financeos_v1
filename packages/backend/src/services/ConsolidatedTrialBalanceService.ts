@@ -206,53 +206,116 @@ export class ConsolidatedTrialBalanceService {
         }
 
         // RULE 3: All other accounts - aggregate across all companies
+        // Determine if this is a P&L account (requires monthly translation per IFRS)
+        const accountCategory = this.normalizeAccountCategory(
+          accountInfo.accountType,
+          accountInfo.financialStatementCategory
+        );
+        const isPLAccount = ['revenue', 'expenses'].includes(accountCategory);
+
         let totalDebit = 0;
         let totalCredit = 0;
         const companyBreakdown: CompanyAccountBalance[] = [];
 
         for (const company of companies) {
-          const balance = await this.getCompanyAccountBalance(
-            company.id,
-            accountCode,
-            {
-              periodStart: periodStartDate,
-              periodEnd: periodEndDate,
+          // For P&L accounts, use monthly translation (IFRS/IAS 21 compliant)
+          if (isPLAccount && company.functionalCurrency !== consolidationCurrency) {
+            const monthlyBalance = await this.getCompanyAccountBalanceMonthly(
+              company.id,
+              accountCode,
+              {
+                periodStart: periodStartDate,
+                periodEnd: periodEndDate,
+              }
+            );
+
+            // Skip if company doesn't have this account
+            if (!monthlyBalance.accountExists) {
+              continue;
             }
-          );
 
-          // Skip if company doesn't have this account or balance is zero
-          if (
-            balance.debit === 0 &&
-            balance.credit === 0 &&
-            !balance.accountExists
-          ) {
-            continue;
+            // Skip if no activity in any month
+            const hasActivity = monthlyBalance.monthlyBalances.some(
+              m => m.debit !== 0 || m.credit !== 0
+            );
+            if (!hasActivity) {
+              continue;
+            }
+
+            // Translate using month-by-month rates
+            const translated = this.translateBalanceMonthly(
+              monthlyBalance.monthlyBalances,
+              company.functionalCurrency,
+              consolidationCurrency,
+              exchangeRates,
+              company.name
+            );
+
+            // Calculate original totals for breakdown
+            const originalDebit = monthlyBalance.monthlyBalances.reduce((sum, m) => sum + m.debit, 0);
+            const originalCredit = monthlyBalance.monthlyBalances.reduce((sum, m) => sum + m.credit, 0);
+
+            totalDebit += translated.debit;
+            totalCredit += translated.credit;
+
+            companyBreakdown.push({
+              companyId: company.id,
+              companyName: company.name,
+              originalCurrency: company.functionalCurrency,
+              originalDebit,
+              originalCredit,
+              exchangeRate: translated.exchangeRate,
+              rateType: translated.rateType,
+              translatedDebit: translated.debit,
+              translatedCredit: translated.credit,
+            });
+
+            console.log(`   📊 ${accountCode} ${company.name}: Monthly P&L translation applied (${translated.monthlyDetails.length} months, effective rate: ${translated.exchangeRate.toFixed(6)})`);
+          } else {
+            // For BS accounts or same-currency P&L, use existing single-rate translation
+            const balance = await this.getCompanyAccountBalance(
+              company.id,
+              accountCode,
+              {
+                periodStart: periodStartDate,
+                periodEnd: periodEndDate,
+              }
+            );
+
+            // Skip if company doesn't have this account or balance is zero
+            if (
+              balance.debit === 0 &&
+              balance.credit === 0 &&
+              !balance.accountExists
+            ) {
+              continue;
+            }
+
+            // Translate to consolidation currency
+            const translated = this.translateBalance(
+              balance,
+              company.functionalCurrency,
+              consolidationCurrency,
+              accountInfo.accountType,
+              exchangeRates,
+              period
+            );
+
+            totalDebit += translated.debit;
+            totalCredit += translated.credit;
+
+            companyBreakdown.push({
+              companyId: company.id,
+              companyName: company.name,
+              originalCurrency: company.functionalCurrency,
+              originalDebit: balance.debit,
+              originalCredit: balance.credit,
+              exchangeRate: translated.exchangeRate,
+              rateType: translated.rateType,
+              translatedDebit: translated.debit,
+              translatedCredit: translated.credit,
+            });
           }
-
-          // Translate to consolidation currency
-          const translated = this.translateBalance(
-            balance,
-            company.functionalCurrency,
-            consolidationCurrency,
-            accountInfo.accountType,
-            exchangeRates,
-            period
-          );
-
-          totalDebit += translated.debit;
-          totalCredit += translated.credit;
-
-          companyBreakdown.push({
-            companyId: company.id,
-            companyName: company.name,
-            originalCurrency: company.functionalCurrency,
-            originalDebit: balance.debit,
-            originalCredit: balance.credit,
-            exchangeRate: translated.exchangeRate,
-            rateType: translated.rateType,
-            translatedDebit: translated.debit,
-            translatedCredit: translated.credit,
-          });
         }
 
         const agCategory = this.normalizeAccountCategory(
@@ -930,15 +993,18 @@ export class ConsolidatedTrialBalanceService {
 
   /**
    * Get exchange rates for period
-   * For yearly/quarterly periods, returns the most recent rate up to the period end date
+   * For YTD P&L translation, fetches all monthly rates from January to the period end
+   * This enables month-by-month translation per IFRS/IAS 21
    */
   private async getExchangeRates(period: string, baseCurrency: string) {
-    // Build period filter
-    const periodFilter = this.buildPeriodFilter(period);
+    // Get all YTD periods (months from Jan to selected period)
+    const ytdPeriods = this.getYTDPeriods(period);
+
+    console.log(`   💱 Fetching exchange rates for YTD periods: ${ytdPeriods.join(', ')}`);
 
     const rates = await prisma.globalExchangeRate.findMany({
       where: {
-        ...periodFilter,
+        period: { in: ytdPeriods },
         isActive: true,
       },
       orderBy: {
@@ -946,8 +1012,8 @@ export class ConsolidatedTrialBalanceService {
       },
     });
 
-    // For yearly/quarterly consolidations, we need to select the appropriate rate
-    // based on the period end date, not just the first match
+    console.log(`   💱 Found ${rates.length} exchange rates for ${ytdPeriods.length} periods`);
+
     return rates;
   }
 
@@ -1086,6 +1152,213 @@ export class ConsolidatedTrialBalanceService {
       totalAccounts: trialBalance.length,
       eliminatedAccounts: eliminatedCount,
       companiesConsolidated: companyCount,
+    };
+  }
+
+  /**
+   * Get all YTD periods (months) from January to the selected period
+   * Used for fetching exchange rates for month-by-month P&L translation
+   */
+  private getYTDPeriods(period: string): string[] {
+    // For yearly "2025" - return all 12 months
+    if (/^\d{4}$/.test(period)) {
+      const year = period;
+      return Array.from({ length: 12 }, (_, i) =>
+        `${year}-${(i + 1).toString().padStart(2, '0')}`
+      );
+    }
+
+    // For quarterly "2025-Q2" - return months from Jan to end of quarter
+    if (/^\d{4}-Q[1-4]$/.test(period)) {
+      const [year, qStr] = period.split('-');
+      const q = parseInt(qStr.substring(1), 10);
+      const endMonth = q * 3;
+      return Array.from({ length: endMonth }, (_, i) =>
+        `${year}-${(i + 1).toString().padStart(2, '0')}`
+      );
+    }
+
+    // For monthly "2025-03" - return months from Jan to that month
+    if (/^\d{4}-\d{2}$/.test(period)) {
+      const [year, monthStr] = period.split('-');
+      const month = parseInt(monthStr, 10);
+      return Array.from({ length: month }, (_, i) =>
+        `${year}-${(i + 1).toString().padStart(2, '0')}`
+      );
+    }
+
+    return [period];
+  }
+
+  /**
+   * Get company account balance with monthly breakdown for P&L YTD translation
+   * Each month's balance can then be translated at that month's average rate (IFRS compliant)
+   */
+  private async getCompanyAccountBalanceMonthly(
+    companyId: string,
+    accountCode: string,
+    options: { periodStart: Date; periodEnd: Date }
+  ): Promise<{
+    monthlyBalances: Array<{
+      month: string; // YYYY-MM format
+      debit: number;
+      credit: number;
+    }>;
+    accountExists: boolean;
+  }> {
+    // Check if account exists
+    const account = await prisma.account.findFirst({
+      where: {
+        companyId,
+        accountCode,
+        isActive: true,
+      },
+    });
+
+    if (!account) {
+      return { monthlyBalances: [], accountExists: false };
+    }
+
+    // Generate list of months from periodStart to periodEnd
+    const months: string[] = [];
+    const startYear = options.periodStart.getUTCFullYear();
+    const startMonth = options.periodStart.getUTCMonth();
+    const endYear = options.periodEnd.getUTCFullYear();
+    const endMonth = options.periodEnd.getUTCMonth();
+
+    for (let y = startYear; y <= endYear; y++) {
+      const mStart = y === startYear ? startMonth : 0;
+      const mEnd = y === endYear ? endMonth : 11;
+      for (let m = mStart; m <= mEnd; m++) {
+        months.push(`${y}-${(m + 1).toString().padStart(2, '0')}`);
+      }
+    }
+
+    const monthlyBalances: Array<{ month: string; debit: number; credit: number }> = [];
+
+    for (const month of months) {
+      const [yearStr, monthStr] = month.split('-');
+      const year = parseInt(yearStr, 10);
+      const monthNum = parseInt(monthStr, 10) - 1;
+      const monthStart = new Date(Date.UTC(year, monthNum, 1));
+      const monthEnd = new Date(Date.UTC(year, monthNum + 1, 0));
+
+      const transactionLines = await prisma.transactionLine.findMany({
+        where: {
+          accountId: account.id,
+          transaction: {
+            transactionDate: {
+              gte: monthStart,
+              lte: monthEnd,
+            },
+          },
+        },
+      });
+
+      let debit = 0;
+      let credit = 0;
+
+      for (const line of transactionLines) {
+        debit += Number(line.debitAmountFunctional || 0);
+        credit += Number(line.creditAmountFunctional || 0);
+      }
+
+      monthlyBalances.push({ month, debit, credit });
+    }
+
+    return { monthlyBalances, accountExists: true };
+  }
+
+  /**
+   * Translate P&L balance using month-by-month translation (IFRS/IAS 21 compliant)
+   * Each month's balance is translated at that month's average rate, then summed
+   */
+  private translateBalanceMonthly(
+    monthlyBalances: Array<{ month: string; debit: number; credit: number }>,
+    fromCurrency: string,
+    toCurrency: string,
+    exchangeRates: any[],
+    companyName: string
+  ): {
+    debit: number;
+    credit: number;
+    exchangeRate: number; // Effective weighted average rate
+    rateType: string;
+    monthlyDetails: Array<{ month: string; rate: number; debit: number; credit: number }>;
+  } {
+    if (fromCurrency === toCurrency) {
+      const totalDebit = monthlyBalances.reduce((sum, m) => sum + m.debit, 0);
+      const totalCredit = monthlyBalances.reduce((sum, m) => sum + m.credit, 0);
+      return {
+        debit: totalDebit,
+        credit: totalCredit,
+        exchangeRate: 1.0,
+        rateType: 'none',
+        monthlyDetails: monthlyBalances.map(m => ({ month: m.month, rate: 1.0, debit: m.debit, credit: m.credit })),
+      };
+    }
+
+    let totalTranslatedDebit = 0;
+    let totalTranslatedCredit = 0;
+    let totalOriginalAmount = 0;
+    let totalTranslatedAmount = 0;
+    const monthlyDetails: Array<{ month: string; rate: number; debit: number; credit: number }> = [];
+
+    for (const monthBalance of monthlyBalances) {
+      // Skip months with no activity
+      if (monthBalance.debit === 0 && monthBalance.credit === 0) {
+        continue;
+      }
+
+      // Find average rate for this specific month
+      const rate = exchangeRates.find(
+        (r) =>
+          r.rateType === 'average' &&
+          r.period === monthBalance.month &&
+          ((r.fromCurrency === fromCurrency && r.toCurrency === toCurrency) ||
+           (r.fromCurrency === toCurrency && r.toCurrency === fromCurrency))
+      );
+
+      let exchangeRate = 1.0;
+      if (rate) {
+        exchangeRate = rate.fromCurrency === fromCurrency
+          ? Number(rate.exchangeRate)
+          : 1 / Number(rate.exchangeRate);
+        console.log(`      📅 ${monthBalance.month}: ${fromCurrency}→${toCurrency} avg rate = ${exchangeRate.toFixed(6)}`);
+      } else {
+        console.warn(`      ⚠️  Missing average rate for ${fromCurrency}→${toCurrency} in ${monthBalance.month} for ${companyName}, using 1.0`);
+      }
+
+      const translatedDebit = monthBalance.debit * exchangeRate;
+      const translatedCredit = monthBalance.credit * exchangeRate;
+
+      totalTranslatedDebit += translatedDebit;
+      totalTranslatedCredit += translatedCredit;
+
+      // Track for weighted average calculation
+      const monthAmount = monthBalance.debit + monthBalance.credit;
+      totalOriginalAmount += monthAmount;
+      totalTranslatedAmount += monthAmount * exchangeRate;
+
+      monthlyDetails.push({
+        month: monthBalance.month,
+        rate: exchangeRate,
+        debit: translatedDebit,
+        credit: translatedCredit,
+      });
+    }
+
+    // Calculate effective weighted average rate
+    const effectiveRate = totalOriginalAmount > 0
+      ? totalTranslatedAmount / totalOriginalAmount
+      : 1.0;
+
+    return {
+      debit: totalTranslatedDebit,
+      credit: totalTranslatedCredit,
+      exchangeRate: effectiveRate,
+      rateType: 'monthly-average',
+      monthlyDetails,
     };
   }
 

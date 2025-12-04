@@ -12,6 +12,7 @@ import {
   CheckCircle,
   XCircle,
   Plus,
+  Trash2,
 } from "lucide-react";
 
 const API_BASE = "http://localhost:3001/api";
@@ -110,6 +111,10 @@ const ChartOfAccounts = () => {
     defaultBusinessSegment: "",
     defaultDepartment: "",
   });
+
+  // Delete account modal state
+  const [deletingAccount, setDeletingAccount] = useState<Account | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
 
   // Constants
   const accountTypes = ["Asset", "Liability", "Equity", "Revenue", "Expense", "COGS", "Retained Earnings"];
@@ -377,6 +382,37 @@ const ChartOfAccounts = () => {
       setError(err.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!deletingAccount) return;
+
+    setDeleteLoading(true);
+    setError("");
+    setSuccess("");
+
+    try {
+      const response = await fetch(
+        `${API_BASE}/companies/${selectedCompany}/accounts/${deletingAccount.id}`,
+        {
+          method: "DELETE",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to delete account");
+      }
+
+      setSuccess(`Account ${deletingAccount.accountCode} - ${deletingAccount.accountName} deleted successfully`);
+      setDeletingAccount(null);
+      fetchAccounts(); // Refresh the list
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setDeleteLoading(false);
     }
   };
 
@@ -709,13 +745,22 @@ const ChartOfAccounts = () => {
                             )}
                           </td>
                           <td className="px-4 py-4 whitespace-nowrap text-right text-sm font-medium">
-                            <button
-                              onClick={() => openEditModal(account)}
-                              className="text-blue-600 hover:text-blue-900 inline-flex items-center"
-                            >
-                              <Edit className="h-4 w-4 mr-1" />
-                              Edit
-                            </button>
+                            <div className="flex items-center justify-end space-x-3">
+                              <button
+                                onClick={() => openEditModal(account)}
+                                className="text-blue-600 hover:text-blue-900 inline-flex items-center"
+                              >
+                                <Edit className="h-4 w-4 mr-1" />
+                                Edit
+                              </button>
+                              <button
+                                onClick={() => setDeletingAccount(account)}
+                                className="text-red-600 hover:text-red-900 inline-flex items-center"
+                                title="Delete account (only if no activity)"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1227,6 +1272,68 @@ const ChartOfAccounts = () => {
                   <>
                     <Plus className="h-4 w-4 mr-2" />
                     Create Account
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deletingAccount && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-lg shadow-xl max-w-md w-full">
+            <div className="px-6 py-4 border-b border-gray-200">
+              <h3 className="text-lg font-bold text-gray-900">Delete Account</h3>
+            </div>
+
+            <div className="p-6">
+              <div className="flex items-center mb-4">
+                <div className="flex-shrink-0 w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
+                  <Trash2 className="h-5 w-5 text-red-600" />
+                </div>
+                <div className="ml-4">
+                  <p className="text-sm text-gray-500">Are you sure you want to delete this account?</p>
+                </div>
+              </div>
+
+              <div className="bg-gray-50 rounded-lg p-4 mb-4">
+                <p className="font-medium text-gray-900">
+                  {deletingAccount.accountCode} - {deletingAccount.accountName}
+                </p>
+                <p className="text-sm text-gray-500 mt-1">
+                  Type: {deletingAccount.accountType}
+                </p>
+              </div>
+
+              <p className="text-sm text-gray-600">
+                This action cannot be undone. Only accounts with no transaction activity can be deleted.
+              </p>
+            </div>
+
+            <div className="px-6 py-4 border-t border-gray-200 flex justify-end space-x-3">
+              <button
+                onClick={() => setDeletingAccount(null)}
+                disabled={deleteLoading}
+                className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleDeleteAccount}
+                disabled={deleteLoading}
+                className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:bg-red-400 disabled:cursor-not-allowed flex items-center"
+              >
+                {deleteLoading ? (
+                  <>
+                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                    Deleting...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="h-4 w-4 mr-2" />
+                    Delete Account
                   </>
                 )}
               </button>

@@ -20,14 +20,34 @@ export const parseAmount = (value: number | string): number => {
 
 /**
  * Format amount input with thousand separators
+ * More permissive: strips invalid characters instead of rejecting entirely
  */
-export const formatAmountInput = (value: string): string | null => {
-  const cleaned = value.replace(/,/g, "");
+export const formatAmountInput = (value: string): string => {
+  // Remove commas and any non-numeric characters except decimal point
+  let cleaned = value.replace(/,/g, "").replace(/[^\d.]/g, "");
+
+  // Handle empty string
   if (cleaned === "") return "";
-  if (!/^\d*\.?\d*$/.test(cleaned)) return null;
+
+  // Handle multiple decimal points - keep only the first one
+  const decimalIndex = cleaned.indexOf(".");
+  if (decimalIndex !== -1) {
+    const beforeDecimal = cleaned.substring(0, decimalIndex);
+    const afterDecimal = cleaned.substring(decimalIndex + 1).replace(/\./g, "");
+    cleaned = beforeDecimal + "." + afterDecimal;
+  }
+
+  // Handle leading decimal point
+  if (cleaned.startsWith(".")) {
+    cleaned = "0" + cleaned;
+  }
 
   const [integerPart, decimalPart] = cleaned.split(".");
   const integerNumber = integerPart ? parseInt(integerPart, 10) : 0;
+
+  // Handle NaN case (shouldn't happen after cleaning, but be safe)
+  if (Number.isNaN(integerNumber)) return "";
+
   const formattedInteger = integerNumber.toLocaleString("en-US");
 
   return decimalPart !== undefined

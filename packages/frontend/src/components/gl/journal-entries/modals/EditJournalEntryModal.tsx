@@ -60,10 +60,33 @@ export const EditJournalEntryModal: React.FC<EditJournalEntryModalProps> = ({
     setLines(lines.filter((_, i) => i !== index));
   };
 
-  const updateLine = (index: number, field: string, value: any) => {
-    const newLines = [...lines];
-    (newLines[index] as any)[field] = value;
-    setLines(newLines);
+  const updateLine = (
+    index: number,
+    field: keyof JournalLine,
+    value: any
+  ) => {
+    setLines((prevLines) => {
+      const newLines = [...prevLines];
+      newLines[index] = { ...newLines[index], [field]: value };
+      return newLines;
+    });
+  };
+
+  const handleAmountChange = (
+    index: number,
+    field: "debit" | "credit",
+    rawValue: string
+  ) => {
+    updateLine(index, field, rawValue);
+  };
+
+  const handleAmountBlur = (
+    index: number,
+    field: "debit" | "credit",
+    rawValue: string
+  ) => {
+    const formatted = formatAmountInput(rawValue);
+    updateLine(index, field, formatted);
   };
 
   const getTotalDebits = () => {
@@ -284,14 +307,14 @@ export const EditJournalEntryModal: React.FC<EditJournalEntryModalProps> = ({
                       <td className="px-3 py-2">
                         <input
                           type="text"
-                          value={line.debit as string}
-                          onChange={(e) => {
-                            const formatted = formatAmountInput(
-                              e.target.value
-                            );
-                            if (formatted === null) return;
-                            updateLine(index, "debit", formatted);
-                          }}
+                          inputMode="decimal"
+                          value={(line.debit as string) ?? ""}
+                          onChange={(e) =>
+                            handleAmountChange(index, "debit", e.target.value)
+                          }
+                          onBlur={(e) =>
+                            handleAmountBlur(index, "debit", e.target.value)
+                          }
                           className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500"
                           placeholder="0.00"
                         />
@@ -299,14 +322,14 @@ export const EditJournalEntryModal: React.FC<EditJournalEntryModalProps> = ({
                       <td className="px-3 py-2">
                         <input
                           type="text"
-                          value={line.credit as string}
-                          onChange={(e) => {
-                            const formatted = formatAmountInput(
-                              e.target.value
-                            );
-                            if (formatted === null) return;
-                            updateLine(index, "credit", formatted);
-                          }}
+                          inputMode="decimal"
+                          value={(line.credit as string) ?? ""}
+                          onChange={(e) =>
+                            handleAmountChange(index, "credit", e.target.value)
+                          }
+                          onBlur={(e) =>
+                            handleAmountBlur(index, "credit", e.target.value)
+                          }
                           className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500"
                           placeholder="0.00"
                         />
@@ -353,7 +376,7 @@ export const EditJournalEntryModal: React.FC<EditJournalEntryModalProps> = ({
                       }`}
                     >
                       {formatCurrency(Math.abs(getBalance()), companyCurrency)}
-                      {isBalanced() ? " ✓" : " ✗ (Must be 0)"}
+                      {isBalanced() ? " (Balanced)" : " (Must be 0)"}
                     </td>
                   </tr>
                 </tfoot>
