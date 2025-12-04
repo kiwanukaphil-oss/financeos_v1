@@ -136,7 +136,7 @@ const EntityManagement: React.FC<EntityManagementProps> = ({
   const fetchAccounts = async () => {
     if (!companyId) return;
     try {
-      const response = await fetch(`/api/gl-upload/accounts/${companyId}`);
+      const response = await fetch(`/api/companies/${companyId}/accounts`);
       const data = await response.json();
       if (data.accounts) {
         setAccounts(
