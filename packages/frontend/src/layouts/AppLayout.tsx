@@ -92,6 +92,13 @@ export default function AppLayout() {
       description: 'Manage account classifications',
     },
     {
+      id: 'entities',
+      name: 'Entities',
+      path: '/entities',
+      icon: Building2,
+      description: 'Vendors, customers & counterparties',
+    },
+    {
       id: 'payroll-management',
       name: 'Payroll Management',
       icon: Briefcase,

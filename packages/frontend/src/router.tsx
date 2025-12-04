@@ -17,6 +17,7 @@ import GroupManagement from './components/groups/GroupManagement';
 import GLManagement from './components/gl/GLManagement';
 import ChartOfAccounts from './components/ChartOfAccounts';
 import PayrollManagement from './components/payroll/PayrollManagement';
+import EntityManagementPage from './components/entities/EntityManagementPage';
 
 // Tax Configuration Pages
 import TaxManagementDashboard from './pages/admin/TaxManagementDashboard';
@@ -59,6 +60,10 @@ export const router = createBrowserRouter([
       {
         path: 'chart-of-accounts',
         element: <ChartOfAccounts />,
+      },
+      {
+        path: 'entities',
+        element: <EntityManagementPage />,
       },
       {
         path: 'payroll',
