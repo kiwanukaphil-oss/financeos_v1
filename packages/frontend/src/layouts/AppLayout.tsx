@@ -23,6 +23,7 @@ import {
   Globe,
   ChevronDown,
   ChevronRight,
+  Database,
 } from 'lucide-react';
 
 interface SubModule {
@@ -99,6 +100,13 @@ export default function AppLayout() {
       description: 'Vendors, customers & counterparties',
     },
     {
+      id: 'bulk-editor',
+      name: 'Bulk Data Editor',
+      path: '/admin/bulk-editor',
+      icon: Database,
+      description: 'Query and bulk update GL data',
+    },
+    {
       id: 'payroll-management',
       name: 'Payroll Management',
       icon: Briefcase,
@@ -131,13 +139,6 @@ export default function AppLayout() {
           path: '/admin/bank-configuration',
           icon: Building2,
           description: 'Banks and payments',
-        },
-        {
-          id: 'bulk-editor',
-          name: 'Bulk Data Editor',
-          path: '/admin/bulk-editor',
-          icon: Settings,
-          description: 'Query and bulk update data',
         },
       ],
     },
