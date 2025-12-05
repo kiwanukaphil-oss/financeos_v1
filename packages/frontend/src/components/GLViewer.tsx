@@ -17,6 +17,7 @@ import {
   Users,
   Globe,
 } from "lucide-react";
+import { formatDate } from "../utils/dateUtils";
 
 const API_BASE = "http://localhost:3001/api";
 
@@ -227,9 +228,8 @@ const GLViewer: React.FC = () => {
       totalCredits,
       uniqueAccounts: uniqueAccountIds.size,
       dateRange: {
-        start: dates.length > 0 ? dates[0].toLocaleDateString() : "",
-        end:
-          dates.length > 0 ? dates[dates.length - 1].toLocaleDateString() : "",
+        start: dates.length > 0 ? formatDate(dates[0].toISOString()) : "",
+        end: dates.length > 0 ? formatDate(dates[dates.length - 1].toISOString()) : "",
       },
     });
   };

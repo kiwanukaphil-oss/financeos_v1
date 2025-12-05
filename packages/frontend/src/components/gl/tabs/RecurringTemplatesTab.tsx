@@ -14,6 +14,7 @@ import {
   PlayCircle,
 } from "lucide-react";
 import { formatCurrency } from "../../../utils/currencyUtils";
+import { formatDate } from "../../../utils/dateUtils";
 import { RecurringTemplate, FREQUENCY_OPTIONS } from "../recurring-templates/types";
 import { CreateTemplateModal } from "../recurring-templates/modals/CreateTemplateModal";
 import { EditTemplateModal } from "../recurring-templates/modals/EditTemplateModal";
@@ -366,23 +367,23 @@ export const RecurringTemplatesTab: React.FC<RecurringTemplatesTabProps> = ({
                 </div>
                 <div className="ml-6 space-y-1 text-gray-700">
                   <div>
-                    Start: {new Date(template.startDate).toLocaleDateString()}
+                    Start: {formatDate(template.startDate)}
                   </div>
                   {template.endDate && (
                     <div>
-                      End: {new Date(template.endDate).toLocaleDateString()}
+                      End: {formatDate(template.endDate)}
                     </div>
                   )}
                   {template.nextRunDate && (
                     <div className={`font-medium ${
                       isOverdue(template) ? "text-red-600" : "text-blue-600"
                     }`}>
-                      Next: {new Date(template.nextRunDate).toLocaleDateString()}
+                      Next: {formatDate(template.nextRunDate)}
                     </div>
                   )}
                   {template.lastGeneratedAt && (
                     <div className="text-gray-500">
-                      Last: {new Date(template.lastGeneratedAt).toLocaleDateString()}
+                      Last: {formatDate(template.lastGeneratedAt)}
                     </div>
                   )}
                 </div>

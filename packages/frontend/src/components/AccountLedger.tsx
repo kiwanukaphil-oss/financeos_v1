@@ -16,6 +16,7 @@ import {
   TrendingUp,
   TrendingDown,
 } from "lucide-react";
+import { formatDate } from "../utils/dateUtils";
 
 const API_BASE = "http://localhost:3001/api";
 
@@ -297,7 +298,7 @@ const AccountLedger: React.FC = () => {
     ledgerData.transactions.forEach((txn) => {
       csvRows.push(
         [
-          new Date(txn.date).toLocaleDateString(),
+          formatDate(txn.date),
           txn.reference,
           `"${txn.description.replace(/"/g, '""')}"`,
           txn.debit.toFixed(2),

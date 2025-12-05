@@ -25,6 +25,7 @@ import {
 } from "./ui/dialog";
 import { ScrollArea } from "./ui/scroll-area";
 import { Progress } from "./ui/progress";
+import { formatDate } from "../utils/dateUtils";
 
 const API_BASE = "http://localhost:3001/api";
 const POLLING_INTERVAL = 5000; // Poll every 5 seconds
@@ -1201,7 +1202,7 @@ const GLUpload = () => {
                         : "-"}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                      {new Date(upload.uploadedAt).toLocaleDateString()}
+                      {formatDate(upload.uploadedAt)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
                       <div className="flex space-x-2">

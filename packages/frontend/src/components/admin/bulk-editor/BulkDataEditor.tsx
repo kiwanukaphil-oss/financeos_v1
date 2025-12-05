@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { FilterBuilder, FilterCondition, FieldDefinition } from "./FilterBuilder";
+import { formatDate } from "../../../utils/dateUtils";
 
 const API_BASE = "http://localhost:3001/api";
 
@@ -143,6 +144,10 @@ const BulkDataEditor: React.FC = () => {
   const [bulkUpdateValue, setBulkUpdateValue] = useState<string>("");
   const [bulkUpdateReason, setBulkUpdateReason] = useState<string>("");
   const [updating, setUpdating] = useState(false);
+
+  // Inline editing
+  const [editingCell, setEditingCell] = useState<{ lineId: string; field: string } | null>(null);
+  const [editingValue, setEditingValue] = useState<string>("");
 
   // Fetch companies on mount
   useEffect(() => {
@@ -351,6 +356,147 @@ const BulkDataEditor: React.FC = () => {
     if (selectedIds.size === 0) return <Square className="w-4 h-4" />;
     if (selectedIds.size === lines.length) return <CheckSquare className="w-4 h-4" />;
     return <MinusSquare className="w-4 h-4" />;
+  };
+
+  // Inline editing handlers
+  const startEditing = (lineId: string, field: string, currentValue: string | null) => {
+    setEditingCell({ lineId, field });
+    setEditingValue(currentValue || "");
+  };
+
+  const cancelEditing = () => {
+    setEditingCell(null);
+    setEditingValue("");
+  };
+
+  const saveInlineEdit = async () => {
+    if (!editingCell) return;
+
+    const { lineId, field } = editingCell;
+    const dbField = field === "description" ? "lineDescription" : field;
+
+    try {
+      const response = await fetch(`${API_BASE}/admin/bulk-editor/transaction-lines/bulk`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          lineIds: [lineId],
+          updates: [{ field: dbField, value: editingValue || null }],
+          reason: "Inline edit",
+        }),
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        // Update local state immediately for responsiveness
+        setLines((prev) =>
+          prev.map((line) =>
+            line.id === lineId
+              ? {
+                  ...line,
+                  [field]: editingValue || null,
+                  // Also update entityName if we changed entityId
+                  ...(field === "entityId"
+                    ? {
+                        entityName: entities.find((e) => e.id === editingValue)?.entityName || "",
+                        entityCode: entities.find((e) => e.id === editingValue)?.entityCode || "",
+                      }
+                    : {}),
+                }
+              : line
+          )
+        );
+        setEditingCell(null);
+        setEditingValue("");
+        // Refresh stats in background
+        fetchStats();
+      } else {
+        throw new Error(data.message || "Update failed");
+      }
+    } catch (err: any) {
+      alert(err.message || "Failed to save");
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      saveInlineEdit();
+    } else if (e.key === "Escape") {
+      cancelEditing();
+    }
+  };
+
+  // Render editable cell
+  const renderEditableCell = (
+    line: TransactionLine,
+    field: keyof TransactionLine,
+    displayValue: React.ReactNode,
+    cellClassName: string = ""
+  ) => {
+    const isEditing = editingCell?.lineId === line.id && editingCell?.field === field;
+
+    if (isEditing) {
+      if (field === "entityId") {
+        return (
+          <td className={`px-3 py-2 ${cellClassName}`}>
+            <select
+              value={editingValue}
+              onChange={(e) => setEditingValue(e.target.value)}
+              onBlur={saveInlineEdit}
+              onKeyDown={handleKeyDown}
+              autoFocus
+              className="w-full px-2 py-1 text-sm border border-blue-500 rounded focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="">-- None --</option>
+              {entities.map((entity) => (
+                <option key={entity.id} value={entity.id}>
+                  {entity.entityName} ({entity.entityCode})
+                </option>
+              ))}
+            </select>
+          </td>
+        );
+      }
+
+      return (
+        <td className={`px-3 py-2 ${cellClassName}`}>
+          <input
+            type="text"
+            value={editingValue}
+            onChange={(e) => setEditingValue(e.target.value)}
+            onBlur={saveInlineEdit}
+            onKeyDown={handleKeyDown}
+            autoFocus
+            className="w-full px-2 py-1 text-sm border border-blue-500 rounded focus:ring-2 focus:ring-blue-500"
+          />
+        </td>
+      );
+    }
+
+    // Not editing - show clickable cell
+    const isEditable = ["entityId", "department", "projectCode", "description", "expenseFunction", "revenueType"].includes(field);
+
+    return (
+      <td
+        className={`px-3 py-2 ${cellClassName} ${
+          isEditable ? "cursor-pointer hover:bg-blue-50 group" : ""
+        }`}
+        onClick={
+          isEditable
+            ? () => startEditing(line.id, field, line[field] as string | null)
+            : undefined
+        }
+      >
+        <div className="flex items-center gap-1">
+          {displayValue}
+          {isEditable && (
+            <Edit3 className="w-3 h-3 text-gray-400 opacity-0 group-hover:opacity-100 flex-shrink-0" />
+          )}
+        </div>
+      </td>
+    );
   };
 
   return (
@@ -572,6 +718,9 @@ const BulkDataEditor: React.FC = () => {
                     Dept
                   </th>
                   <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                    Project
+                  </th>
+                  <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">
                     Status
                   </th>
                 </tr>
@@ -592,7 +741,7 @@ const BulkDataEditor: React.FC = () => {
                       />
                     </td>
                     <td className="px-3 py-2 text-sm text-gray-900 whitespace-nowrap">
-                      {new Date(line.transactionDate).toLocaleDateString()}
+                      {formatDate(line.transactionDate)}
                     </td>
                     <td className="px-3 py-2 text-sm text-gray-900">
                       {line.referenceNumber}
@@ -603,16 +752,24 @@ const BulkDataEditor: React.FC = () => {
                         {line.accountName}
                       </div>
                     </td>
-                    <td className="px-3 py-2 text-sm text-gray-900 max-w-[200px] truncate">
-                      {line.description || line.transactionDescription}
-                    </td>
-                    <td className="px-3 py-2 text-sm">
-                      {line.entityName ? (
-                        <span className="text-gray-900">{line.entityName}</span>
+                    {renderEditableCell(
+                      line,
+                      "description",
+                      <span className="text-sm text-gray-900 max-w-[200px] truncate block">
+                        {line.description || line.transactionDescription || (
+                          <span className="text-gray-400 italic">No description</span>
+                        )}
+                      </span>
+                    )}
+                    {renderEditableCell(
+                      line,
+                      "entityId",
+                      line.entityName ? (
+                        <span className="text-sm text-gray-900">{line.entityName}</span>
                       ) : (
-                        <span className="text-amber-600 italic">Not set</span>
-                      )}
-                    </td>
+                        <span className="text-sm text-amber-600 italic">Click to set</span>
+                      )
+                    )}
                     <td className="px-3 py-2 text-sm text-right font-mono">
                       {line.debit > 0 ? (
                         <span className="text-green-600">{formatCurrency(line.debit)}</span>
@@ -627,9 +784,20 @@ const BulkDataEditor: React.FC = () => {
                         <span className="text-gray-400">-</span>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-sm text-gray-600">
-                      {line.department || <span className="text-gray-400">-</span>}
-                    </td>
+                    {renderEditableCell(
+                      line,
+                      "department",
+                      <span className="text-sm text-gray-600">
+                        {line.department || <span className="text-gray-400 italic">Click to set</span>}
+                      </span>
+                    )}
+                    {renderEditableCell(
+                      line,
+                      "projectCode",
+                      <span className="text-sm text-gray-600">
+                        {line.projectCode || <span className="text-gray-400 italic">Click to set</span>}
+                      </span>
+                    )}
                     <td className="px-3 py-2 text-sm">
                       <span
                         className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${

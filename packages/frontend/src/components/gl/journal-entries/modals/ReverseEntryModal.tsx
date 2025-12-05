@@ -4,6 +4,7 @@
 import React, { useState } from "react";
 import { X, RotateCcw } from "lucide-react";
 import { formatCurrency } from "../../../../utils/currencyUtils";
+import { formatDate } from "../../../../utils/dateUtils";
 import { JournalEntry } from "../types";
 import { API_BASE } from "../utils";
 
@@ -99,7 +100,7 @@ export const ReverseEntryModal: React.FC<ReverseEntryModalProps> = ({
               </div>
               <div>
                 <span className="font-medium">Original Date:</span>{" "}
-                {new Date(entry.transactionDate).toLocaleDateString()}
+                {formatDate(entry.transactionDate)}
               </div>
               <div className="col-span-2">
                 <span className="font-medium">Description:</span>{" "}

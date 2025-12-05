@@ -23,6 +23,7 @@ import {
   GripVertical,
 } from "lucide-react";
 import { formatCurrency as formatCurrencyUtil } from "../../../utils/currencyUtils";
+import { formatDate } from "../../../utils/dateUtils";
 import {
   DndContext,
   closestCenter,
@@ -752,7 +753,7 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
     ledgerData.transactions.forEach((txn) => {
       csvRows.push(
         [
-          new Date(txn.date).toLocaleDateString(),
+          formatDate(txn.date),
           txn.reference,
           `"${txn.description.replace(/"/g, '""')}"`,
           txn.debit.toFixed(2),

@@ -4,6 +4,7 @@
 import React, { useState, useRef } from "react";
 import { Upload, X, Download, File, Trash2, Paperclip } from "lucide-react";
 import { API_BASE } from "../utils";
+import { formatDate } from "../../../../utils/dateUtils";
 
 interface Attachment {
   id: string;
@@ -296,7 +297,7 @@ export const AttachmentManager: React.FC<AttachmentManagerProps> = ({
                     <span>{formatFileSize(attachment.fileSize)}</span>
                     <span>•</span>
                     <span>
-                      {new Date(attachment.uploadedAt).toLocaleDateString()}
+                      {formatDate(attachment.uploadedAt)}
                     </span>
                     {attachment.uploadedBy && (
                       <>

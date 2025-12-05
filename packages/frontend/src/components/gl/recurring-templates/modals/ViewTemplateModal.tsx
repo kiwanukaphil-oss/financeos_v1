@@ -4,6 +4,7 @@
 import React from "react";
 import { X, Calendar, PlayCircle } from "lucide-react";
 import { formatCurrency } from "../../../../utils/currencyUtils";
+import { formatDate } from "../../../../utils/dateUtils";
 import { RecurringTemplate, FREQUENCY_OPTIONS } from "../types";
 import { getStatusConfig } from "../../../gl/journal-entries/utils";
 
@@ -118,14 +119,14 @@ export const ViewTemplateModal: React.FC<ViewTemplateModalProps> = ({
                 <div className="flex justify-between">
                   <span className="text-gray-600">Start Date:</span>
                   <span className="font-medium text-gray-900">
-                    {new Date(template.startDate).toLocaleDateString()}
+                    {formatDate(template.startDate)}
                   </span>
                 </div>
                 {template.endDate && (
                   <div className="flex justify-between">
                     <span className="text-gray-600">End Date:</span>
                     <span className="font-medium text-gray-900">
-                      {new Date(template.endDate).toLocaleDateString()}
+                      {formatDate(template.endDate)}
                     </span>
                   </div>
                 )}
@@ -133,7 +134,7 @@ export const ViewTemplateModal: React.FC<ViewTemplateModalProps> = ({
                   <div className="flex justify-between">
                     <span className="text-gray-600">Next Run:</span>
                     <span className="font-medium text-blue-600">
-                      {new Date(template.nextRunDate).toLocaleDateString()}
+                      {formatDate(template.nextRunDate)}
                     </span>
                   </div>
                 )}
@@ -141,7 +142,7 @@ export const ViewTemplateModal: React.FC<ViewTemplateModalProps> = ({
                   <div className="flex justify-between">
                     <span className="text-gray-600">Last Generated:</span>
                     <span className="font-medium text-gray-900">
-                      {new Date(template.lastGeneratedAt).toLocaleDateString()}
+                      {formatDate(template.lastGeneratedAt)}
                     </span>
                   </div>
                 )}
@@ -272,7 +273,7 @@ export const ViewTemplateModal: React.FC<ViewTemplateModalProps> = ({
                       return (
                         <tr key={entry.id} className="hover:bg-gray-50">
                           <td className="px-4 py-2 text-sm text-gray-900">
-                            {new Date(entry.transactionDate).toLocaleDateString()}
+                            {formatDate(entry.transactionDate)}
                           </td>
                           <td className="px-4 py-2 text-sm font-medium text-gray-900">
                             {entry.referenceNumber}

@@ -4,6 +4,7 @@
 import React from "react";
 import { X, RotateCcw } from "lucide-react";
 import { formatCurrency } from "../../../../utils/currencyUtils";
+import { formatDate } from "../../../../utils/dateUtils";
 import { JournalEntry } from "../types";
 import { parseAmount } from "../utils";
 import { AttachmentManager } from "../components/AttachmentManager";
@@ -36,7 +37,7 @@ export const ViewJournalEntryModal: React.FC<ViewJournalEntryModalProps> = ({
             <div>
               <p className="text-sm text-gray-500">Date</p>
               <p className="font-medium">
-                {new Date(entry.transactionDate).toLocaleDateString()}
+                {formatDate(entry.transactionDate)}
               </p>
             </div>
             <div>
@@ -71,9 +72,7 @@ export const ViewJournalEntryModal: React.FC<ViewJournalEntryModalProps> = ({
                     </span>{" "}
                     dated{" "}
                     <span className="font-medium">
-                      {new Date(
-                        entry.reversalEntry.transactionDate
-                      ).toLocaleDateString()}
+                      {formatDate(entry.reversalEntry.transactionDate)}
                     </span>
                   </p>
                   <p className="mt-2 text-xs text-purple-600 italic">
@@ -95,9 +94,7 @@ export const ViewJournalEntryModal: React.FC<ViewJournalEntryModalProps> = ({
                     </span>{" "}
                     dated{" "}
                     <span className="font-medium">
-                      {new Date(
-                        entry.reversedFrom.transactionDate
-                      ).toLocaleDateString()}
+                      {formatDate(entry.reversedFrom.transactionDate)}
                     </span>
                   </p>
                   <p className="mt-2 text-xs text-purple-600 italic">

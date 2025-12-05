@@ -16,6 +16,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { formatCurrency } from "../../../utils/currencyUtils";
+import { formatDate } from "../../../utils/dateUtils";
 import { Account, JournalEntry } from "../journal-entries/types";
 import { API_BASE, transformEntries } from "../journal-entries/utils";
 import { StatusBadge } from "../journal-entries/components/StatusBadge";
@@ -692,7 +693,7 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
                       />
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                      {new Date(entry.transactionDate).toLocaleDateString()}
+                      {formatDate(entry.transactionDate)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-blue-600">
                       {entry.referenceNumber}
@@ -704,9 +705,7 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
                           <div className="mt-1 flex items-center text-xs text-purple-600">
                             <RotateCcw className="h-3 w-3 mr-1" />
                             Reversed by {entry.reversalEntry.referenceNumber} on{" "}
-                            {new Date(
-                              entry.reversalEntry.transactionDate
-                            ).toLocaleDateString()}
+                            {formatDate(entry.reversalEntry.transactionDate)}
                           </div>
                         )}
                         {entry.reversedFrom && (
