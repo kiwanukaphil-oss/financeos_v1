@@ -18,6 +18,7 @@ import GLManagement from './components/gl/GLManagement';
 import ChartOfAccounts from './components/ChartOfAccounts';
 import PayrollManagement from './components/payroll/PayrollManagement';
 import EntityManagementPage from './components/entities/EntityManagementPage';
+import { BulkDataEditor } from './components/admin/bulk-editor';
 
 // Tax Configuration Pages
 import TaxManagementDashboard from './pages/admin/TaxManagementDashboard';
@@ -93,6 +94,10 @@ export const router = createBrowserRouter([
       {
         path: 'admin/bank-configuration',
         element: <BankConfigurationManager />,
+      },
+      {
+        path: 'admin/bulk-editor',
+        element: <BulkDataEditor />,
       },
       // PAYE/Tax Configuration Routes
       {

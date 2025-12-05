@@ -132,6 +132,13 @@ export default function AppLayout() {
           icon: Building2,
           description: 'Banks and payments',
         },
+        {
+          id: 'bulk-editor',
+          name: 'Bulk Data Editor',
+          path: '/admin/bulk-editor',
+          icon: Settings,
+          description: 'Query and bulk update data',
+        },
       ],
     },
     {
