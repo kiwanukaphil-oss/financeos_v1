@@ -342,13 +342,7 @@ const AccountLedger: React.FC = () => {
     }).format(Math.abs(amount));
   };
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
-  };
+  // Using formatDate from dateUtils to avoid timezone issues
 
   const selectedCompanyData = groupMembers.find(
     (m) => m.companyId === selectedCompany

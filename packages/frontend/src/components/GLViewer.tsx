@@ -253,13 +253,7 @@ const GLViewer: React.FC = () => {
     }).format(Math.abs(amount));
   };
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
-  };
+  // Using formatDate from dateUtils to avoid timezone issues
 
   const isBalanced =
     Math.abs(summary.totalDebits - summary.totalCredits) < 0.01;

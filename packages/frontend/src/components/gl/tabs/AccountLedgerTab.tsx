@@ -788,13 +788,7 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
     return formatCurrencyUtil(Math.abs(amount), companyCurrency);
   };
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
-  };
+  // Using formatDate from dateUtils to avoid timezone issues
 
   // Archive transaction
   const handleArchiveTransaction = async () => {
