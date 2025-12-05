@@ -12,7 +12,8 @@ export class DateUtils {
 
     if (ddmmyyyyPattern.test(dateStr)) {
       const [, day, month, year] = dateStr.match(ddmmyyyyPattern)!;
-      return new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
+      // Use noon (12:00) to avoid timezone shift issues when converting to UTC
+      return new Date(parseInt(year), parseInt(month) - 1, parseInt(day), 12, 0, 0);
     } else if (ddmmmyyPattern.test(dateStr)) {
       const [, day, monthName, year] = dateStr.match(ddmmmyyPattern)!;
       const monthMap: { [key: string]: number } = {
@@ -32,7 +33,8 @@ export class DateUtils {
 
       const monthNum = monthMap[monthName.toLowerCase()];
       const fullYear = parseInt(year) + (parseInt(year) > 50 ? 1900 : 2000);
-      return new Date(fullYear, monthNum, parseInt(day));
+      // Use noon (12:00) to avoid timezone shift issues when converting to UTC
+      return new Date(fullYear, monthNum, parseInt(day), 12, 0, 0);
     } else if (ddmmmyyDashPattern.test(dateStr)) {
       // NEW: Handle DD-MMM-YY format (dash-separated)
       const [, day, monthName, year] = dateStr.match(ddmmmyyDashPattern)!;
@@ -53,12 +55,14 @@ export class DateUtils {
 
       const monthNum = monthMap[monthName.toLowerCase()];
       const fullYear = parseInt(year) + (parseInt(year) > 50 ? 1900 : 2000);
-      return new Date(fullYear, monthNum, parseInt(day));
+      // Use noon (12:00) to avoid timezone shift issues when converting to UTC
+      return new Date(fullYear, monthNum, parseInt(day), 12, 0, 0);
     } else if (mmddyyPattern.test(dateStr)) {
       // Handle MM/DD/YY format (assuming it's from Excel parsing)
       const [, month, day, year] = dateStr.match(mmddyyPattern)!;
       const fullYear = parseInt(year) + (parseInt(year) > 50 ? 1900 : 2000);
-      return new Date(fullYear, parseInt(month) - 1, parseInt(day));
+      // Use noon (12:00) to avoid timezone shift issues when converting to UTC
+      return new Date(fullYear, parseInt(month) - 1, parseInt(day), 12, 0, 0);
     }
 
     // Fallback to current date if parsing fails
