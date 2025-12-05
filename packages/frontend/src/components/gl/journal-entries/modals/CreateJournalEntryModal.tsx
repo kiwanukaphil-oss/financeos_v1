@@ -342,6 +342,16 @@ export const CreateJournalEntryModal: React.FC<
                         />
                       </td>
                       <td className="px-3 py-2">
+                        <EntitySelector
+                          entities={entities}
+                          value={line.entityId}
+                          onChange={(entityId) =>
+                            updateLine(index, "entityId", entityId)
+                          }
+                          placeholder="Select entity..."
+                        />
+                      </td>
+                      <td className="px-3 py-2">
                         <input
                           type="text"
                           value={line.description}
@@ -390,7 +400,7 @@ export const CreateJournalEntryModal: React.FC<
                 </tbody>
                 <tfoot className="bg-gray-50">
                   <tr>
-                    <td colSpan={3} className="px-3 py-2 text-right font-semibold">
+                    <td colSpan={4} className="px-3 py-2 text-right font-semibold">
                       Totals:
                     </td>
                     <td className="px-3 py-2 text-right font-semibold">
@@ -408,7 +418,7 @@ export const CreateJournalEntryModal: React.FC<
                     </td>
                   </tr>
                   <tr>
-                    <td colSpan={3} className="px-3 py-2 text-right">
+                    <td colSpan={4} className="px-3 py-2 text-right">
                       Balance:
                     </td>
                     <td

@@ -67,6 +67,7 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
       fetchCompanyCurrency();
       fetchAccounts();
       fetchEntries();
+      fetchEntities();
     }
   }, [selectedCompanyId, statusFilter, currentPage]);
 
@@ -887,6 +888,7 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
         <EditJournalEntryModal
           companyId={selectedCompanyId}
           accounts={accounts}
+          entities={entities}
           entry={selectedEntry}
           companyCurrency={companyCurrency}
           onClose={() => {

@@ -117,6 +117,9 @@ export const ViewJournalEntryModal: React.FC<ViewJournalEntryModalProps> = ({
                     Account
                   </th>
                   <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">
+                    Entity
+                  </th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">
                     Description
                   </th>
                   <th className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase">
@@ -132,6 +135,9 @@ export const ViewJournalEntryModal: React.FC<ViewJournalEntryModalProps> = ({
                   <tr key={line.id}>
                     <td className="px-4 py-2 text-sm">
                       {line.accountCode} - {line.accountName}
+                    </td>
+                    <td className="px-4 py-2 text-sm text-gray-600">
+                      {line.entityName || "-"}
                     </td>
                     <td className="px-4 py-2 text-sm">{line.description}</td>
                     <td className="px-4 py-2 text-sm text-right">

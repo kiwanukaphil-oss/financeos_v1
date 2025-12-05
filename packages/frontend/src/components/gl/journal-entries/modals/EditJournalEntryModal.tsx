@@ -4,14 +4,16 @@
 import React, { useState } from "react";
 import { X, Plus, Trash2 } from "lucide-react";
 import { formatCurrency } from "../../../../utils/currencyUtils";
-import { Account, JournalLine, JournalEntry } from "../types";
+import { Account, JournalLine, JournalEntry, Entity } from "../types";
 import { API_BASE, parseAmount, formatAmountInput, formatAmountForEdit } from "../utils";
 import { AccountSelector } from "../components/AccountSelector";
+import { EntitySelector } from "../components/EntitySelector";
 import { AttachmentManager } from "../components/AttachmentManager";
 
 interface EditJournalEntryModalProps {
   companyId: string;
   accounts: Account[];
+  entities?: Entity[];
   entry: JournalEntry;
   companyCurrency: string;
   onClose: () => void;
@@ -21,6 +23,7 @@ interface EditJournalEntryModalProps {
 export const EditJournalEntryModal: React.FC<EditJournalEntryModalProps> = ({
   companyId,
   accounts,
+  entities = [],
   entry,
   companyCurrency,
   onClose,
@@ -39,6 +42,7 @@ export const EditJournalEntryModal: React.FC<EditJournalEntryModalProps> = ({
       description: line.description,
       debit: formatAmountForEdit(line.debit),
       credit: formatAmountForEdit(line.credit),
+      entityId: line.entityId,
     }))
   );
   const [saving, setSaving] = useState(false);
@@ -267,6 +271,9 @@ export const EditJournalEntryModal: React.FC<EditJournalEntryModalProps> = ({
                       Account
                     </th>
                     <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
+                      Entity
+                    </th>
+                    <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
                       Description
                     </th>
                     <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">
@@ -291,6 +298,16 @@ export const EditJournalEntryModal: React.FC<EditJournalEntryModalProps> = ({
                             updateLine(index, "accountId", accountId)
                           }
                           placeholder="Type to search accounts..."
+                        />
+                      </td>
+                      <td className="px-3 py-2">
+                        <EntitySelector
+                          entities={entities}
+                          value={line.entityId}
+                          onChange={(entityId) =>
+                            updateLine(index, "entityId", entityId)
+                          }
+                          placeholder="Select entity..."
                         />
                       </td>
                       <td className="px-3 py-2">
@@ -349,7 +366,7 @@ export const EditJournalEntryModal: React.FC<EditJournalEntryModalProps> = ({
                 <tfoot className="bg-gray-50">
                   <tr>
                     <td
-                      colSpan={2}
+                      colSpan={3}
                       className="px-3 py-2 text-right font-semibold"
                     >
                       Totals:
@@ -364,7 +381,7 @@ export const EditJournalEntryModal: React.FC<EditJournalEntryModalProps> = ({
                   </tr>
                   <tr>
                     <td
-                      colSpan={2}
+                      colSpan={3}
                       className="px-3 py-2 text-right font-semibold"
                     >
                       Balance:

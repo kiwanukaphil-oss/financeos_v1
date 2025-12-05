@@ -274,6 +274,8 @@ interface JournalLine {
   revenueType?: string;
   department?: string;
   projectCode?: string;
+  entityId?: string;
+  entityName?: string;
 }
 
 interface JournalEntry {
@@ -1420,6 +1422,9 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
                                         Account
                                       </th>
                                       <th className="text-left py-2 px-2 text-xs font-semibold text-gray-500 uppercase">
+                                        Entity
+                                      </th>
+                                      <th className="text-left py-2 px-2 text-xs font-semibold text-gray-500 uppercase">
                                         Description
                                       </th>
                                       <th className="text-right py-2 px-2 text-xs font-semibold text-gray-500 uppercase">
@@ -1443,6 +1448,9 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
                                           <div className="text-sm text-gray-500">
                                             {line.accountName}
                                           </div>
+                                        </td>
+                                        <td className="py-3 px-2 text-sm text-gray-600">
+                                          {line.entityName || "—"}
                                         </td>
                                         <td className="py-3 px-2 text-sm text-gray-900">
                                           {line.description}
@@ -1624,6 +1632,7 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
                     <thead className="bg-gray-50">
                       <tr>
                         <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Account</th>
+                        <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Entity</th>
                         <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Description</th>
                         <th className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase">Debit</th>
                         <th className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase">Credit</th>
@@ -1636,6 +1645,7 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
                             <div className="font-medium text-gray-900">{line.accountCode}</div>
                             <div className="text-xs text-gray-500">{line.accountName}</div>
                           </td>
+                          <td className="px-4 py-2 text-sm text-gray-600">{line.entityName || "—"}</td>
                           <td className="px-4 py-2 text-sm text-gray-900">{line.description}</td>
                           <td className="px-4 py-2 text-sm text-right font-mono">
                             {line.debit > 0 ? (
@@ -1654,7 +1664,7 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
                         </tr>
                       ))}
                       <tr className="bg-gray-50 font-semibold">
-                        <td colSpan={2} className="px-4 py-2 text-sm text-gray-700">Total</td>
+                        <td colSpan={3} className="px-4 py-2 text-sm text-gray-700">Total</td>
                         <td className="px-4 py-2 text-sm text-right text-green-600 font-mono">
                           {formatCurrency(selectedTransactionForAction.journalEntry.lines.reduce((sum, l) => sum + l.debit, 0))}
                         </td>
@@ -1744,6 +1754,7 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
                     <thead className="bg-gray-50">
                       <tr>
                         <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Account</th>
+                        <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Entity</th>
                         <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Description</th>
                         <th className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase">Debit</th>
                         <th className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase">Credit</th>
@@ -1756,6 +1767,7 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
                             <div className="font-medium text-gray-900">{line.accountCode}</div>
                             <div className="text-xs text-gray-500">{line.accountName}</div>
                           </td>
+                          <td className="px-4 py-2 text-sm text-gray-600">{line.entityName || "—"}</td>
                           <td className="px-4 py-2 text-sm text-gray-900">{line.description}</td>
                           <td className="px-4 py-2 text-sm text-right font-mono">
                             {line.debit > 0 ? (
@@ -1774,7 +1786,7 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
                         </tr>
                       ))}
                       <tr className="bg-gray-50 font-semibold">
-                        <td colSpan={2} className="px-4 py-2 text-sm text-gray-700">Total</td>
+                        <td colSpan={3} className="px-4 py-2 text-sm text-gray-700">Total</td>
                         <td className="px-4 py-2 text-sm text-right text-green-600 font-mono">
                           {formatCurrency(selectedTransactionForAction.journalEntry.lines.reduce((sum, l) => sum + l.debit, 0))}
                         </td>

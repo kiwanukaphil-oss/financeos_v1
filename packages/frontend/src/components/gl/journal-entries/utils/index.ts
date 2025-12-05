@@ -81,7 +81,7 @@ export const getStatusConfig = (
 };
 
 /**
- * Transform API response entries to flatten account data
+ * Transform API response entries to flatten account and entity data
  */
 export const transformEntries = (entries: any[]): any[] => {
   return entries.map((entry: any) => ({
@@ -94,6 +94,10 @@ export const transformEntries = (entries: any[]): any[] => {
       description: line.lineDescription || "",
       debit: parseFloat(line.debitAmountFunctional || 0),
       credit: parseFloat(line.creditAmountFunctional || 0),
+      entityId: line.entityId || line.entity?.id || undefined,
+      entityName: line.entity?.entityName || "",
+      entityCode: line.entity?.entityCode || "",
+      entityType: line.entity?.entityType || "",
     })),
   }));
 };
