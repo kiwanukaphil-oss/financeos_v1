@@ -14,8 +14,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Upload,
   Save,
   X,
+  FileSpreadsheet,
+  Check,
+  ArrowRight,
 } from "lucide-react";
 import { FilterBuilder, FilterCondition, FieldDefinition } from "./FilterBuilder";
 import { formatDate } from "../../../utils/dateUtils";
@@ -76,14 +80,13 @@ const fieldDefinitions: FieldDefinition[] = [
   { key: "referenceNumber", label: "Reference Number", type: "text" },
   { key: "accountCode", label: "Account Code", type: "text" },
   { key: "accountName", label: "Account Name", type: "text" },
-  { key: "entityName", label: "Entity Name", type: "text" },
+  { key: "entityName", label: "Entity", type: "text" },
   { key: "debit", label: "Debit Amount", type: "number" },
   { key: "credit", label: "Credit Amount", type: "number" },
   { key: "department", label: "Department", type: "text" },
   { key: "projectCode", label: "Project Code", type: "text" },
   { key: "expenseFunction", label: "Expense Function", type: "text" },
   { key: "revenueType", label: "Revenue Type", type: "text" },
-  { key: "entityId", label: "Entity", type: "text" }, // For is_blank/is_not_blank
   {
     key: "status",
     label: "Status",
@@ -144,10 +147,19 @@ const BulkDataEditor: React.FC = () => {
   const [bulkUpdateValue, setBulkUpdateValue] = useState<string>("");
   const [bulkUpdateReason, setBulkUpdateReason] = useState<string>("");
   const [updating, setUpdating] = useState(false);
+  const [applyToAllFiltered, setApplyToAllFiltered] = useState(false);
+  const [confirmText, setConfirmText] = useState("");
 
   // Inline editing
   const [editingCell, setEditingCell] = useState<{ lineId: string; field: string } | null>(null);
   const [editingValue, setEditingValue] = useState<string>("");
+
+  // Excel import/export
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importPreview, setImportPreview] = useState<any | null>(null);
+  const [importLoading, setImportLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   // Fetch companies on mount
   useEffect(() => {
@@ -303,8 +315,16 @@ const BulkDataEditor: React.FC = () => {
 
   // Bulk update handler
   const handleBulkUpdate = async () => {
-    if (selectedIds.size === 0) {
+    const rowCount = applyToAllFiltered ? totalCount : selectedIds.size;
+
+    if (!applyToAllFiltered && selectedIds.size === 0) {
       alert("No rows selected");
+      return;
+    }
+
+    // Require confirmation for large updates (>100 rows)
+    if (rowCount > 100 && confirmText !== "CONFIRM") {
+      alert("Please type CONFIRM to proceed with large bulk updates");
       return;
     }
 
@@ -317,19 +337,35 @@ const BulkDataEditor: React.FC = () => {
     setUpdating(true);
 
     try {
+      // Build request body based on mode
+      const requestBody: any = {
+        updates: [
+          {
+            field: bulkUpdateField === "description" ? "lineDescription" : bulkUpdateField,
+            value: bulkUpdateValue || null,
+          },
+        ],
+        reason: bulkUpdateReason,
+      };
+
+      if (applyToAllFiltered) {
+        // Filter mode: send filters + companyId
+        requestBody.filters = filters.map((f) => ({
+          field: f.field,
+          operator: f.operator,
+          value: f.value,
+          value2: f.value2,
+        }));
+        requestBody.companyId = selectedCompanyId;
+      } else {
+        // Selection mode: send lineIds
+        requestBody.lineIds = Array.from(selectedIds);
+      }
+
       const response = await fetch(`${API_BASE}/admin/bulk-editor/transaction-lines/bulk`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          lineIds: Array.from(selectedIds),
-          updates: [
-            {
-              field: bulkUpdateField === "description" ? "lineDescription" : bulkUpdateField,
-              value: bulkUpdateValue || null,
-            },
-          ],
-          reason: bulkUpdateReason,
-        }),
+        body: JSON.stringify(requestBody),
       });
 
       const data = await response.json();
@@ -339,6 +375,8 @@ const BulkDataEditor: React.FC = () => {
         setShowBulkUpdate(false);
         setBulkUpdateValue("");
         setBulkUpdateReason("");
+        setApplyToAllFiltered(false);
+        setConfirmText("");
         setSelectedIds(new Set());
         fetchLines();
         fetchStats();
@@ -428,6 +466,122 @@ const BulkDataEditor: React.FC = () => {
     }
   };
 
+  // Excel Export handler
+  const handleExport = async () => {
+    if (!selectedCompanyId) return;
+
+    setExporting(true);
+    try {
+      const params = new URLSearchParams({ companyId: selectedCompanyId });
+      if (filters.length > 0) {
+        const filterData = filters.map((f) => ({
+          field: f.field,
+          operator: f.operator,
+          value: f.value,
+          value2: f.value2,
+        }));
+        params.append("filters", JSON.stringify(filterData));
+      }
+
+      const response = await fetch(`${API_BASE}/admin/bulk-editor/export?${params}`);
+
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.message || "Export failed");
+      }
+
+      // Get filename from response header or use default
+      const contentDisposition = response.headers.get("Content-Disposition");
+      const filenameMatch = contentDisposition?.match(/filename="(.+)"/);
+      const filename = filenameMatch ? filenameMatch[1] : `bulk-editor-export.xlsx`;
+
+      // Download the file
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    } catch (err: any) {
+      alert(err.message || "Failed to export data");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  // Import preview handler
+  const handleImportPreview = async () => {
+    if (!importFile || !selectedCompanyId) return;
+
+    setImportLoading(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", importFile);
+      formData.append("companyId", selectedCompanyId);
+
+      const response = await fetch(`${API_BASE}/admin/bulk-editor/import/preview`, {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        setImportPreview(data.preview);
+      } else {
+        throw new Error(data.message || "Preview failed");
+      }
+    } catch (err: any) {
+      alert(err.message || "Failed to preview import");
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
+  // Import apply handler
+  const handleImportApply = async () => {
+    if (!importFile || !selectedCompanyId) return;
+
+    setImportLoading(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", importFile);
+      formData.append("companyId", selectedCompanyId);
+
+      const response = await fetch(`${API_BASE}/admin/bulk-editor/import/apply`, {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        alert(`Successfully updated ${data.updatedCount} transaction lines`);
+        setShowImportModal(false);
+        setImportFile(null);
+        setImportPreview(null);
+        fetchLines();
+        fetchStats();
+      } else {
+        throw new Error(data.message || "Import failed");
+      }
+    } catch (err: any) {
+      alert(err.message || "Failed to apply import");
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
+  // Close import modal and reset state
+  const closeImportModal = () => {
+    setShowImportModal(false);
+    setImportFile(null);
+    setImportPreview(null);
+  };
+
   // Render editable cell
   const renderEditableCell = (
     line: TransactionLine,
@@ -478,6 +632,14 @@ const BulkDataEditor: React.FC = () => {
     // Not editing - show clickable cell
     const isEditable = ["entityId", "department", "projectCode", "description", "expenseFunction", "revenueType"].includes(field);
 
+    // Get the initial value for editing - special handling for description to include fallback
+    const getInitialValue = () => {
+      if (field === "description") {
+        return line.description || line.transactionDescription || null;
+      }
+      return line[field] as string | null;
+    };
+
     return (
       <td
         className={`px-3 py-2 ${cellClassName} ${
@@ -485,7 +647,7 @@ const BulkDataEditor: React.FC = () => {
         }`}
         onClick={
           isEditable
-            ? () => startEditing(line.id, field, line[field] as string | null)
+            ? () => startEditing(line.id, field, getInitialValue())
             : undefined
         }
       >
@@ -632,6 +794,44 @@ const BulkDataEditor: React.FC = () => {
         onSearch={handleSearch}
       />
 
+      {/* Export/Import Actions */}
+      <div className="flex items-center justify-between">
+        <div className="text-sm text-gray-600">
+          {totalCount > 0 && (
+            <span>
+              {totalCount.toLocaleString()} matching rows
+              {filters.length > 0 && " (filtered)"}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={handleExport}
+            disabled={exporting || totalCount === 0}
+            className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {exporting ? (
+              <>
+                <RefreshCw className="w-4 h-4 animate-spin" />
+                Exporting...
+              </>
+            ) : (
+              <>
+                <Download className="w-4 h-4" />
+                Export to Excel
+              </>
+            )}
+          </button>
+          <button
+            onClick={() => setShowImportModal(true)}
+            className="flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700"
+          >
+            <Upload className="w-4 h-4" />
+            Import Excel
+          </button>
+        </div>
+      </div>
+
       {/* Selection Actions */}
       {selectedIds.size > 0 && (
         <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 flex items-center justify-between">
@@ -721,6 +921,12 @@ const BulkDataEditor: React.FC = () => {
                     Project
                   </th>
                   <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                    Expense Func
+                  </th>
+                  <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                    Rev Type
+                  </th>
+                  <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">
                     Status
                   </th>
                 </tr>
@@ -798,6 +1004,20 @@ const BulkDataEditor: React.FC = () => {
                         {line.projectCode || <span className="text-gray-400 italic">Click to set</span>}
                       </span>
                     )}
+                    {renderEditableCell(
+                      line,
+                      "expenseFunction",
+                      <span className="text-sm text-gray-600">
+                        {line.expenseFunction || <span className="text-gray-400 italic">Click to set</span>}
+                      </span>
+                    )}
+                    {renderEditableCell(
+                      line,
+                      "revenueType",
+                      <span className="text-sm text-gray-600">
+                        {line.revenueType || <span className="text-gray-400 italic">Click to set</span>}
+                      </span>
+                    )}
                     <td className="px-3 py-2 text-sm">
                       <span
                         className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
@@ -854,10 +1074,14 @@ const BulkDataEditor: React.FC = () => {
             <div className="relative bg-white rounded-lg shadow-xl max-w-lg w-full p-6">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-semibold text-gray-900">
-                  Bulk Update {selectedIds.size.toLocaleString()} Rows
+                  Bulk Update {applyToAllFiltered ? totalCount.toLocaleString() : selectedIds.size.toLocaleString()} Rows
                 </h3>
                 <button
-                  onClick={() => setShowBulkUpdate(false)}
+                  onClick={() => {
+                    setShowBulkUpdate(false);
+                    setApplyToAllFiltered(false);
+                    setConfirmText("");
+                  }}
                   className="text-gray-400 hover:text-gray-600"
                 >
                   <X className="w-5 h-5" />
@@ -865,6 +1089,31 @@ const BulkDataEditor: React.FC = () => {
               </div>
 
               <div className="space-y-4">
+                {/* Apply to All Filtered Toggle */}
+                {totalCount > selectedIds.size && (
+                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                    <label className="flex items-start gap-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={applyToAllFiltered}
+                        onChange={(e) => {
+                          setApplyToAllFiltered(e.target.checked);
+                          setConfirmText("");
+                        }}
+                        className="mt-0.5 h-4 w-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                      />
+                      <div>
+                        <span className="text-sm font-medium text-blue-900">
+                          Apply to all {totalCount.toLocaleString()} matching rows
+                        </span>
+                        <p className="text-xs text-blue-700 mt-0.5">
+                          Instead of just the {selectedIds.size.toLocaleString()} selected rows on this page
+                        </p>
+                      </div>
+                    </label>
+                  </div>
+                )}
+
                 {/* Field selector */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -929,11 +1178,34 @@ const BulkDataEditor: React.FC = () => {
                   />
                 </div>
 
+                {/* Confirmation for large updates */}
+                {(applyToAllFiltered ? totalCount : selectedIds.size) > 100 && (
+                  <div className="bg-red-50 border border-red-200 rounded-lg p-3">
+                    <label className="block text-sm font-medium text-red-800 mb-2">
+                      Type CONFIRM to proceed with {(applyToAllFiltered ? totalCount : selectedIds.size).toLocaleString()} rows
+                    </label>
+                    <input
+                      type="text"
+                      value={confirmText}
+                      onChange={(e) => setConfirmText(e.target.value.toUpperCase())}
+                      placeholder="Type CONFIRM"
+                      className="w-full px-3 py-2 border border-red-300 rounded-lg focus:ring-2 focus:ring-red-500 text-center font-mono"
+                    />
+                  </div>
+                )}
+
                 {/* Warning */}
-                <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 flex items-start gap-2">
-                  <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
-                  <div className="text-sm text-amber-800">
-                    <strong>Warning:</strong> This will update {selectedIds.size.toLocaleString()}{" "}
+                <div className={`rounded-lg p-3 flex items-start gap-2 ${
+                  applyToAllFiltered
+                    ? "bg-red-50 border border-red-200"
+                    : "bg-amber-50 border border-amber-200"
+                }`}>
+                  <AlertTriangle className={`w-5 h-5 flex-shrink-0 mt-0.5 ${
+                    applyToAllFiltered ? "text-red-600" : "text-amber-600"
+                  }`} />
+                  <div className={`text-sm ${applyToAllFiltered ? "text-red-800" : "text-amber-800"}`}>
+                    <strong>Warning:</strong> This will update{" "}
+                    {(applyToAllFiltered ? totalCount : selectedIds.size).toLocaleString()}{" "}
                     transaction lines including POSTED entries. This action cannot be undone.
                   </div>
                 </div>
@@ -964,6 +1236,235 @@ const BulkDataEditor: React.FC = () => {
                   )}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Import Excel Modal */}
+      {showImportModal && (
+        <div className="fixed inset-0 z-50 overflow-y-auto">
+          <div className="flex items-center justify-center min-h-screen px-4">
+            <div className="fixed inset-0 bg-black bg-opacity-50" onClick={closeImportModal} />
+            <div className="relative bg-white rounded-lg shadow-xl max-w-4xl w-full p-6 max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+                  <FileSpreadsheet className="w-5 h-5 text-purple-600" />
+                  Import Excel Data
+                </h3>
+                <button
+                  onClick={closeImportModal}
+                  className="text-gray-400 hover:text-gray-600"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {!importPreview ? (
+                // Step 1: File Upload
+                <div className="space-y-4">
+                  <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center">
+                    <input
+                      type="file"
+                      accept=".xlsx,.xls"
+                      onChange={(e) => setImportFile(e.target.files?.[0] || null)}
+                      className="hidden"
+                      id="import-file-input"
+                    />
+                    <label
+                      htmlFor="import-file-input"
+                      className="cursor-pointer"
+                    >
+                      <Upload className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+                      <p className="text-gray-600 mb-2">
+                        {importFile ? (
+                          <span className="text-purple-600 font-medium">{importFile.name}</span>
+                        ) : (
+                          "Click to select an Excel file"
+                        )}
+                      </p>
+                      <p className="text-sm text-gray-500">
+                        Use a file previously exported from Bulk Data Editor
+                      </p>
+                    </label>
+                  </div>
+
+                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                    <h4 className="font-medium text-blue-900 mb-2">Instructions</h4>
+                    <ol className="text-sm text-blue-800 space-y-1 list-decimal list-inside">
+                      <li>Export data using the "Export to Excel" button</li>
+                      <li>Open the file and modify the editable columns</li>
+                      <li>Save the file and upload it here</li>
+                      <li>Review the changes preview</li>
+                      <li>Click "Apply Changes" to update the database</li>
+                    </ol>
+                  </div>
+
+                  <div className="flex justify-end gap-3">
+                    <button
+                      onClick={closeImportModal}
+                      className="px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      onClick={handleImportPreview}
+                      disabled={!importFile || importLoading}
+                      className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:opacity-50 flex items-center gap-2"
+                    >
+                      {importLoading ? (
+                        <>
+                          <RefreshCw className="w-4 h-4 animate-spin" />
+                          Processing...
+                        </>
+                      ) : (
+                        <>
+                          <ArrowRight className="w-4 h-4" />
+                          Preview Changes
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                // Step 2: Preview Changes
+                <div className="space-y-4">
+                  {/* Summary Stats */}
+                  <div className="grid grid-cols-4 gap-4">
+                    <div className="bg-gray-50 rounded-lg p-3 text-center">
+                      <div className="text-2xl font-bold text-gray-900">
+                        {importPreview.totalRows}
+                      </div>
+                      <div className="text-sm text-gray-500">Total Rows</div>
+                    </div>
+                    <div className="bg-green-50 rounded-lg p-3 text-center">
+                      <div className="text-2xl font-bold text-green-600">
+                        {importPreview.changesCount}
+                      </div>
+                      <div className="text-sm text-gray-500">Changed Rows</div>
+                    </div>
+                    <div className="bg-gray-50 rounded-lg p-3 text-center">
+                      <div className="text-2xl font-bold text-gray-600">
+                        {importPreview.unchangedCount}
+                      </div>
+                      <div className="text-sm text-gray-500">Unchanged</div>
+                    </div>
+                    <div className={`rounded-lg p-3 text-center ${importPreview.errorsCount > 0 ? "bg-red-50" : "bg-gray-50"}`}>
+                      <div className={`text-2xl font-bold ${importPreview.errorsCount > 0 ? "text-red-600" : "text-gray-600"}`}>
+                        {importPreview.errorsCount}
+                      </div>
+                      <div className="text-sm text-gray-500">Errors</div>
+                    </div>
+                  </div>
+
+                  {/* Errors */}
+                  {importPreview.errors.length > 0 && (
+                    <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+                      <h4 className="font-medium text-red-900 mb-2">Errors (will be skipped)</h4>
+                      <ul className="text-sm text-red-800 space-y-1">
+                        {importPreview.errors.slice(0, 10).map((error: string, idx: number) => (
+                          <li key={idx}>• {error}</li>
+                        ))}
+                        {importPreview.errors.length > 10 && (
+                          <li className="text-red-600">...and {importPreview.errors.length - 10} more errors</li>
+                        )}
+                      </ul>
+                    </div>
+                  )}
+
+                  {/* Changes Preview */}
+                  {importPreview.changesCount > 0 && (
+                    <div className="border rounded-lg overflow-hidden">
+                      <div className="bg-gray-50 px-4 py-2 border-b">
+                        <h4 className="font-medium text-gray-900">Changes to Apply</h4>
+                      </div>
+                      <div className="max-h-[300px] overflow-y-auto">
+                        <table className="min-w-full divide-y divide-gray-200">
+                          <thead className="bg-gray-50 sticky top-0">
+                            <tr>
+                              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Reference</th>
+                              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Field</th>
+                              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Old Value</th>
+                              <th className="px-4 py-2 text-center text-xs font-medium text-gray-500 uppercase"></th>
+                              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">New Value</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-200">
+                            {importPreview.changes.slice(0, 50).map((change: any, idx: number) => (
+                              change.fields.map((field: any, fieldIdx: number) => (
+                                <tr key={`${idx}-${fieldIdx}`} className="hover:bg-gray-50">
+                                  <td className="px-4 py-2 text-sm text-gray-900">
+                                    {fieldIdx === 0 ? change.reference : ""}
+                                  </td>
+                                  <td className="px-4 py-2 text-sm text-gray-600">{field.label}</td>
+                                  <td className="px-4 py-2 text-sm text-red-600 max-w-[200px] truncate">
+                                    {field.oldValue}
+                                  </td>
+                                  <td className="px-4 py-2 text-center">
+                                    <ArrowRight className="w-4 h-4 text-gray-400 mx-auto" />
+                                  </td>
+                                  <td className="px-4 py-2 text-sm text-green-600 max-w-[200px] truncate">
+                                    {field.newValue}
+                                  </td>
+                                </tr>
+                              ))
+                            ))}
+                          </tbody>
+                        </table>
+                        {importPreview.changes.length > 50 && (
+                          <div className="px-4 py-2 bg-gray-50 text-sm text-gray-600 text-center">
+                            ...and {importPreview.changes.length - 50} more changes
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {importPreview.changesCount === 0 && (
+                    <div className="bg-gray-50 rounded-lg p-8 text-center">
+                      <Check className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+                      <p className="text-gray-600">No changes detected in the uploaded file.</p>
+                    </div>
+                  )}
+
+                  <div className="flex justify-between">
+                    <button
+                      onClick={() => {
+                        setImportPreview(null);
+                        setImportFile(null);
+                      }}
+                      className="px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200"
+                    >
+                      ← Back
+                    </button>
+                    <div className="flex gap-3">
+                      <button
+                        onClick={closeImportModal}
+                        className="px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        onClick={handleImportApply}
+                        disabled={importLoading || importPreview.changesCount === 0}
+                        className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 flex items-center gap-2"
+                      >
+                        {importLoading ? (
+                          <>
+                            <RefreshCw className="w-4 h-4 animate-spin" />
+                            Applying...
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-4 h-4" />
+                            Apply {importPreview.changesCount} Changes
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

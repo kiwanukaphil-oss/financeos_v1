@@ -3,13 +3,116 @@
 
 import express from "express";
 import prisma from "../config/database";
+import * as XLSX from "xlsx";
+import multer from "multer";
 
 const router = express.Router();
+
+// Configure multer for file uploads
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
+  fileFilter: (req, file, cb) => {
+    const allowedMimes = [
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.ms-excel",
+    ];
+    if (allowedMimes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error("Only Excel files (.xlsx, .xls) are allowed"));
+    }
+  },
+});
 
 // DEBUG: Log all requests
 router.use((req, res, next) => {
   console.log(`🏢 Entity Route: ${req.method} ${req.originalUrl}`);
   next();
+});
+
+// ===================================================================
+// ENTITY CRUD OPERATIONS
+// ===================================================================
+
+// ===================================================================
+// ENTITY STATISTICS (MUST be before /:entityId to avoid route conflict)
+// ===================================================================
+
+// Get entity statistics for a company
+router.get("/stats", async (req, res) => {
+  try {
+    const { companyId } = req.query;
+
+    if (!companyId) {
+      return res.status(400).json({ error: "companyId is required" });
+    }
+
+    const [
+      totalEntities,
+      byType,
+      byStatus,
+      withTransactions,
+      recentlyCreated,
+    ] = await Promise.all([
+      // Total count
+      prisma.entity.count({
+        where: { companyId: companyId as string },
+      }),
+
+      // Count by type
+      prisma.entity.groupBy({
+        by: ["entityType"],
+        where: { companyId: companyId as string, isActive: true },
+        _count: { id: true },
+      }),
+
+      // Count by status
+      prisma.entity.groupBy({
+        by: ["status"],
+        where: { companyId: companyId as string },
+        _count: { id: true },
+      }),
+
+      // Entities with transactions
+      prisma.entity.count({
+        where: {
+          companyId: companyId as string,
+          transactionLines: { some: {} },
+        },
+      }),
+
+      // Recently created (last 30 days)
+      prisma.entity.count({
+        where: {
+          companyId: companyId as string,
+          createdAt: {
+            gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
+          },
+        },
+      }),
+    ]);
+
+    res.json({
+      success: true,
+      stats: {
+        totalEntities,
+        byType: byType.reduce((acc, item) => {
+          acc[item.entityType] = item._count.id;
+          return acc;
+        }, {} as Record<string, number>),
+        byStatus: byStatus.reduce((acc, item) => {
+          acc[item.status] = item._count.id;
+          return acc;
+        }, {} as Record<string, number>),
+        withTransactions,
+        recentlyCreated,
+      },
+    });
+  } catch (error) {
+    console.error("❌ GET /entities/stats error:", error);
+    res.status(500).json({ error: "Failed to fetch entity statistics" });
+  }
 });
 
 // ===================================================================
@@ -276,6 +379,16 @@ router.put("/:entityId", async (req, res) => {
       updateData.creditLimit = updateData.creditLimit
         ? parseFloat(updateData.creditLimit)
         : null;
+    }
+
+    // Handle defaultAccountId - convert empty string to null for foreign key
+    if (updateData.defaultAccountId !== undefined) {
+      updateData.defaultAccountId = updateData.defaultAccountId || null;
+    }
+
+    // Handle relatedCompanyId - convert empty string to null for foreign key
+    if (updateData.relatedCompanyId !== undefined) {
+      updateData.relatedCompanyId = updateData.relatedCompanyId || null;
     }
 
     // Clear relatedCompanyId if not INTERCOMPANY type
@@ -939,82 +1052,403 @@ router.post("/match", async (req, res) => {
 });
 
 // ===================================================================
-// ENTITY STATISTICS
+// EXCEL IMPORT/EXPORT
 // ===================================================================
 
-// Get entity statistics for a company
-router.get("/stats", async (req, res) => {
-  try {
-    const { companyId } = req.query;
+// Valid entity types for validation
+const VALID_ENTITY_TYPES = [
+  "VENDOR",
+  "CUSTOMER",
+  "EMPLOYEE",
+  "INTERCOMPANY",
+  "GOVERNMENT",
+  "FINANCIAL",
+  "OTHER",
+];
 
+const VALID_STATUSES = ["ACTIVE", "INACTIVE", "BLOCKED", "PENDING"];
+
+// GET template for entity import
+router.get("/import/template", async (req, res) => {
+  try {
+    // Create sample data
+    const sampleData = [
+      {
+        "Entity Code*": "VEND-001",
+        "Entity Name*": "Acme Corporation",
+        "Entity Type*": "VENDOR",
+        "Status": "ACTIVE",
+        "Category": "Supplier",
+        "Contact Name": "John Smith",
+        "Email": "john@acme.com",
+        "Phone": "+1-555-123-4567",
+        "Website": "https://acme.com",
+        "Address Line 1": "123 Main Street",
+        "Address Line 2": "Suite 100",
+        "City": "New York",
+        "State": "NY",
+        "Postal Code": "10001",
+        "Country": "USA",
+        "Tax ID": "12-3456789",
+        "Currency": "USD",
+        "Payment Terms": "Net 30",
+        "Credit Limit": 50000,
+        "Bank Name": "First National Bank",
+        "Bank Account Number": "1234567890",
+        "Bank Routing Number": "021000021",
+        "Bank SWIFT Code": "FNBKUS33",
+        "Notes": "Preferred vendor for office supplies",
+      },
+      {
+        "Entity Code*": "CUST-001",
+        "Entity Name*": "Smith Industries",
+        "Entity Type*": "CUSTOMER",
+        "Status": "ACTIVE",
+        "Category": "Enterprise",
+        "Contact Name": "Jane Doe",
+        "Email": "jane@smithind.com",
+        "Phone": "+1-555-987-6543",
+        "Website": "",
+        "Address Line 1": "456 Oak Avenue",
+        "Address Line 2": "",
+        "City": "Los Angeles",
+        "State": "CA",
+        "Postal Code": "90001",
+        "Country": "USA",
+        "Tax ID": "",
+        "Currency": "USD",
+        "Payment Terms": "Net 15",
+        "Credit Limit": 100000,
+        "Bank Name": "",
+        "Bank Account Number": "",
+        "Bank Routing Number": "",
+        "Bank SWIFT Code": "",
+        "Notes": "",
+      },
+    ];
+
+    // Create workbook
+    const workbook = XLSX.utils.book_new();
+
+    // Main data sheet
+    const dataSheet = XLSX.utils.json_to_sheet(sampleData);
+    dataSheet["!cols"] = [
+      { wch: 15 }, // Entity Code
+      { wch: 25 }, // Entity Name
+      { wch: 15 }, // Entity Type
+      { wch: 10 }, // Status
+      { wch: 15 }, // Category
+      { wch: 20 }, // Contact Name
+      { wch: 25 }, // Email
+      { wch: 18 }, // Phone
+      { wch: 25 }, // Website
+      { wch: 25 }, // Address Line 1
+      { wch: 20 }, // Address Line 2
+      { wch: 15 }, // City
+      { wch: 10 }, // State
+      { wch: 12 }, // Postal Code
+      { wch: 10 }, // Country
+      { wch: 15 }, // Tax ID
+      { wch: 8 },  // Currency
+      { wch: 12 }, // Payment Terms
+      { wch: 12 }, // Credit Limit
+      { wch: 20 }, // Bank Name
+      { wch: 20 }, // Bank Account Number
+      { wch: 18 }, // Bank Routing Number
+      { wch: 15 }, // Bank SWIFT Code
+      { wch: 30 }, // Notes
+    ];
+    XLSX.utils.book_append_sheet(workbook, dataSheet, "Entities");
+
+    // Instructions sheet
+    const instructions = [
+      { "Instructions": "ENTITY IMPORT TEMPLATE - INSTRUCTIONS" },
+      { "Instructions": "" },
+      { "Instructions": "REQUIRED FIELDS (marked with *):" },
+      { "Instructions": "  - Entity Code*: Unique identifier for the entity" },
+      { "Instructions": "  - Entity Name*: Full name of the entity" },
+      { "Instructions": "  - Entity Type*: Must be one of: VENDOR, CUSTOMER, EMPLOYEE, INTERCOMPANY, GOVERNMENT, FINANCIAL, OTHER" },
+      { "Instructions": "" },
+      { "Instructions": "OPTIONAL FIELDS:" },
+      { "Instructions": "  - Status: ACTIVE (default), INACTIVE, BLOCKED, PENDING" },
+      { "Instructions": "  - Category: Custom category for grouping" },
+      { "Instructions": "  - Contact details: Name, Email, Phone, Website" },
+      { "Instructions": "  - Address: Line 1, Line 2, City, State, Postal Code, Country" },
+      { "Instructions": "  - Tax ID: Tax identification number" },
+      { "Instructions": "  - Currency: 3-letter currency code (e.g., USD, EUR)" },
+      { "Instructions": "  - Payment Terms: e.g., Net 30, Net 15" },
+      { "Instructions": "  - Credit Limit: Numeric value" },
+      { "Instructions": "  - Bank details: Name, Account Number, Routing Number, SWIFT Code" },
+      { "Instructions": "  - Notes: Any additional notes" },
+      { "Instructions": "" },
+      { "Instructions": "IMPORT RULES:" },
+      { "Instructions": "  - Entity Codes must be unique within the company" },
+      { "Instructions": "  - If an Entity Code already exists, that row will be skipped (no updates)" },
+      { "Instructions": "  - Delete the sample rows before adding your data" },
+      { "Instructions": "" },
+      { "Instructions": "ENTITY TYPES:" },
+      { "Instructions": "  - VENDOR: Suppliers and service providers" },
+      { "Instructions": "  - CUSTOMER: Clients and buyers" },
+      { "Instructions": "  - EMPLOYEE: Staff members" },
+      { "Instructions": "  - INTERCOMPANY: Related companies" },
+      { "Instructions": "  - GOVERNMENT: Government agencies" },
+      { "Instructions": "  - FINANCIAL: Banks and financial institutions" },
+      { "Instructions": "  - OTHER: Any other entity type" },
+    ];
+    const instructionsSheet = XLSX.utils.json_to_sheet(instructions);
+    instructionsSheet["!cols"] = [{ wch: 80 }];
+    XLSX.utils.book_append_sheet(workbook, instructionsSheet, "Instructions");
+
+    // Generate buffer
+    const excelBuffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
+
+    // Set response headers
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", 'attachment; filename="entity-import-template.xlsx"');
+    res.setHeader("Content-Length", excelBuffer.length);
+
+    res.send(excelBuffer);
+  } catch (error: any) {
+    console.error("❌ GET /entities/import/template error:", error);
+    res.status(500).json({ error: "Failed to generate template" });
+  }
+});
+
+// POST preview entity import
+router.post("/import/preview", upload.single("file"), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: "No file uploaded" });
+    }
+
+    const { companyId } = req.body;
     if (!companyId) {
       return res.status(400).json({ error: "companyId is required" });
     }
 
-    const [
-      totalEntities,
-      byType,
-      byStatus,
-      withTransactions,
-      recentlyCreated,
-    ] = await Promise.all([
-      // Total count
-      prisma.entity.count({
-        where: { companyId: companyId as string },
-      }),
+    // Parse Excel file
+    const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
+    const sheetName = workbook.SheetNames[0];
+    const sheet = workbook.Sheets[sheetName];
+    const data = XLSX.utils.sheet_to_json(sheet) as any[];
 
-      // Count by type
-      prisma.entity.groupBy({
-        by: ["entityType"],
-        where: { companyId: companyId as string, isActive: true },
-        _count: { id: true },
-      }),
+    if (data.length === 0) {
+      return res.status(400).json({ error: "Excel file is empty" });
+    }
 
-      // Count by status
-      prisma.entity.groupBy({
-        by: ["status"],
-        where: { companyId: companyId as string },
-        _count: { id: true },
-      }),
+    // Get existing entity codes for this company
+    const existingEntities = await prisma.entity.findMany({
+      where: { companyId },
+      select: { entityCode: true },
+    });
+    const existingCodes = new Set(existingEntities.map(e => e.entityCode.toUpperCase()));
 
-      // Entities with transactions
-      prisma.entity.count({
-        where: {
-          companyId: companyId as string,
-          transactionLines: { some: {} },
-        },
-      }),
+    // Validate and categorize rows
+    const validRows: any[] = [];
+    const errors: string[] = [];
+    const duplicates: string[] = [];
 
-      // Recently created (last 30 days)
-      prisma.entity.count({
-        where: {
-          companyId: companyId as string,
-          createdAt: {
-            gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
-          },
-        },
-      }),
-    ]);
+    for (let i = 0; i < data.length; i++) {
+      const row = data[i];
+      const rowNum = i + 2; // Excel row number (1-indexed, plus header)
+
+      const entityCode = row["Entity Code*"]?.toString().trim();
+      const entityName = row["Entity Name*"]?.toString().trim();
+      const entityType = row["Entity Type*"]?.toString().trim().toUpperCase();
+
+      // Validate required fields
+      if (!entityCode) {
+        errors.push(`Row ${rowNum}: Entity Code is required`);
+        continue;
+      }
+      if (!entityName) {
+        errors.push(`Row ${rowNum}: Entity Name is required`);
+        continue;
+      }
+      if (!entityType) {
+        errors.push(`Row ${rowNum}: Entity Type is required`);
+        continue;
+      }
+      if (!VALID_ENTITY_TYPES.includes(entityType)) {
+        errors.push(`Row ${rowNum}: Invalid Entity Type "${entityType}". Must be one of: ${VALID_ENTITY_TYPES.join(", ")}`);
+        continue;
+      }
+
+      // Check for duplicates
+      if (existingCodes.has(entityCode.toUpperCase())) {
+        duplicates.push(`Row ${rowNum}: Entity Code "${entityCode}" already exists`);
+        continue;
+      }
+
+      // Validate status if provided
+      const status = row["Status"]?.toString().trim().toUpperCase() || "ACTIVE";
+      if (!VALID_STATUSES.includes(status)) {
+        errors.push(`Row ${rowNum}: Invalid Status "${status}". Must be one of: ${VALID_STATUSES.join(", ")}`);
+        continue;
+      }
+
+      // Build valid row
+      validRows.push({
+        rowNum,
+        entityCode,
+        entityName,
+        entityType,
+        status,
+        category: row["Category"]?.toString().trim() || null,
+        contactName: row["Contact Name"]?.toString().trim() || null,
+        email: row["Email"]?.toString().trim() || null,
+        phone: row["Phone"]?.toString().trim() || null,
+        website: row["Website"]?.toString().trim() || null,
+        addressLine1: row["Address Line 1"]?.toString().trim() || null,
+        addressLine2: row["Address Line 2"]?.toString().trim() || null,
+        city: row["City"]?.toString().trim() || null,
+        state: row["State"]?.toString().trim() || null,
+        postalCode: row["Postal Code"]?.toString().trim() || null,
+        country: row["Country"]?.toString().trim() || null,
+        taxId: row["Tax ID"]?.toString().trim() || null,
+        currency: row["Currency"]?.toString().trim() || null,
+        paymentTerms: row["Payment Terms"]?.toString().trim() || null,
+        creditLimit: row["Credit Limit"] ? parseFloat(row["Credit Limit"]) : null,
+        bankName: row["Bank Name"]?.toString().trim() || null,
+        bankAccountNumber: row["Bank Account Number"]?.toString().trim() || null,
+        bankRoutingNumber: row["Bank Routing Number"]?.toString().trim() || null,
+        bankSwiftCode: row["Bank SWIFT Code"]?.toString().trim() || null,
+        notes: row["Notes"]?.toString().trim() || null,
+      });
+
+      // Add to existing codes set to catch duplicates within the file
+      existingCodes.add(entityCode.toUpperCase());
+    }
 
     res.json({
       success: true,
-      stats: {
-        totalEntities,
-        byType: byType.reduce((acc, item) => {
-          acc[item.entityType] = item._count.id;
-          return acc;
-        }, {} as Record<string, number>),
-        byStatus: byStatus.reduce((acc, item) => {
-          acc[item.status] = item._count.id;
-          return acc;
-        }, {} as Record<string, number>),
-        withTransactions,
-        recentlyCreated,
+      preview: {
+        totalRows: data.length,
+        validCount: validRows.length,
+        errorCount: errors.length,
+        duplicateCount: duplicates.length,
+        validRows: validRows.slice(0, 50), // Limit preview to first 50
+        errors: errors.slice(0, 20),
+        duplicates: duplicates.slice(0, 20),
       },
     });
-  } catch (error) {
-    console.error("❌ GET /entities/stats error:", error);
-    res.status(500).json({ error: "Failed to fetch entity statistics" });
+  } catch (error: any) {
+    console.error("❌ POST /entities/import/preview error:", error);
+    res.status(500).json({ error: error.message || "Failed to preview import" });
+  }
+});
+
+// POST apply entity import
+router.post("/import/apply", upload.single("file"), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: "No file uploaded" });
+    }
+
+    const { companyId } = req.body;
+    if (!companyId) {
+      return res.status(400).json({ error: "companyId is required" });
+    }
+
+    // Parse Excel file
+    const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
+    const sheetName = workbook.SheetNames[0];
+    const sheet = workbook.Sheets[sheetName];
+    const data = XLSX.utils.sheet_to_json(sheet) as any[];
+
+    if (data.length === 0) {
+      return res.status(400).json({ error: "Excel file is empty" });
+    }
+
+    // Get existing entity codes for this company
+    const existingEntities = await prisma.entity.findMany({
+      where: { companyId },
+      select: { entityCode: true },
+    });
+    const existingCodes = new Set(existingEntities.map(e => e.entityCode.toUpperCase()));
+
+    // Process valid rows
+    let createdCount = 0;
+    let skippedCount = 0;
+    const createPromises: Promise<any>[] = [];
+
+    for (const row of data) {
+      const entityCode = row["Entity Code*"]?.toString().trim();
+      const entityName = row["Entity Name*"]?.toString().trim();
+      const entityType = row["Entity Type*"]?.toString().trim().toUpperCase();
+
+      // Skip invalid rows
+      if (!entityCode || !entityName || !entityType || !VALID_ENTITY_TYPES.includes(entityType)) {
+        skippedCount++;
+        continue;
+      }
+
+      // Skip duplicates
+      if (existingCodes.has(entityCode.toUpperCase())) {
+        skippedCount++;
+        continue;
+      }
+
+      // Validate status
+      const status = row["Status"]?.toString().trim().toUpperCase() || "ACTIVE";
+      if (!VALID_STATUSES.includes(status)) {
+        skippedCount++;
+        continue;
+      }
+
+      // Create entity
+      createPromises.push(
+        prisma.entity.create({
+          data: {
+            companyId,
+            entityCode,
+            entityName,
+            entityType,
+            status,
+            category: row["Category"]?.toString().trim() || null,
+            contactName: row["Contact Name"]?.toString().trim() || null,
+            email: row["Email"]?.toString().trim() || null,
+            phone: row["Phone"]?.toString().trim() || null,
+            website: row["Website"]?.toString().trim() || null,
+            addressLine1: row["Address Line 1"]?.toString().trim() || null,
+            addressLine2: row["Address Line 2"]?.toString().trim() || null,
+            city: row["City"]?.toString().trim() || null,
+            state: row["State"]?.toString().trim() || null,
+            postalCode: row["Postal Code"]?.toString().trim() || null,
+            country: row["Country"]?.toString().trim() || null,
+            taxId: row["Tax ID"]?.toString().trim() || null,
+            currency: row["Currency"]?.toString().trim() || null,
+            paymentTerms: row["Payment Terms"]?.toString().trim() || null,
+            creditLimit: row["Credit Limit"] ? parseFloat(row["Credit Limit"]) : null,
+            bankName: row["Bank Name"]?.toString().trim() || null,
+            bankAccountNumber: row["Bank Account Number"]?.toString().trim() || null,
+            bankRoutingNumber: row["Bank Routing Number"]?.toString().trim() || null,
+            bankSwiftCode: row["Bank SWIFT Code"]?.toString().trim() || null,
+            notes: row["Notes"]?.toString().trim() || null,
+            isActive: true,
+          },
+        })
+      );
+
+      // Add to existing codes to prevent duplicates within the file
+      existingCodes.add(entityCode.toUpperCase());
+      createdCount++;
+    }
+
+    // Execute all creates
+    await Promise.all(createPromises);
+
+    console.log(`Entity import: ${createdCount} created, ${skippedCount} skipped for company ${companyId}`);
+
+    res.json({
+      success: true,
+      message: `Successfully created ${createdCount} entities`,
+      createdCount,
+      skippedCount,
+    });
+  } catch (error: any) {
+    console.error("❌ POST /entities/import/apply error:", error);
+    res.status(500).json({ error: error.message || "Failed to apply import" });
   }
 });
 

@@ -19,6 +19,12 @@ import {
   X,
   RefreshCw,
   FileText,
+  Upload,
+  Download,
+  FileSpreadsheet,
+  Check,
+  AlertTriangle,
+  ArrowRight,
 } from "lucide-react";
 
 // Hooks
@@ -98,6 +104,12 @@ const EntityManagement: React.FC<EntityManagementProps> = ({
   const [editingEntity, setEditingEntity] = useState<Entity | null>(null);
   const [deletingEntity, setDeletingEntity] = useState<Entity | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Import modal state
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importPreview, setImportPreview] = useState<any | null>(null);
+  const [importLoading, setImportLoading] = useState(false);
 
   // Accounts for default account selector
   const [accounts, setAccounts] = useState<
@@ -213,6 +225,94 @@ const EntityManagement: React.FC<EntityManagementProps> = ({
     setStatusFilter("all");
   };
 
+  // Import handlers
+  const handleDownloadTemplate = async () => {
+    try {
+      const response = await fetch("/api/entities/import/template");
+      if (!response.ok) {
+        throw new Error("Failed to download template");
+      }
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "entity-import-template.xlsx";
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    } catch (err: any) {
+      alert(err.message || "Failed to download template");
+    }
+  };
+
+  const handleImportPreview = async () => {
+    if (!importFile || !companyId) return;
+
+    setImportLoading(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", importFile);
+      formData.append("companyId", companyId);
+
+      const response = await fetch("/api/entities/import/preview", {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        setImportPreview(data.preview);
+      } else {
+        throw new Error(data.error || "Preview failed");
+      }
+    } catch (err: any) {
+      alert(err.message || "Failed to preview import");
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
+  const handleImportApply = async () => {
+    if (!importFile || !companyId) return;
+
+    setImportLoading(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", importFile);
+      formData.append("companyId", companyId);
+
+      const response = await fetch("/api/entities/import/apply", {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        alert(`Successfully created ${data.createdCount} entities`);
+        setShowImportModal(false);
+        setImportFile(null);
+        setImportPreview(null);
+        fetchEntities();
+        fetchStats();
+      } else {
+        throw new Error(data.error || "Import failed");
+      }
+    } catch (err: any) {
+      alert(err.message || "Failed to apply import");
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
+  const closeImportModal = () => {
+    setShowImportModal(false);
+    setImportFile(null);
+    setImportPreview(null);
+  };
+
   if (!companyId) {
     return (
       <div className="flex items-center justify-center h-64 text-gray-500">
@@ -231,13 +331,22 @@ const EntityManagement: React.FC<EntityManagementProps> = ({
             Manage vendors, customers, and counterparties for {companyName}
           </p>
         </div>
-        <button
-          onClick={() => setShowCreateModal(true)}
-          className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-        >
-          <Plus className="w-5 h-5" />
-          Add Entity
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => setShowImportModal(true)}
+            className="flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors"
+          >
+            <Upload className="w-5 h-5" />
+            Import Excel
+          </button>
+          <button
+            onClick={() => setShowCreateModal(true)}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+          >
+            <Plus className="w-5 h-5" />
+            Add Entity
+          </button>
+        </div>
       </div>
 
       {/* Stats Cards */}
@@ -491,6 +600,260 @@ const EntityManagement: React.FC<EntityManagementProps> = ({
         hasTransactions={(deletingEntity?._count?.transactionLines || 0) > 0}
         isDeleting={isSubmitting}
       />
+
+      {/* Import Modal */}
+      {showImportModal && (
+        <div className="fixed inset-0 z-50 overflow-y-auto">
+          <div className="flex items-center justify-center min-h-screen px-4">
+            <div className="fixed inset-0 bg-black bg-opacity-50" onClick={closeImportModal} />
+            <div className="relative bg-white rounded-lg shadow-xl max-w-4xl w-full p-6 max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+                  <FileSpreadsheet className="w-5 h-5 text-purple-600" />
+                  Import Entities from Excel
+                </h3>
+                <button
+                  onClick={closeImportModal}
+                  className="text-gray-400 hover:text-gray-600"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {!importPreview ? (
+                // Step 1: File Upload
+                <div className="space-y-4">
+                  <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center">
+                    <input
+                      type="file"
+                      accept=".xlsx,.xls"
+                      onChange={(e) => setImportFile(e.target.files?.[0] || null)}
+                      className="hidden"
+                      id="entity-import-file"
+                    />
+                    <label
+                      htmlFor="entity-import-file"
+                      className="cursor-pointer"
+                    >
+                      <Upload className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+                      <p className="text-gray-600 mb-2">
+                        {importFile ? (
+                          <span className="text-purple-600 font-medium">{importFile.name}</span>
+                        ) : (
+                          "Click to select an Excel file"
+                        )}
+                      </p>
+                      <p className="text-sm text-gray-500">
+                        Use the template for best results
+                      </p>
+                    </label>
+                  </div>
+
+                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                    <h4 className="font-medium text-blue-900 mb-2">Instructions</h4>
+                    <ol className="text-sm text-blue-800 space-y-1 list-decimal list-inside">
+                      <li>Download the template using the button below</li>
+                      <li>Fill in the entity details (Entity Code, Name, and Type are required)</li>
+                      <li>Save the file and upload it here</li>
+                      <li>Review the preview and click "Import Entities"</li>
+                    </ol>
+                  </div>
+
+                  <div className="flex justify-between">
+                    <button
+                      onClick={handleDownloadTemplate}
+                      className="flex items-center gap-2 px-4 py-2 text-purple-600 border border-purple-600 rounded-lg hover:bg-purple-50"
+                    >
+                      <Download className="w-4 h-4" />
+                      Download Template
+                    </button>
+                    <div className="flex gap-3">
+                      <button
+                        onClick={closeImportModal}
+                        className="px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        onClick={handleImportPreview}
+                        disabled={!importFile || importLoading}
+                        className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:opacity-50 flex items-center gap-2"
+                      >
+                        {importLoading ? (
+                          <>
+                            <RefreshCw className="w-4 h-4 animate-spin" />
+                            Processing...
+                          </>
+                        ) : (
+                          <>
+                            <ArrowRight className="w-4 h-4" />
+                            Preview Import
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                // Step 2: Preview
+                <div className="space-y-4">
+                  {/* Summary Stats */}
+                  <div className="grid grid-cols-4 gap-4">
+                    <div className="bg-gray-50 rounded-lg p-3 text-center">
+                      <div className="text-2xl font-bold text-gray-900">
+                        {importPreview.totalRows}
+                      </div>
+                      <div className="text-sm text-gray-500">Total Rows</div>
+                    </div>
+                    <div className="bg-green-50 rounded-lg p-3 text-center">
+                      <div className="text-2xl font-bold text-green-600">
+                        {importPreview.validCount}
+                      </div>
+                      <div className="text-sm text-gray-500">Valid</div>
+                    </div>
+                    <div className={`rounded-lg p-3 text-center ${importPreview.duplicateCount > 0 ? "bg-yellow-50" : "bg-gray-50"}`}>
+                      <div className={`text-2xl font-bold ${importPreview.duplicateCount > 0 ? "text-yellow-600" : "text-gray-600"}`}>
+                        {importPreview.duplicateCount}
+                      </div>
+                      <div className="text-sm text-gray-500">Duplicates</div>
+                    </div>
+                    <div className={`rounded-lg p-3 text-center ${importPreview.errorCount > 0 ? "bg-red-50" : "bg-gray-50"}`}>
+                      <div className={`text-2xl font-bold ${importPreview.errorCount > 0 ? "text-red-600" : "text-gray-600"}`}>
+                        {importPreview.errorCount}
+                      </div>
+                      <div className="text-sm text-gray-500">Errors</div>
+                    </div>
+                  </div>
+
+                  {/* Errors */}
+                  {importPreview.errors?.length > 0 && (
+                    <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+                      <h4 className="font-medium text-red-900 mb-2 flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4" />
+                        Validation Errors (rows will be skipped)
+                      </h4>
+                      <ul className="text-sm text-red-800 space-y-1">
+                        {importPreview.errors.map((error: string, idx: number) => (
+                          <li key={idx}>• {error}</li>
+                        ))}
+                        {importPreview.errorCount > importPreview.errors.length && (
+                          <li className="text-red-600">...and {importPreview.errorCount - importPreview.errors.length} more errors</li>
+                        )}
+                      </ul>
+                    </div>
+                  )}
+
+                  {/* Duplicates */}
+                  {importPreview.duplicates?.length > 0 && (
+                    <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
+                      <h4 className="font-medium text-yellow-900 mb-2">
+                        Duplicate Entity Codes (rows will be skipped)
+                      </h4>
+                      <ul className="text-sm text-yellow-800 space-y-1">
+                        {importPreview.duplicates.map((dup: string, idx: number) => (
+                          <li key={idx}>• {dup}</li>
+                        ))}
+                        {importPreview.duplicateCount > importPreview.duplicates.length && (
+                          <li className="text-yellow-600">...and {importPreview.duplicateCount - importPreview.duplicates.length} more duplicates</li>
+                        )}
+                      </ul>
+                    </div>
+                  )}
+
+                  {/* Valid Rows Preview */}
+                  {importPreview.validCount > 0 && (
+                    <div className="border rounded-lg overflow-hidden">
+                      <div className="bg-gray-50 px-4 py-2 border-b">
+                        <h4 className="font-medium text-gray-900">
+                          Entities to Import ({importPreview.validCount})
+                        </h4>
+                      </div>
+                      <div className="max-h-[250px] overflow-y-auto">
+                        <table className="min-w-full divide-y divide-gray-200">
+                          <thead className="bg-gray-50 sticky top-0">
+                            <tr>
+                              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Code</th>
+                              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Name</th>
+                              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
+                              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Contact</th>
+                              <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Email</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-200">
+                            {importPreview.validRows.map((row: any, idx: number) => (
+                              <tr key={idx} className="hover:bg-gray-50">
+                                <td className="px-4 py-2 text-sm font-medium text-gray-900">{row.entityCode}</td>
+                                <td className="px-4 py-2 text-sm text-gray-600">{row.entityName}</td>
+                                <td className="px-4 py-2">
+                                  <span className={`inline-flex px-2 py-1 rounded-full text-xs font-medium ${entityTypeColors[row.entityType]}`}>
+                                    {row.entityType}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-2 text-sm text-gray-600">{row.contactName || "-"}</td>
+                                <td className="px-4 py-2 text-sm text-gray-600">{row.email || "-"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                        {importPreview.validCount > importPreview.validRows.length && (
+                          <div className="px-4 py-2 bg-gray-50 text-sm text-gray-600 text-center">
+                            ...and {importPreview.validCount - importPreview.validRows.length} more entities
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {importPreview.validCount === 0 && (
+                    <div className="bg-gray-50 rounded-lg p-8 text-center">
+                      <AlertTriangle className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+                      <p className="text-gray-600">No valid entities to import.</p>
+                      <p className="text-sm text-gray-500 mt-1">Please fix the errors and try again.</p>
+                    </div>
+                  )}
+
+                  <div className="flex justify-between">
+                    <button
+                      onClick={() => {
+                        setImportPreview(null);
+                        setImportFile(null);
+                      }}
+                      className="px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200"
+                    >
+                      ← Back
+                    </button>
+                    <div className="flex gap-3">
+                      <button
+                        onClick={closeImportModal}
+                        className="px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        onClick={handleImportApply}
+                        disabled={importLoading || importPreview.validCount === 0}
+                        className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 flex items-center gap-2"
+                      >
+                        {importLoading ? (
+                          <>
+                            <RefreshCw className="w-4 h-4 animate-spin" />
+                            Importing...
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-4 h-4" />
+                            Import {importPreview.validCount} Entities
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
