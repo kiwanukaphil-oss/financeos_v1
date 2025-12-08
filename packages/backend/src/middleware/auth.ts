@@ -7,6 +7,7 @@
 
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
+import { loggers } from "../utils/logger";
 
 // User info attached to requests
 export interface AuthUser {
@@ -44,9 +45,7 @@ const getJWTSecret = (): string => {
     if (process.env.NODE_ENV === "production") {
       throw new Error("JWT_SECRET must be changed from default in production");
     }
-    console.warn(
-      "⚠️  WARNING: Using default JWT_SECRET. Change this before production!"
-    );
+    loggers.auth.warn("Using default JWT_SECRET. Change this before production!");
   }
   return secret;
 };

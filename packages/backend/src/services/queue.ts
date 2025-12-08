@@ -1,6 +1,7 @@
 // src/services/queue.ts
 import { Queue } from "bullmq";
 import IORedis from "ioredis";
+import { loggers } from "../utils/logger";
 
 // Create a reusable Redis connection.
 // In a production environment, these connection details should come from
@@ -18,4 +19,4 @@ export const glProcessingQueue = new Queue("gl-processing", {
   connection: redisConnection,
 });
 
-console.log("BullMQ queue service initialized and connected to Redis.");
+loggers.service.info({ queue: "gl-processing" }, "BullMQ queue service initialized and connected to Redis");

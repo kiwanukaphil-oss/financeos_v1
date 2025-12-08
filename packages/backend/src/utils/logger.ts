@@ -71,6 +71,9 @@ export const loggers = {
 
   // API requests
   api: createModuleLogger('api'),
+
+  // Consolidation operations
+  consolidation: createModuleLogger('consolidation'),
 };
 
 // Request logging middleware

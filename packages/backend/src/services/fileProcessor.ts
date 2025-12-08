@@ -3,6 +3,7 @@ import Papa from "papaparse";
 import fs from "fs";
 import path from "path";
 import prisma from "../config/database";
+import { loggers } from "../utils/logger";
 
 export interface GLTransaction {
   account_code: string;
@@ -41,7 +42,7 @@ export class FileProcessor {
     filePath: string,
     fileName: string
   ): Promise<ProcessingResult> {
-    console.log(`Processing file: ${fileName} at ${filePath}`);
+    loggers.gl.info({ fileName, filePath }, "Processing file");
 
     try {
       const fileExtension = path.extname(fileName).toLowerCase();
@@ -67,7 +68,7 @@ export class FileProcessor {
         warnings,
       };
     } catch (error) {
-      console.error("File processing error:", error);
+      loggers.gl.error({ error }, "File processing error");
       return {
         success: false,
         transactions: [],

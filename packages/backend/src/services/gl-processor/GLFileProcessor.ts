@@ -11,8 +11,10 @@ import {
   ValidationError,
 } from "./types/interfaces";
 import { InputJsonValue } from "@prisma/client/runtime/library"; // Needed for JSON casting
+import { loggers } from "../../utils/logger";
 
 const prisma = new PrismaClient();
+const glLogger = loggers.gl.child({ component: 'processor' });
 
 export class GLFileProcessor {
   private uploadBatchManager: UploadBatchManager;
@@ -40,8 +42,7 @@ export class GLFileProcessor {
   ): Promise<ProcessingResult> {
     const startTime = Date.now();
 
-    console.log(`🚀 Processing GL file: ${fileName} for company: ${companyId}`);
-    console.log(`📁 Batch ID: ${uploadBatchId}, File Path: ${filePath}`);
+    glLogger.info({ fileName, companyId, uploadBatchId, filePath }, "Processing GL file");
 
     try {
       // Early cancellation check to prevent processing of rolled-back batches
@@ -56,7 +57,7 @@ export class GLFileProcessor {
         }
       })();
       if (canceledEarly) {
-        console.warn(`Batch ${uploadBatchId} is canceled or missing. Aborting processing.`);
+        glLogger.warn({ uploadBatchId }, "Batch is canceled or missing. Aborting processing");
         return {
           success: false,
           uploadBatchId,
@@ -127,7 +128,7 @@ export class GLFileProcessor {
 
       // Step 4: Check for new accounts and pause for approval
       if (newAccountsInfo.length > 0) {
-        console.log(`🚨 New accounts detected. Pausing for user approval.`);
+        glLogger.info({ newAccountsCount: newAccountsInfo.length }, "New accounts detected. Pausing for user approval");
         await this.uploadBatchManager.updateBatchForNewAccountApproval(
           uploadBatchId,
           newAccountsInfo,
@@ -167,7 +168,7 @@ export class GLFileProcessor {
         } catch { return true; }
       })();
       if (canceledBeforeFinalize) {
-        console.warn(`Batch ${uploadBatchId} canceled before finalize. Aborting.`);
+        glLogger.warn({ uploadBatchId }, "Batch canceled before finalize. Aborting");
         return {
           success: false,
           uploadBatchId,
@@ -199,7 +200,7 @@ export class GLFileProcessor {
         startTime
       );
     } catch (error) {
-      console.error("❌ GL file processing failed:", error);
+      glLogger.error({ error, uploadBatchId }, "GL file processing failed");
       // Update the batch to failed status
       await this.uploadBatchManager.updateUploadBatchStatus(
         uploadBatchId,
@@ -220,7 +221,7 @@ export class GLFileProcessor {
     uploadBatchId: string
   ): Promise<ProcessingResult> {
     const startTime = Date.now();
-    console.log(`▶️ Resuming processing for upload batch: ${uploadBatchId}`);
+    glLogger.info({ uploadBatchId }, "Resuming processing for upload batch");
 
     // Fetch batch details
     const batch = await this.uploadBatchManager.getUploadBatchDetails(
@@ -232,7 +233,7 @@ export class GLFileProcessor {
     // Cancellation check prior to any work
     const st = ((batch as any).processingStatus || '').toLowerCase();
     if (st === 'canceled' || st === 'cancelled') {
-      console.warn(`Batch ${uploadBatchId} is canceled. Skipping resume.`);
+      glLogger.warn({ uploadBatchId }, "Batch is canceled. Skipping resume");
       return {
         success: false,
         uploadBatchId,
@@ -257,7 +258,7 @@ export class GLFileProcessor {
       throw new Error("New accounts are not yet approved for this batch.");
     }
 
-    console.log(`📋 Resuming batch ${uploadBatchId}: File=${batch.fileName}, Path=${batch.filePath}`);
+    glLogger.info({ uploadBatchId, fileName: batch.fileName, filePath: batch.filePath }, "Resuming batch");
 
     // Step 1: Create new accounts from the report
     const newAccountsInfo =
@@ -269,12 +270,12 @@ export class GLFileProcessor {
     );
 
     // Step 2: Re-parse and validate the file to get the latest data
-    console.log(`🔍 Re-parsing file: ${batch.filePath}`);
+    glLogger.debug({ filePath: batch.filePath }, "Re-parsing file");
     const transactions = await this.fileParser.parseFile(
       batch.filePath!,
       batch.fileName!
     );
-    console.log(`✅ Parsed ${transactions.length} transactions from file`);
+    glLogger.info({ transactionCount: transactions.length }, "Parsed transactions from file");
     const validationResult = await this.validationEngine.validateTransactions(
       transactions,
       batch.companyId
@@ -362,11 +363,7 @@ export class GLFileProcessor {
       processingResult
     );
 
-    console.log(
-      `✅ GL file processing complete: ${
-        processingResult.success ? "SUCCESS" : "FAILED"
-      }`
-    );
+    glLogger.info({ uploadBatchId, success: processingResult.success }, "GL file processing complete");
     return processingResult;
   }
 
@@ -381,9 +378,7 @@ export class GLFileProcessor {
     errors: ValidationError[] // These are the errors that caused the transactions to be invalid
   ): Promise<void> {
     const BATCH_SIZE = 1000; // Process 1000 invalid records per batch
-    console.log(
-      `⚠️ Saving ${invalidTransactions.length} invalid transactions for auditing using batching...`
-    );
+    glLogger.info({ count: invalidTransactions.length }, "Saving invalid transactions for auditing");
 
     // Group errors by row number for easier association
     const errorsByRow = new Map<number, ValidationError[]>();
@@ -409,7 +404,7 @@ export class GLFileProcessor {
       const batchNumber = Math.floor(i / BATCH_SIZE) + 1;
       const totalBatches = Math.ceil(recordsToCreate.length / BATCH_SIZE);
 
-      console.log(`🔄 Saving invalid records batch ${batchNumber}/${totalBatches} (${batch.length} records)...`);
+      glLogger.debug({ batchNumber, totalBatches, recordCount: batch.length }, "Saving invalid records batch");
 
       await prisma.invalidTransactionRecord.createMany({
         data: batch,
@@ -417,7 +412,7 @@ export class GLFileProcessor {
       });
     }
 
-    console.log(`✅ Invalid transactions saved for auditing.`);
+    glLogger.info("Invalid transactions saved for auditing");
   }
 
   /**
@@ -431,9 +426,7 @@ export class GLFileProcessor {
     companyId: string
   ): Promise<void> {
     const BATCH_SIZE = 500; // Process 500 journal entries per batch
-    console.log(
-      `💾 Saving ${transactions.length} validated transactions to database using batching (batch size: ${BATCH_SIZE})...`
-    );
+    glLogger.info({ transactionCount: transactions.length, batchSize: BATCH_SIZE }, "Saving validated transactions to database");
 
     // Step 1: Fetch company's functional currency from the database
     const company = await prisma.company.findUnique({
@@ -471,7 +464,7 @@ export class GLFileProcessor {
     const journalEntries = Object.entries(groupedByReference);
     const totalJournalEntries = journalEntries.length;
 
-    console.log(`📊 Processing ${totalJournalEntries} journal entries in batches...`);
+    glLogger.info({ totalJournalEntries }, "Processing journal entries in batches");
 
     // Process in batches
     for (let i = 0; i < journalEntries.length; i += BATCH_SIZE) {
@@ -479,7 +472,7 @@ export class GLFileProcessor {
       const batchNumber = Math.floor(i / BATCH_SIZE) + 1;
       const totalBatches = Math.ceil(journalEntries.length / BATCH_SIZE);
 
-      console.log(`🔄 Processing batch ${batchNumber}/${totalBatches} (${batch.length} journal entries)...`);
+      glLogger.debug({ batchNumber, totalBatches, entryCount: batch.length }, "Processing journal entry batch");
 
       // Use a transaction per batch to ensure atomicity within the batch
       await prisma.$transaction(async (tx) => {
@@ -543,10 +536,10 @@ export class GLFileProcessor {
         }
       });
 
-      console.log(`✅ Batch ${batchNumber}/${totalBatches} completed`);
+      glLogger.debug({ batchNumber, totalBatches }, "Batch completed");
     }
 
-    console.log(`✅ Database persistence complete. Processed ${totalJournalEntries} journal entries.`);
+    glLogger.info({ totalJournalEntries }, "Database persistence complete");
   }
 
   /**

@@ -2,8 +2,10 @@
 import cron from "node-cron";
 import fs from "fs";
 import { PrismaClient } from "@prisma/client";
+import { loggers } from "../utils/logger";
 
 const prisma = new PrismaClient();
+const cleanupLogger = loggers.service.child({ service: 'cleanup' });
 
 const TEMP_FILE_RETENTION_DAYS = 7;
 const UPLOAD_DIRECTORY = "uploads/temp/"; // As configured in multer
@@ -12,7 +14,7 @@ const UPLOAD_DIRECTORY = "uploads/temp/"; // As configured in multer
  * Finds and deletes old temporary files from completed or failed upload batches.
  */
 const cleanupOldTempFiles = async () => {
-  console.log("🧹 Running scheduled cleanup job for old temporary files...");
+  cleanupLogger.info("Running scheduled cleanup job for old temporary files");
 
   try {
     // 1. Calculate the cutoff date for deletion
@@ -34,13 +36,11 @@ const cleanupOldTempFiles = async () => {
     });
 
     if (batchesToDelete.length === 0) {
-      console.log("🧹 Cleanup complete. No old files to delete.");
+      cleanupLogger.info("Cleanup complete. No old files to delete.");
       return;
     }
 
-    console.log(
-      `🔍 Found ${batchesToDelete.length} batches with files eligible for deletion.`
-    );
+    cleanupLogger.info({ batchCount: batchesToDelete.length }, "Found batches with files eligible for deletion");
 
     let deletedCount = 0;
     // 3. Iterate over the batches and delete their associated files
@@ -48,32 +48,25 @@ const cleanupOldTempFiles = async () => {
       if (batch.filePath) {
         // Security check to ensure we only delete files within our temp directory
         if (!batch.filePath.startsWith(UPLOAD_DIRECTORY)) {
-          console.warn(
-            `⚠️ Skipping file with suspicious path: ${batch.filePath}`
-          );
+          cleanupLogger.warn({ filePath: batch.filePath }, "Skipping file with suspicious path");
           continue;
         }
 
         if (fs.existsSync(batch.filePath)) {
           try {
             fs.unlinkSync(batch.filePath);
-            console.log(`✅ Deleted temporary file: ${batch.filePath}`);
+            cleanupLogger.debug({ filePath: batch.filePath }, "Deleted temporary file");
             deletedCount++;
           } catch (unlinkError) {
-            console.error(
-              `❌ Error deleting file ${batch.filePath}:`,
-              unlinkError
-            );
+            cleanupLogger.error({ filePath: batch.filePath, error: unlinkError }, "Error deleting file");
           }
         }
       }
     }
 
-    console.log(
-      `🧹 Cleanup complete. Successfully deleted ${deletedCount} old temporary files.`
-    );
+    cleanupLogger.info({ deletedCount }, "Cleanup complete");
   } catch (error) {
-    console.error("❌ An error occurred during the cleanup job:", error);
+    cleanupLogger.error({ error }, "An error occurred during the cleanup job");
   }
 };
 
@@ -87,7 +80,5 @@ export const initializeCleanupService = () => {
     timezone: "Africa/Kampala",
   });
 
-  console.log(
-    "Scheduled cleanup service to run daily at 3:00 AM (Africa/Kampala)."
-  );
+  cleanupLogger.info({ schedule: "0 3 * * *", timezone: "Africa/Kampala" }, "Scheduled cleanup service initialized");
 };

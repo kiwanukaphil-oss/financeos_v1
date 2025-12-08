@@ -1,4 +1,5 @@
 import prisma from "../config/database";
+import { loggers } from "../utils/logger";
 
 export interface ConsolidationResult {
   success: boolean;
@@ -151,9 +152,7 @@ export class ConsolidationEngine {
     const startTime = Date.now();
 
     try {
-      console.log(
-        `Starting consolidation for group ${consolidationGroupId}, period ${period}`
-      );
+      loggers.consolidation.info({ consolidationGroupId, period }, "Starting consolidation");
 
       // 1. Get consolidation group details
       const consolidationGroup = await this.getConsolidationGroup(
@@ -223,7 +222,7 @@ export class ConsolidationEngine {
         },
       };
     } catch (error) {
-      console.error("Consolidation failed:", error);
+      loggers.consolidation.error({ error, consolidationGroupId, period }, "Consolidation failed");
       throw new Error(
         `Consolidation failed: ${
           error instanceof Error ? error.message : "Unknown error"
@@ -836,7 +835,7 @@ export class ConsolidationEngine {
     }
 
     // Default fallback (should not happen with valid input)
-    console.warn(`⚠️  Unknown period format: ${period}, using current date`);
+    loggers.consolidation.warn({ period }, "Unknown period format, using current date");
     const now = new Date();
     return {
       startDate: now,

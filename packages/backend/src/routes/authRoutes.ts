@@ -18,6 +18,7 @@ import {
   loginSchema,
   changePasswordSchema,
 } from "../validation/authSchemas";
+import { loggers } from "../utils/logger";
 
 const router = Router();
 
@@ -87,7 +88,7 @@ router.post("/register", validateBody(registerSchema), async (req: Request, res:
       token,
     });
   } catch (error: any) {
-    console.error("Registration error:", error);
+    loggers.auth.error({ error }, "Registration error");
     res.status(500).json({
       success: false,
       error: "Registration failed",
@@ -173,7 +174,7 @@ router.post("/login", validateBody(loginSchema), async (req: Request, res: Respo
       token,
     });
   } catch (error: any) {
-    console.error("Login error:", error);
+    loggers.auth.error({ error }, "Login error");
     res.status(500).json({
       success: false,
       error: "Login failed",
@@ -225,7 +226,7 @@ router.get(
         user,
       });
     } catch (error: any) {
-      console.error("Get user error:", error);
+      loggers.auth.error({ error }, "Get user error");
       res.status(500).json({
         success: false,
         error: "Request failed",
@@ -283,7 +284,7 @@ router.post(
         message: "Password changed successfully.",
       });
     } catch (error: any) {
-      console.error("Change password error:", error);
+      loggers.auth.error({ error }, "Change password error");
       res.status(500).json({
         success: false,
         error: "Request failed",

@@ -2,6 +2,9 @@
 import { Worker, Job } from "bullmq";
 import IORedis from "ioredis";
 import { GLFileProcessor } from "./gl-processor/GLFileProcessor";
+import { loggers } from "../utils/logger";
+
+const workerLogger = loggers.gl.child({ component: 'worker' });
 
 const redisConnection = new IORedis({
   host: "localhost",
@@ -11,7 +14,7 @@ const redisConnection = new IORedis({
 
 const glFileProcessor = new GLFileProcessor();
 
-console.log("🚀 GL Worker is running and waiting for jobs...");
+workerLogger.info("GL Worker is running and waiting for jobs");
 
 interface GLJobData {
   uploadBatchId: string;
@@ -26,14 +29,14 @@ new Worker(
   async (job: Job<GLJobData | { uploadBatchId: string }>) => {
     // FIX: Destructure 'name' instead of 'type' from the job object.
     const { name, data } = job;
-    console.log(`Received job ${job.id} with name: ${name}`);
+    workerLogger.info({ jobId: job.id, jobName: name }, "Received job");
 
     try {
       // FIX: Check job.name to route to the correct logic.
       if (name === "process-new-upload") {
         const { filePath, fileName, companyId, uploadedBy, uploadBatchId } =
           data as GLJobData;
-        console.log(`Processing batch ${uploadBatchId}...`);
+        workerLogger.info({ uploadBatchId }, "Processing batch");
 
         await glFileProcessor.processGLFile(
           filePath,
@@ -45,15 +48,12 @@ new Worker(
         // FIX: Check job.name to route to the correct logic.
       } else if (name === "resume-after-approval") {
         const { uploadBatchId } = data;
-        console.log(`Resuming processing for batch ${uploadBatchId}...`);
+        workerLogger.info({ uploadBatchId }, "Resuming processing for batch");
         await glFileProcessor.resumeGLFileProcessing(uploadBatchId);
       }
-      console.log(`✅ Job ${job.id} completed successfully.`);
+      workerLogger.info({ jobId: job.id }, "Job completed successfully");
     } catch (error: any) {
-      console.error(
-        `❌ Job ${job.id} failed for batch ${data.uploadBatchId}:`,
-        error
-      );
+      workerLogger.error({ jobId: job.id, uploadBatchId: data.uploadBatchId, error }, "Job failed");
       throw error;
     }
   },
