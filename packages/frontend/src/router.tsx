@@ -19,6 +19,7 @@ import ChartOfAccounts from './components/ChartOfAccounts';
 import PayrollManagement from './components/payroll/PayrollManagement';
 import EntityManagementPage from './components/entities/EntityManagementPage';
 import { BulkDataEditor } from './components/admin/bulk-editor';
+import { FSDesigner } from './components/financial-statements';
 
 // Tax Configuration Pages
 import TaxManagementDashboard from './pages/admin/TaxManagementDashboard';
@@ -98,6 +99,11 @@ export const router = createBrowserRouter([
       {
         path: 'admin/bulk-editor',
         element: <BulkDataEditor />,
+      },
+      // Financial Statement Designer
+      {
+        path: 'financial-statements',
+        element: <FSDesigner />,
       },
       // PAYE/Tax Configuration Routes
       {

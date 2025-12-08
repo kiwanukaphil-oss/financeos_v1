@@ -13,6 +13,7 @@ import taxConfigRoutes from "./routes/admin/taxConfigRoutes";
 import jurisdictionRoutes from "./routes/admin/jurisdictionRoutes";
 import entityRoutes from "./routes/entityRoutes";
 import bulkEditorRoutes from "./routes/bulkEditorRoutes";
+import fsTemplateRoutes from "./routes/fsTemplateRoutes";
 
 // Load environment variables
 dotenv.config({ path: "../../.env" });
@@ -87,5 +88,8 @@ app.use("/api/entities", entityRoutes);
 
 // Bulk Data Editor routes - mount at /api/admin/bulk-editor
 app.use("/api/admin/bulk-editor", bulkEditorRoutes);
+
+// Financial Statement Template Designer routes - mount at /api/fs-templates
+app.use("/api/fs-templates", fsTemplateRoutes);
 
 export default app;

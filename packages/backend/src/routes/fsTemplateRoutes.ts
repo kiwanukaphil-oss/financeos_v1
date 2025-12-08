@@ -1,0 +1,1017 @@
+// FILE: packages/backend/src/routes/fsTemplateRoutes.ts
+// Financial Statement Template Designer API Routes
+
+import { Router, Request, Response } from "express";
+import { FSTemplateType, FSLineItemType, FSTemplateScope } from "@prisma/client";
+import { FSTemplateService } from "../services/financial-statements/FSTemplateService";
+import { FSGeneratorService } from "../services/financial-statements/FSGeneratorService";
+
+const router = Router();
+const fsTemplateService = new FSTemplateService();
+const fsGeneratorService = new FSGeneratorService();
+
+// Simple authentication placeholder
+const authenticateUser = (req: Request, res: Response, next: any) => {
+  next();
+};
+
+// =============================================================================
+// Template Routes
+// =============================================================================
+
+/**
+ * GET /api/fs-templates
+ * List all templates with optional filters
+ * Query params: templateType, scope, companyId, consolidationGroupId, isActive
+ */
+router.get("/", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { templateType, scope, companyId, consolidationGroupId, isActive } = req.query;
+
+    const filters: any = {};
+    if (templateType) filters.templateType = templateType as FSTemplateType;
+    if (scope) filters.scope = scope as FSTemplateScope;
+    if (companyId) filters.companyId = companyId as string;
+    if (consolidationGroupId) filters.consolidationGroupId = consolidationGroupId as string;
+    if (isActive !== undefined) filters.isActive = isActive === "true";
+
+    const templates = await fsTemplateService.getTemplates(filters);
+
+    res.json({
+      success: true,
+      templates,
+      count: templates.length,
+    });
+  } catch (error: any) {
+    console.error("Error fetching templates:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to fetch templates",
+    });
+  }
+});
+
+/**
+ * GET /api/fs-templates/:id
+ * Get a single template with full structure
+ */
+router.get("/:id", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+
+    const template = await fsTemplateService.getTemplateById(id);
+
+    res.json({
+      success: true,
+      template,
+    });
+  } catch (error: any) {
+    console.error("Error fetching template:", error);
+    res.status(404).json({
+      success: false,
+      message: error.message || "Template not found",
+    });
+  }
+});
+
+/**
+ * POST /api/fs-templates
+ * Create a new template
+ */
+router.post("/", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const {
+      name,
+      description,
+      templateType,
+      scope,
+      companyId,
+      consolidationGroupId,
+      reportingStandard,
+      isDefault,
+      defaultFontFamily,
+      defaultFontSize,
+      numberFormat,
+      negativeFormat,
+      showCentsInTotals,
+      indentPixels,
+    } = req.body;
+
+    // Validate required fields
+    if (!name) {
+      return res.status(400).json({
+        success: false,
+        message: "Template name is required",
+      });
+    }
+
+    if (!templateType || !Object.values(FSTemplateType).includes(templateType)) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid template type is required (SOFP, PL, CASH_FLOW, EQUITY)",
+      });
+    }
+
+    if (!scope || !Object.values(FSTemplateScope).includes(scope)) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid scope is required (COMPANY, GROUP)",
+      });
+    }
+
+    const template = await fsTemplateService.createTemplate({
+      name,
+      description,
+      templateType,
+      scope,
+      companyId,
+      consolidationGroupId,
+      reportingStandard,
+      isDefault,
+      defaultFontFamily,
+      defaultFontSize,
+      numberFormat,
+      negativeFormat,
+      showCentsInTotals,
+      indentPixels,
+      createdBy: (req as any).user?.id || "system",
+    });
+
+    res.status(201).json({
+      success: true,
+      message: "Template created successfully",
+      template,
+    });
+  } catch (error: any) {
+    console.error("Error creating template:", error);
+
+    if (error.code === "P2002") {
+      return res.status(400).json({
+        success: false,
+        message: "A template with this name already exists for this scope",
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to create template",
+    });
+  }
+});
+
+/**
+ * PUT /api/fs-templates/:id
+ * Update a template
+ */
+router.put("/:id", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const {
+      name,
+      description,
+      reportingStandard,
+      isDefault,
+      isActive,
+      defaultFontFamily,
+      defaultFontSize,
+      numberFormat,
+      negativeFormat,
+      showCentsInTotals,
+      indentPixels,
+      versionNotes,
+    } = req.body;
+
+    const template = await fsTemplateService.updateTemplate(id, {
+      name,
+      description,
+      reportingStandard,
+      isDefault,
+      isActive,
+      defaultFontFamily,
+      defaultFontSize,
+      numberFormat,
+      negativeFormat,
+      showCentsInTotals,
+      indentPixels,
+      versionNotes,
+    });
+
+    res.json({
+      success: true,
+      message: "Template updated successfully",
+      template,
+    });
+  } catch (error: any) {
+    console.error("Error updating template:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to update template",
+    });
+  }
+});
+
+/**
+ * DELETE /api/fs-templates/:id
+ * Delete (deactivate) a template
+ */
+router.delete("/:id", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+
+    await fsTemplateService.deleteTemplate(id);
+
+    res.json({
+      success: true,
+      message: "Template deleted successfully",
+    });
+  } catch (error: any) {
+    console.error("Error deleting template:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to delete template",
+    });
+  }
+});
+
+/**
+ * POST /api/fs-templates/:id/clone
+ * Clone a template
+ */
+router.post("/:id/clone", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { newName, targetScope, targetCompanyId, targetGroupId } = req.body;
+
+    if (!newName) {
+      return res.status(400).json({
+        success: false,
+        message: "New template name is required",
+      });
+    }
+
+    const template = await fsTemplateService.cloneTemplate(
+      id,
+      newName,
+      targetScope,
+      targetCompanyId,
+      targetGroupId
+    );
+
+    res.status(201).json({
+      success: true,
+      message: "Template cloned successfully",
+      template,
+    });
+  } catch (error: any) {
+    console.error("Error cloning template:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to clone template",
+    });
+  }
+});
+
+/**
+ * GET /api/fs-templates/default/:templateType/:scope
+ * Get the default template for a type/scope
+ */
+router.get(
+  "/default/:templateType/:scope",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    try {
+      const { templateType, scope } = req.params;
+      const { companyId, consolidationGroupId } = req.query;
+
+      const template = await fsTemplateService.getDefaultTemplate(
+        templateType as FSTemplateType,
+        scope as FSTemplateScope,
+        companyId as string,
+        consolidationGroupId as string
+      );
+
+      if (!template) {
+        return res.status(404).json({
+          success: false,
+          message: "No default template found for this type and scope",
+        });
+      }
+
+      res.json({
+        success: true,
+        template,
+      });
+    } catch (error: any) {
+      console.error("Error fetching default template:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to fetch default template",
+      });
+    }
+  }
+);
+
+/**
+ * POST /api/fs-templates/:id/validate
+ * Validate a template for completeness
+ */
+router.post("/:id/validate", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+
+    const validation = await fsTemplateService.validateTemplate(id);
+
+    res.json({
+      success: true,
+      validation,
+    });
+  } catch (error: any) {
+    console.error("Error validating template:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to validate template",
+    });
+  }
+});
+
+/**
+ * GET /api/fs-templates/:id/unmapped-accounts
+ * Get accounts not mapped to any line item
+ */
+router.get("/:id/unmapped-accounts", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+
+    const unmappedAccounts = await fsTemplateService.getUnmappedAccounts(id);
+
+    res.json({
+      success: true,
+      unmappedAccounts,
+      count: unmappedAccounts.length,
+    });
+  } catch (error: any) {
+    console.error("Error fetching unmapped accounts:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to fetch unmapped accounts",
+    });
+  }
+});
+
+// =============================================================================
+// Section Routes
+// =============================================================================
+
+/**
+ * POST /api/fs-templates/:id/sections
+ * Create a section in a template
+ */
+router.post("/:id/sections", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { id: templateId } = req.params;
+    const {
+      name,
+      code,
+      parentSectionId,
+      sortOrder,
+      level,
+      showSectionHeader,
+      collapsible,
+      headerBold,
+      headerFontSize,
+      headerBackgroundColor,
+    } = req.body;
+
+    if (!name || !code) {
+      return res.status(400).json({
+        success: false,
+        message: "Section name and code are required",
+      });
+    }
+
+    const section = await fsTemplateService.createSection({
+      templateId,
+      name,
+      code,
+      parentSectionId,
+      sortOrder,
+      level,
+      showSectionHeader,
+      collapsible,
+      headerBold,
+      headerFontSize,
+      headerBackgroundColor,
+    });
+
+    res.status(201).json({
+      success: true,
+      message: "Section created successfully",
+      section,
+    });
+  } catch (error: any) {
+    console.error("Error creating section:", error);
+
+    if (error.code === "P2002") {
+      return res.status(400).json({
+        success: false,
+        message: "A section with this code already exists in the template",
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to create section",
+    });
+  }
+});
+
+/**
+ * PUT /api/fs-templates/:templateId/sections/:sectionId
+ * Update a section
+ */
+router.put(
+  "/:templateId/sections/:sectionId",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    try {
+      const { sectionId } = req.params;
+      const {
+        name,
+        code,
+        parentSectionId,
+        sortOrder,
+        level,
+        showSectionHeader,
+        collapsible,
+        headerBold,
+        headerFontSize,
+        headerBackgroundColor,
+      } = req.body;
+
+      const section = await fsTemplateService.updateSection(sectionId, {
+        name,
+        code,
+        parentSectionId,
+        sortOrder,
+        level,
+        showSectionHeader,
+        collapsible,
+        headerBold,
+        headerFontSize,
+        headerBackgroundColor,
+      });
+
+      res.json({
+        success: true,
+        message: "Section updated successfully",
+        section,
+      });
+    } catch (error: any) {
+      console.error("Error updating section:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to update section",
+      });
+    }
+  }
+);
+
+/**
+ * DELETE /api/fs-templates/:templateId/sections/:sectionId
+ * Delete a section
+ */
+router.delete(
+  "/:templateId/sections/:sectionId",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    try {
+      const { sectionId } = req.params;
+
+      await fsTemplateService.deleteSection(sectionId);
+
+      res.json({
+        success: true,
+        message: "Section deleted successfully",
+      });
+    } catch (error: any) {
+      console.error("Error deleting section:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to delete section",
+      });
+    }
+  }
+);
+
+/**
+ * PUT /api/fs-templates/:id/sections/reorder
+ * Reorder sections within a template
+ */
+router.put("/:id/sections/reorder", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { id: templateId } = req.params;
+    const { sectionIds } = req.body;
+
+    if (!sectionIds || !Array.isArray(sectionIds)) {
+      return res.status(400).json({
+        success: false,
+        message: "sectionIds array is required",
+      });
+    }
+
+    await fsTemplateService.reorderSections(templateId, sectionIds);
+
+    res.json({
+      success: true,
+      message: "Sections reordered successfully",
+    });
+  } catch (error: any) {
+    console.error("Error reordering sections:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to reorder sections",
+    });
+  }
+});
+
+// =============================================================================
+// Line Item Routes
+// =============================================================================
+
+/**
+ * POST /api/fs-sections/:sectionId/line-items
+ * Create a line item in a section
+ */
+router.post(
+  "/sections/:sectionId/line-items",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    try {
+      const { sectionId } = req.params;
+      const {
+        lineItemType,
+        code,
+        label,
+        description,
+        sortOrder,
+        formulaType,
+        formulaExpression,
+        referencedLineItems,
+        signConvention,
+        reverseSign,
+        indentLevel,
+        isBold,
+        isItalic,
+        fontSize,
+        fontColor,
+        backgroundColor,
+        topBorder,
+        bottomBorder,
+        hideIfZero,
+      } = req.body;
+
+      if (!lineItemType || !code || !label) {
+        return res.status(400).json({
+          success: false,
+          message: "Line item type, code, and label are required",
+        });
+      }
+
+      if (!Object.values(FSLineItemType).includes(lineItemType)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid line item type (HEADER, DETAIL, SUBTOTAL, TOTAL, BLANK, FORMULA)",
+        });
+      }
+
+      const lineItem = await fsTemplateService.createLineItem({
+        sectionId,
+        lineItemType,
+        code,
+        label,
+        description,
+        sortOrder,
+        formulaType,
+        formulaExpression,
+        referencedLineItems,
+        signConvention,
+        reverseSign,
+        indentLevel,
+        isBold,
+        isItalic,
+        fontSize,
+        fontColor,
+        backgroundColor,
+        topBorder,
+        bottomBorder,
+        hideIfZero,
+      });
+
+      res.status(201).json({
+        success: true,
+        message: "Line item created successfully",
+        lineItem,
+      });
+    } catch (error: any) {
+      console.error("Error creating line item:", error);
+
+      if (error.code === "P2002") {
+        return res.status(400).json({
+          success: false,
+          message: "A line item with this code already exists in the section",
+        });
+      }
+
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to create line item",
+      });
+    }
+  }
+);
+
+/**
+ * PUT /api/fs-line-items/:id
+ * Update a line item
+ */
+router.put("/line-items/:id", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const {
+      lineItemType,
+      code,
+      label,
+      description,
+      sortOrder,
+      formulaType,
+      formulaExpression,
+      referencedLineItems,
+      signConvention,
+      reverseSign,
+      indentLevel,
+      isBold,
+      isItalic,
+      fontSize,
+      fontColor,
+      backgroundColor,
+      topBorder,
+      bottomBorder,
+      hideIfZero,
+      isActive,
+    } = req.body;
+
+    const lineItem = await fsTemplateService.updateLineItem(id, {
+      lineItemType,
+      code,
+      label,
+      description,
+      sortOrder,
+      formulaType,
+      formulaExpression,
+      referencedLineItems,
+      signConvention,
+      reverseSign,
+      indentLevel,
+      isBold,
+      isItalic,
+      fontSize,
+      fontColor,
+      backgroundColor,
+      topBorder,
+      bottomBorder,
+      hideIfZero,
+      isActive,
+    });
+
+    res.json({
+      success: true,
+      message: "Line item updated successfully",
+      lineItem,
+    });
+  } catch (error: any) {
+    console.error("Error updating line item:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to update line item",
+    });
+  }
+});
+
+/**
+ * DELETE /api/fs-line-items/:id
+ * Delete a line item
+ */
+router.delete("/line-items/:id", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+
+    await fsTemplateService.deleteLineItem(id);
+
+    res.json({
+      success: true,
+      message: "Line item deleted successfully",
+    });
+  } catch (error: any) {
+    console.error("Error deleting line item:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to delete line item",
+    });
+  }
+});
+
+/**
+ * PUT /api/fs-sections/:sectionId/line-items/reorder
+ * Reorder line items within a section
+ */
+router.put(
+  "/sections/:sectionId/line-items/reorder",
+  authenticateUser,
+  async (req: Request, res: Response) => {
+    try {
+      const { sectionId } = req.params;
+      const { lineItemIds } = req.body;
+
+      if (!lineItemIds || !Array.isArray(lineItemIds)) {
+        return res.status(400).json({
+          success: false,
+          message: "lineItemIds array is required",
+        });
+      }
+
+      await fsTemplateService.reorderLineItems(sectionId, lineItemIds);
+
+      res.json({
+        success: true,
+        message: "Line items reordered successfully",
+      });
+    } catch (error: any) {
+      console.error("Error reordering line items:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to reorder line items",
+      });
+    }
+  }
+);
+
+// =============================================================================
+// Account Mapping Routes
+// =============================================================================
+
+/**
+ * GET /api/fs-line-items/:id/mappings
+ * Get all account mappings for a line item
+ */
+router.get("/line-items/:id/mappings", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+
+    const mappings = await fsTemplateService.getAccountMappings(id);
+
+    res.json({
+      success: true,
+      mappings,
+      count: mappings.length,
+    });
+  } catch (error: any) {
+    console.error("Error fetching account mappings:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to fetch account mappings",
+    });
+  }
+});
+
+/**
+ * POST /api/fs-line-items/:id/mappings
+ * Create account mapping(s) for a line item
+ */
+router.post("/line-items/:id/mappings", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { id: lineItemId } = req.params;
+    const { accountId, consolidatedAccountId, accountCodePattern, aggregationWeight, mappings } =
+      req.body;
+
+    // Bulk mapping mode
+    if (mappings && Array.isArray(mappings)) {
+      const result = await fsTemplateService.bulkCreateAccountMappings(lineItemId, mappings);
+
+      return res.status(201).json({
+        success: true,
+        message: `${result.count} account mappings created`,
+        count: result.count,
+      });
+    }
+
+    // Single mapping mode
+    if (!accountId && !consolidatedAccountId && !accountCodePattern) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Either accountId, consolidatedAccountId, or accountCodePattern is required",
+      });
+    }
+
+    const mapping = await fsTemplateService.createAccountMapping({
+      lineItemId,
+      accountId,
+      consolidatedAccountId,
+      accountCodePattern,
+      aggregationWeight,
+    });
+
+    res.status(201).json({
+      success: true,
+      message: "Account mapping created successfully",
+      mapping,
+    });
+  } catch (error: any) {
+    console.error("Error creating account mapping:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to create account mapping",
+    });
+  }
+});
+
+/**
+ * DELETE /api/fs-account-mappings/:id
+ * Delete an account mapping
+ */
+router.delete("/account-mappings/:id", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+
+    await fsTemplateService.deleteAccountMapping(id);
+
+    res.json({
+      success: true,
+      message: "Account mapping deleted successfully",
+    });
+  } catch (error: any) {
+    console.error("Error deleting account mapping:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to delete account mapping",
+    });
+  }
+});
+
+// =============================================================================
+// Statement Generation Routes
+// =============================================================================
+
+/**
+ * POST /api/fs-statements/generate
+ * Generate a financial statement from a template
+ */
+router.post("/statements/generate", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const {
+      templateId,
+      companyId,
+      consolidationGroupId,
+      periodEnd,
+      comparativePeriod,
+      includeMovement,
+      includeVariance,
+      varianceType,
+      suppressZeroLines,
+      currency,
+    } = req.body;
+
+    if (!templateId) {
+      return res.status(400).json({
+        success: false,
+        message: "Template ID is required",
+      });
+    }
+
+    if (!periodEnd) {
+      return res.status(400).json({
+        success: false,
+        message: "Period end (YYYY-MM) is required",
+      });
+    }
+
+    const options = {
+      periodEnd,
+      comparativePeriod,
+      includeMovement,
+      includeVariance,
+      varianceType,
+      suppressZeroLines,
+      currency,
+    };
+
+    let statement;
+
+    if (companyId) {
+      statement = await fsGeneratorService.generateCompanyStatement(
+        templateId,
+        companyId,
+        options
+      );
+    } else if (consolidationGroupId) {
+      statement = await fsGeneratorService.generateConsolidatedStatement(
+        templateId,
+        consolidationGroupId,
+        options
+      );
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: "Either companyId or consolidationGroupId is required",
+      });
+    }
+
+    res.json({
+      success: true,
+      statement,
+    });
+  } catch (error: any) {
+    console.error("Error generating statement:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to generate statement",
+    });
+  }
+});
+
+/**
+ * POST /api/fs-statements/comparative
+ * Generate a comparative financial statement with multiple periods
+ */
+router.post("/statements/comparative", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const {
+      templateId,
+      companyId,
+      consolidationGroupId,
+      periods, // Array of period strings e.g., ["2024-12", "2023-12"]
+      includeMovement,
+      includeVariance,
+      suppressZeroLines,
+    } = req.body;
+
+    if (!templateId) {
+      return res.status(400).json({
+        success: false,
+        message: "Template ID is required",
+      });
+    }
+
+    if (!periods || !Array.isArray(periods) || periods.length < 1) {
+      return res.status(400).json({
+        success: false,
+        message: "At least one period is required",
+      });
+    }
+
+    const statements = [];
+
+    for (const period of periods) {
+      const options = {
+        periodEnd: period,
+        comparativePeriod: periods[periods.indexOf(period) + 1],
+        includeMovement,
+        includeVariance,
+        suppressZeroLines,
+      };
+
+      let statement;
+      if (companyId) {
+        statement = await fsGeneratorService.generateCompanyStatement(
+          templateId,
+          companyId,
+          options
+        );
+      } else if (consolidationGroupId) {
+        statement = await fsGeneratorService.generateConsolidatedStatement(
+          templateId,
+          consolidationGroupId,
+          options
+        );
+      }
+
+      if (statement) {
+        statements.push(statement);
+      }
+    }
+
+    res.json({
+      success: true,
+      statements,
+      periods,
+    });
+  } catch (error: any) {
+    console.error("Error generating comparative statement:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to generate comparative statement",
+    });
+  }
+});
+
+export default router;

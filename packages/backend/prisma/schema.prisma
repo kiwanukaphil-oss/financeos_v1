@@ -1215,3 +1215,203 @@ model EntityMappingRule {
   @@index([entityId])
   @@map("entity_mapping_rules")
 }
+
+// ============================================================
+// Financial Statement Designer - Template System
+// ============================================================
+
+enum FSTemplateType {
+  SOFP      // Statement of Financial Position (Balance Sheet)
+  PL        // Profit & Loss / Income Statement
+  CASH_FLOW // Statement of Cash Flows
+  EQUITY    // Statement of Changes in Equity
+}
+
+enum FSLineItemType {
+  HEADER   // Section header (no amounts)
+  DETAIL   // Detail line with account mapping
+  SUBTOTAL // Calculated subtotal
+  TOTAL    // Calculated total
+  BLANK    // Spacer/blank line
+  FORMULA  // Custom formula line
+}
+
+enum FSTemplateScope {
+  COMPANY // Company-specific template
+  GROUP   // Consolidation group template
+}
+
+model FSTemplate {
+  id                   String          @id @default(cuid())
+  name                 String
+  description          String?
+  templateType         FSTemplateType
+  scope                FSTemplateScope
+  companyId            String?
+  consolidationGroupId String?
+  reportingStandard    String          @default("IFRS") // IFRS, GAAP
+  isDefault            Boolean         @default(false)
+  isActive             Boolean         @default(true)
+  version              Int             @default(1)
+  versionNotes         String?
+
+  // Default formatting
+  defaultFontFamily String @default("Arial")
+  defaultFontSize   Int    @default(10)
+  numberFormat      String @default("#,##0.00")
+  negativeFormat    String @default("(#,##0.00)") // Parentheses for negatives
+  showCentsInTotals Boolean @default(true)
+  indentPixels      Int    @default(20)
+
+  // Relations
+  sections         FSTemplateSection[]
+  cashFlowMappings FSCashFlowMapping[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+
+  @@unique([name, scope, companyId, consolidationGroupId])
+  @@index([templateType])
+  @@index([scope])
+  @@index([companyId])
+  @@index([consolidationGroupId])
+  @@index([isActive])
+  @@map("fs_templates")
+}
+
+model FSTemplateSection {
+  id         String     @id @default(cuid())
+  templateId String
+  template   FSTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  // Hierarchy
+  name            String // e.g., "Current Assets", "Non-Current Assets"
+  code            String // e.g., "CURR_ASSETS", "NONCURR_ASSETS"
+  parentSectionId String?
+  parentSection   FSTemplateSection?  @relation("SectionHierarchy", fields: [parentSectionId], references: [id])
+  childSections   FSTemplateSection[] @relation("SectionHierarchy")
+
+  // Ordering
+  sortOrder Int @default(0)
+  level     Int @default(0) // Nesting level
+
+  // Display options
+  showSectionHeader Boolean @default(true)
+  collapsible       Boolean @default(false)
+
+  // Formatting overrides
+  headerBold            Boolean @default(true)
+  headerFontSize        Int? // Override template default
+  headerBackgroundColor String? // e.g., "#F0F0F0"
+
+  // Line items in this section
+  lineItems FSLineItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([templateId, code])
+  @@index([templateId])
+  @@index([parentSectionId])
+  @@map("fs_template_sections")
+}
+
+model FSLineItem {
+  id        String            @id @default(cuid())
+  sectionId String
+  section   FSTemplateSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  // Definition
+  lineItemType FSLineItemType
+  code         String // Unique identifier, e.g., "CASH_AND_EQUIV"
+  label        String // Display label, e.g., "Cash and Cash Equivalents"
+  description  String? // Tooltip/help text
+
+  // Ordering
+  sortOrder Int @default(0)
+
+  // For DETAIL type: Account mapping (1:1 mapping)
+  accountMappings FSAccountMapping[]
+
+  // For SUBTOTAL/TOTAL/FORMULA type: Calculation
+  formulaType         String? // "SUM", "SUBTRACT", "CUSTOM"
+  formulaExpression   String? // e.g., "CURR_ASSETS.TOTAL - CURR_LIAB.TOTAL"
+  referencedLineItems String[] // Array of line item codes used in formula
+
+  // Sign convention
+  signConvention String  @default("NATURAL") // NATURAL, POSITIVE, NEGATIVE
+  reverseSign    Boolean @default(false)
+
+  // Formatting
+  indentLevel     Int     @default(0) // 0, 1, 2, 3...
+  isBold          Boolean @default(false)
+  isItalic        Boolean @default(false)
+  fontSize        Int? // Override
+  fontColor       String? // e.g., "#000000"
+  backgroundColor String?
+  topBorder       String? // "none", "thin", "thick", "double"
+  bottomBorder    String?
+
+  // Visibility
+  hideIfZero Boolean @default(false)
+  isActive   Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([sectionId, code])
+  @@index([sectionId])
+  @@index([lineItemType])
+  @@map("fs_line_items")
+}
+
+model FSAccountMapping {
+  id         String     @id @default(cuid())
+  lineItemId String
+  lineItem   FSLineItem @relation(fields: [lineItemId], references: [id], onDelete: Cascade)
+
+  // For company-level: direct account reference
+  accountId String?
+
+  // For group-level: consolidated COA reference
+  consolidatedAccountId String?
+
+  // Or pattern-based mapping (for flexibility)
+  accountCodePattern String? // e.g., "10*" for all accounts starting with 10
+
+  // Weight for aggregation (default 1.0)
+  aggregationWeight Decimal @default(1.0) @db.Decimal(5, 4)
+
+  createdAt DateTime @default(now())
+
+  @@index([lineItemId])
+  @@index([accountId])
+  @@index([consolidatedAccountId])
+  @@map("fs_account_mappings")
+}
+
+// For Cash Flow statement: special handling of account movements
+model FSCashFlowMapping {
+  id         String     @id @default(cuid())
+  templateId String
+  template   FSTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  // Source account change
+  sourceAccountCode String
+  sourceAccountType String // "ASSET", "LIABILITY", etc.
+
+  // Target cash flow section
+  cashFlowSection String // "OPERATING", "INVESTING", "FINANCING"
+  lineItemCode    String // Target line item code in template
+
+  // Derivation method
+  derivationType String // "DIRECT", "INDIRECT_ADJUSTMENT"
+  adjustmentSign String @default("NATURAL") // How to treat the movement
+
+  createdAt DateTime @default(now())
+
+  @@index([templateId])
+  @@index([sourceAccountCode])
+  @@map("fs_cash_flow_mappings")
+}
