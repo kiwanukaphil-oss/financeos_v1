@@ -16,6 +16,7 @@ import entityRoutes from "./routes/entityRoutes";
 import bulkEditorRoutes from "./routes/bulkEditorRoutes";
 import fsTemplateRoutes from "./routes/fsTemplateRoutes";
 import { authenticateToken } from "./middleware/auth";
+import logger, { requestLogger } from "./utils/logger";
 
 // Load environment variables
 dotenv.config({ path: "../../.env" });
@@ -39,6 +40,9 @@ app.use(
 // Body parsing middleware
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ extended: true, limit: "50mb" }));
+
+// Request logging middleware (structured logging for all requests)
+app.use(requestLogger);
 
 // Health check route
 app.get("/health", (req, res) => {
