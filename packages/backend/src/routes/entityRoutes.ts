@@ -5,6 +5,14 @@ import express from "express";
 import prisma from "../config/database";
 import * as XLSX from "xlsx";
 import multer from "multer";
+import { validateBody } from "../middleware/validate";
+import {
+  createEntitySchema,
+  updateEntitySchema,
+  createEntityContactSchema,
+  createEntityAliasSchema,
+  createMappingRuleSchema,
+} from "../validation/entitySchemas";
 
 const router = express.Router();
 
@@ -238,7 +246,7 @@ router.get("/:entityId", async (req, res) => {
 });
 
 // CREATE new entity
-router.post("/", async (req, res) => {
+router.post("/", validateBody(createEntitySchema), async (req, res) => {
   try {
     const {
       companyId,
@@ -246,7 +254,7 @@ router.post("/", async (req, res) => {
       entityName,
       entityType,
       category,
-      status = "ACTIVE",
+      status,
       contactName,
       email,
       phone,
@@ -270,29 +278,6 @@ router.post("/", async (req, res) => {
       notes,
       createdBy,
     } = req.body;
-
-    // Validate required fields
-    if (!companyId || !entityCode || !entityName || !entityType) {
-      return res.status(400).json({
-        error: "companyId, entityCode, entityName, and entityType are required",
-      });
-    }
-
-    // Validate entity type
-    const validTypes = [
-      "VENDOR",
-      "CUSTOMER",
-      "EMPLOYEE",
-      "INTERCOMPANY",
-      "GOVERNMENT",
-      "FINANCIAL",
-      "OTHER",
-    ];
-    if (!validTypes.includes(entityType)) {
-      return res.status(400).json({
-        error: `entityType must be one of: ${validTypes.join(", ")}`,
-      });
-    }
 
     // Check for duplicate entity code in same company
     const existing = await prisma.entity.findUnique({
@@ -506,15 +491,11 @@ router.get("/:entityId/contacts", async (req, res) => {
 });
 
 // ADD contact to entity
-router.post("/:entityId/contacts", async (req, res) => {
+router.post("/:entityId/contacts", validateBody(createEntityContactSchema), async (req, res) => {
   try {
     const { entityId } = req.params;
     const { contactName, title, email, phone, isPrimary, department, notes } =
       req.body;
-
-    if (!contactName) {
-      return res.status(400).json({ error: "contactName is required" });
-    }
 
     // If setting as primary, unset other primary contacts
     if (isPrimary) {
@@ -629,16 +610,10 @@ router.get("/:entityId/aliases", async (req, res) => {
 });
 
 // ADD alias to entity
-router.post("/:entityId/aliases", async (req, res) => {
+router.post("/:entityId/aliases", validateBody(createEntityAliasSchema), async (req, res) => {
   try {
     const { entityId } = req.params;
     const { aliasType, aliasValue, source } = req.body;
-
-    if (!aliasType || !aliasValue) {
-      return res.status(400).json({
-        error: "aliasType and aliasValue are required",
-      });
-    }
 
     const alias = await prisma.entityAlias.create({
       data: {
@@ -735,7 +710,7 @@ router.get("/mapping-rules", async (req, res) => {
 });
 
 // CREATE mapping rule
-router.post("/mapping-rules", async (req, res) => {
+router.post("/mapping-rules", validateBody(createMappingRuleSchema), async (req, res) => {
   try {
     const {
       companyId,
@@ -745,22 +720,9 @@ router.post("/mapping-rules", async (req, res) => {
       accountCodePattern,
       amountMin,
       amountMax,
-      priority = 50,
+      priority,
       createdBy,
     } = req.body;
-
-    if (!companyId || !entityId) {
-      return res.status(400).json({
-        error: "companyId and entityId are required",
-      });
-    }
-
-    // At least one pattern must be specified
-    if (!descriptionPattern && !referencePattern && !accountCodePattern) {
-      return res.status(400).json({
-        error: "At least one pattern (description, reference, or accountCode) is required",
-      });
-    }
 
     const rule = await prisma.entityMappingRule.create({
       data: {
