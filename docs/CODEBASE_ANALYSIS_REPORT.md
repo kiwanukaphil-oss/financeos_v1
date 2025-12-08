@@ -175,21 +175,46 @@ export const getAuthHeaders = (): HeadersInit => {
 
 ### 3.1 Error Messages Don't Help Users or Developers
 
+**Status:** ✅ PARTIALLY FIXED (December 8, 2025)
+
 **Location:** Multiple route files
 
 **Problem:** Generic messages like "Failed to fetch transaction lines" with no details.
 
-**Recommendation:** Add specific error codes (e.g., `DUPLICATE_ENTITY`, `INVALID_DATE_FORMAT`).
+**Fix applied:** Created validation middleware with structured error responses including:
+- Error codes (INVALID_INPUT, MISSING_REQUIRED_FIELD, INVALID_FORMAT, etc.)
+- Field-level error details
+- Human-readable messages
+
+**Remaining work:** Apply structured error responses to non-validation errors.
 
 ---
 
 ### 3.2 No Input Validation on Sensitive Routes
 
-**Location:** `packages/backend/src/routes/company.ts:87-95`
+**Status:** ✅ PARTIALLY FIXED (December 8, 2025)
 
 **Problem:** Backend accepts whatever data users send without validation.
 
-**Recommendation:** Use Zod schemas consistently across all routes.
+**Fix applied:** Created Zod validation infrastructure:
+
+New files:
+- `packages/backend/src/middleware/validate.ts` - Validation middleware
+- `packages/backend/src/validation/*.ts` - Schema definitions for all domains
+
+Routes with validation:
+- authRoutes.ts: register, login, change-password
+- company.ts: consolidation group creation
+- entityRoutes.ts: entity creation, contacts, aliases, mapping rules
+
+Schemas created for:
+- Auth (register, login, password change)
+- Companies (create, update, consolidation groups, exchange rates, accounts)
+- Entities (create, update, contacts, aliases, mapping rules)
+- Journal entries (create, update, recurring templates)
+- Financial statement templates
+
+**Remaining work:** Apply validation to more routes (fsTemplateRoutes, journalEntryRoutes, etc.)
 
 ---
 
