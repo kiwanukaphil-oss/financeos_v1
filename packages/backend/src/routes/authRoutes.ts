@@ -12,48 +12,26 @@ import {
   authenticateToken,
   AuthenticatedRequest,
 } from "../middleware/auth";
+import { validateBody } from "../middleware/validate";
+import {
+  registerSchema,
+  loginSchema,
+  changePasswordSchema,
+} from "../validation/authSchemas";
 
 const router = Router();
 
 // Password requirements
-const PASSWORD_MIN_LENGTH = 8;
 const SALT_ROUNDS = 12;
 
 /**
  * POST /api/auth/register
  * Register a new user
  */
-router.post("/register", async (req: Request, res: Response) => {
+router.post("/register", validateBody(registerSchema), async (req: Request, res: Response) => {
   try {
-    const { email, password, name, role, companyId } = req.body;
-
-    // Validate required fields
-    if (!email || !password || !name) {
-      return res.status(400).json({
-        success: false,
-        error: "Missing required fields",
-        message: "Email, password, and name are required.",
-      });
-    }
-
-    // Validate email format
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
-      return res.status(400).json({
-        success: false,
-        error: "Invalid email",
-        message: "Please provide a valid email address.",
-      });
-    }
-
-    // Validate password strength
-    if (password.length < PASSWORD_MIN_LENGTH) {
-      return res.status(400).json({
-        success: false,
-        error: "Weak password",
-        message: `Password must be at least ${PASSWORD_MIN_LENGTH} characters long.`,
-      });
-    }
+    const { email, password, name } = req.body;
+    const { role, companyId } = req.body; // Optional fields not in schema
 
     // Check if user already exists
     const existingUser = await prisma.user.findUnique({
@@ -122,18 +100,9 @@ router.post("/register", async (req: Request, res: Response) => {
  * POST /api/auth/login
  * Authenticate user and return token
  */
-router.post("/login", async (req: Request, res: Response) => {
+router.post("/login", validateBody(loginSchema), async (req: Request, res: Response) => {
   try {
     const { email, password } = req.body;
-
-    // Validate required fields
-    if (!email || !password) {
-      return res.status(400).json({
-        success: false,
-        error: "Missing credentials",
-        message: "Email and password are required.",
-      });
-    }
 
     // Find user
     const user = await prisma.user.findUnique({
@@ -273,25 +242,10 @@ router.get(
 router.post(
   "/change-password",
   authenticateToken,
+  validateBody(changePasswordSchema),
   async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { currentPassword, newPassword } = req.body;
-
-      if (!currentPassword || !newPassword) {
-        return res.status(400).json({
-          success: false,
-          error: "Missing fields",
-          message: "Current password and new password are required.",
-        });
-      }
-
-      if (newPassword.length < PASSWORD_MIN_LENGTH) {
-        return res.status(400).json({
-          success: false,
-          error: "Weak password",
-          message: `New password must be at least ${PASSWORD_MIN_LENGTH} characters long.`,
-        });
-      }
 
       // Get user with password hash
       const user = await prisma.user.findUnique({

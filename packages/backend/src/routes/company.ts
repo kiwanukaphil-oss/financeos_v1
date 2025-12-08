@@ -6,6 +6,20 @@ import prisma from "../config/database";
 import { ConsolidationEngine } from "../services/consolidationEngine";
 import xlsx from "xlsx";
 import multer from "multer";
+import { validateBody } from "../middleware/validate";
+import {
+  createCompanySchema,
+  updateCompanySchema,
+  createConsolidationGroupSchema,
+  updateConsolidationGroupSchema,
+  addSubsidiarySchema,
+  exitSubsidiarySchema,
+  createExchangeRateSchema,
+  updateExchangeRateSchema,
+  createAccountSchema,
+  updateAccountSchema,
+  runConsolidationSchema,
+} from "../validation/companySchemas";
 
 const router = express.Router();
 
@@ -84,23 +98,10 @@ router.get("/consolidation-groups", async (req, res) => {
   }
 });
 
-router.post("/consolidation-groups", async (req, res) => {
+router.post("/consolidation-groups", validateBody(createConsolidationGroupSchema), async (req, res) => {
   console.log("🔍 POST /consolidation-groups called with body:", req.body);
   try {
-    const {
-      name,
-      groupName,
-      groupCode = "TEST_GRP",
-      parentCompanyId,
-    } = req.body;
-
-    const finalName = groupName || name;
-
-    if (!finalName || !parentCompanyId) {
-      return res.status(400).json({
-        error: "Group name and parent company ID are required",
-      });
-    }
+    const { groupName, groupCode, parentCompanyId, consolidationCurrency } = req.body;
 
     // Verify the parent company exists and can be a parent
     const parentCompany = await prisma.company.findUnique({
@@ -115,10 +116,10 @@ router.post("/consolidation-groups", async (req, res) => {
 
     const group = await prisma.consolidationGroup.create({
       data: {
-        groupName: finalName,
+        groupName,
         groupCode,
         parentCompanyId,
-        consolidationCurrency: "USD",
+        consolidationCurrency: consolidationCurrency || "USD",
         reportingStandard: "IFRS",
         fiscalYearEndMonth: 12,
         isActive: true,
