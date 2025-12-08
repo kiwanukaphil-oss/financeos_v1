@@ -124,19 +124,37 @@ if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
 
 ---
 
-### 2.5 API Calls Don't Check for Errors
+### 2.5 API Calls Missing Authentication Headers
 
 **Status:** ✅ FIXED (December 8, 2025)
 
-**What was wrong:** Frontend code didn't verify if API requests succeeded.
+**What was wrong:** Frontend API calls were not sending authentication headers, causing 401 Unauthorized errors across the entire application.
 
-**File fixed:** `packages/frontend/src/components/admin/bulk-editor/BulkDataEditor.tsx`
+**Files fixed:** 57 frontend files updated including:
+- Core components: Dashboard, GLUpload, ChartOfAccounts, Reports, CurrencyManagement
+- GL module: Journal entries, recurring templates, trial balance, account ledger
+- Payroll module: Employee management, payroll processing, reports, salary advances
+- Admin: Bank config, tax config, jurisdiction management, bulk editor
+- Hooks: useEmployees, usePayroll, useDeductions, useSalaryAdvances, useCompanies, useGroups, useEntities
 
-**Fix applied:** Added `response.ok` checks to all fetch calls:
+**Fix applied:**
+1. Created centralized `getAuthHeaders()` function in `services/api.ts`
+2. Updated all fetch calls to use `headers: getAuthHeaders()`
+3. Added `X-Dev-Bypass-Auth: true` header for development mode
+4. Fixed import paths in deeply nested components (4 levels deep)
+
 ```typescript
-if (!response.ok) {
-  throw new Error(`Server error: ${response.status}`);
-}
+// packages/frontend/src/services/api.ts
+export const getAuthHeaders = (): HeadersInit => {
+  const headers: HeadersInit = { "Content-Type": "application/json" };
+  if (import.meta.env.DEV) {
+    headers["X-Dev-Bypass-Auth"] = "true";
+  } else {
+    const token = localStorage.getItem("authToken");
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+  }
+  return headers;
+};
 ```
 
 ---
@@ -300,7 +318,19 @@ if (!response.ok) {
 - `packages/backend/src/routes/company.ts` - Excel validation
 - `packages/backend/src/routes/upload.ts` - Removed debug endpoint
 - `packages/frontend/src/contexts/AuthContext.tsx` - Real auth integration
-- `packages/frontend/src/components/admin/bulk-editor/BulkDataEditor.tsx` - Error handling
+- `packages/frontend/src/services/api.ts` - Centralized auth headers function
+
+### Files Updated for Authentication Headers (57 files)
+All frontend API calls now use `getAuthHeaders()`:
+- Core: Dashboard, GLUpload, GLViewer, ChartOfAccounts, AccountLedger, Reports, CurrencyManagement
+- GL Module: GLManagement, AccountLedgerTab, JournalEntriesTab, TrialBalanceTab, RecurringTemplatesTab
+- Journal Entries: CreateJournalEntryModal, EditJournalEntryModal, utils/index.ts
+- Recurring Templates: CreateTemplateModal, EditTemplateModal
+- Payroll: PayrollManagement, EmployeeList, PayrollProcessing, PayrollReports, PayrollReconciliation
+- Payroll Modals: EmployeeFormModal, MonthlyPayrollReportModal, BankFileGenerationModal, etc.
+- Admin: BulkDataEditor, BankConfigurationManager, TaxConfigurationManager, JurisdictionManagement
+- Hooks: useEmployees, usePayroll, useDeductions, useSalaryAdvances, useCompanies, useGroups, useEntities, useFSTemplates
+- Pages: BankConfigurations, TaxManagementDashboard, CompanyPaymentConfiguration, PayrollStatusReport
 
 ---
 
