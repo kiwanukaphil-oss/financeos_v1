@@ -16,10 +16,10 @@ export interface AuthUser {
   companyId?: string;
 }
 
-// Request with authenticated user
-export interface AuthenticatedRequest extends Request {
+// Request with authenticated user (use type assertion when accessing)
+export type AuthenticatedRequest = Request & {
   user?: AuthUser;
-}
+};
 
 // JWT payload structure
 interface JWTPayload {
