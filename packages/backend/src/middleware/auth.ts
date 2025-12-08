@@ -16,6 +16,11 @@ export interface AuthUser {
   companyId?: string;
 }
 
+// Request with authenticated user
+export interface AuthenticatedRequest extends Request {
+  user?: AuthUser;
+}
+
 // JWT payload structure
 interface JWTPayload {
   id: string;
