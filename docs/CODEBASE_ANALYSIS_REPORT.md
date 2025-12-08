@@ -310,20 +310,20 @@ Schemas created for:
 4. ✅ Fix CORS configuration for production
 
 ### Week 2-3 (Stability)
-5. Add input validation (use Zod schemas everywhere)
+5. ✅ Add input validation (Zod schemas) - Infrastructure complete, applied to auth, entity routes
 6. ✅ Fix array/null access crashes
 7. ✅ Add response.ok checks in frontend
-8. Implement proper error messages with codes
+8. ✅ Implement proper error messages with codes (Zod validation middleware)
 
 ### Month 2 (Quality)
-9. Split giant route files
+9. 📋 Split giant route files (payrollRoutes.ts documented, awaiting migration)
 10. Add test coverage (start with payroll calculations)
 11. Enable TypeScript strict mode
 12. Write documentation
 
 ### Ongoing
 13. Reduce code duplication
-14. Replace console.log with proper logging
+14. ✅ Replace console.log with structured Pino logging (core files complete)
 15. Create shared types package
 
 ---
@@ -356,6 +356,25 @@ All frontend API calls now use `getAuthHeaders()`:
 - Admin: BulkDataEditor, BankConfigurationManager, TaxConfigurationManager, JurisdictionManagement
 - Hooks: useEmployees, usePayroll, useDeductions, useSalaryAdvances, useCompanies, useGroups, useEntities, useFSTemplates
 - Pages: BankConfigurations, TaxManagementDashboard, CompanyPaymentConfiguration, PayrollStatusReport
+
+### Zod Validation Infrastructure (NEW - December 8, 2025)
+- `packages/backend/src/middleware/validate.ts` - Validation middleware with structured error responses
+- `packages/backend/src/validation/authSchemas.ts` - Authentication validation schemas
+- `packages/backend/src/validation/companySchemas.ts` - Company, consolidation, exchange rate schemas
+- `packages/backend/src/validation/entitySchemas.ts` - Entity, contact, alias, mapping rule schemas
+- `packages/backend/src/validation/journalEntrySchemas.ts` - Journal entry validation schemas
+- `packages/backend/src/validation/fsTemplateSchemas.ts` - Financial statement template schemas
+- `packages/backend/src/validation/index.ts` - Central export for all schemas
+
+### Structured Logging Infrastructure (NEW - December 8, 2025)
+- `packages/backend/src/utils/logger.ts` - Pino logger with module-specific loggers
+- Files updated with structured logging:
+  - `auth.ts`, `authRoutes.ts` - Authentication logging
+  - `cleanup-service.ts` - Scheduled job logging
+  - `consolidationEngine.ts` - Consolidation operations logging
+  - `fileProcessor.ts`, `GLFileProcessor.ts` - GL processing logging
+  - `gl-worker.ts`, `queue.ts` - BullMQ worker logging
+  - `index.ts`, `database.ts` - Server startup and Prisma logging
 
 ---
 
