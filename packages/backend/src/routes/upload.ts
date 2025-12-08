@@ -204,35 +204,8 @@ router.post("/process/:uploadId", async (req, res) => {
   }
 });
 
-// Debug endpoint to see uploaded files
-router.get("/debug/files", (req, res) => {
-  try {
-    const uploadDir = "uploads/";
-    if (!fs.existsSync(uploadDir)) {
-      return res.json({ error: "Upload directory does not exist", files: [] });
-    }
-
-    const files = fs.readdirSync(uploadDir);
-    const fileDetails = files.map((file) => {
-      const stats = fs.statSync(`${uploadDir}${file}`);
-      return {
-        name: file,
-        size: stats.size,
-        created: stats.birthtime,
-      };
-    });
-
-    res.json({
-      uploadDir: uploadDir,
-      totalFiles: files.length,
-      files: fileDetails,
-    });
-  } catch (error) {
-    res
-      .status(500)
-      .json({ error: "Failed to read upload directory", details: error });
-  }
-});
+// NOTE: Debug endpoint removed for security reasons
+// The /debug/files endpoint was exposing uploaded files to unauthenticated users
 
 // Classify processed transactions
 router.post("/classify/:uploadId", async (req, res) => {

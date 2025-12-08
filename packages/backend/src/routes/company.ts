@@ -714,6 +714,15 @@ router.post("/exchange-rates/validate-upload", upload.single("file"), async (req
 
     // Parse Excel file
     const workbook = xlsx.read(req.file.buffer, { type: "buffer" });
+
+    // Validate workbook has at least one sheet
+    if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: "Excel file has no sheets. Please upload a valid Excel file.",
+      });
+    }
+
     const sheetName = workbook.SheetNames[0];
     const worksheet = workbook.Sheets[sheetName];
     const data = xlsx.utils.sheet_to_json(worksheet);
@@ -872,6 +881,15 @@ router.post("/exchange-rates/bulk-upload", upload.single("file"), async (req, re
 
     // Parse Excel file
     const workbook = xlsx.read(req.file.buffer, { type: "buffer" });
+
+    // Validate workbook has at least one sheet
+    if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: "Excel file has no sheets. Please upload a valid Excel file.",
+      });
+    }
+
     const sheetName = workbook.SheetNames[0];
     const worksheet = workbook.Sheets[sheetName];
     const data = xlsx.utils.sheet_to_json(worksheet);

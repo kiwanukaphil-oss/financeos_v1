@@ -837,7 +837,16 @@ router.post("/import/preview", upload.single("file"), async (req: Request, res: 
 
     // Parse Excel file
     const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
-    const sheetName = workbook.SheetNames[0]; // Use first sheet
+
+    // Validate workbook has at least one sheet
+    if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Excel file has no sheets. Please upload a valid Excel file.",
+      });
+    }
+
+    const sheetName = workbook.SheetNames[0];
     const sheet = workbook.Sheets[sheetName];
     const data = XLSX.utils.sheet_to_json(sheet) as any[];
 
@@ -1018,6 +1027,15 @@ router.post("/import/apply", upload.single("file"), async (req: Request, res: Re
 
     // Parse Excel file
     const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
+
+    // Validate workbook has at least one sheet
+    if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Excel file has no sheets. Please upload a valid Excel file.",
+      });
+    }
+
     const sheetName = workbook.SheetNames[0];
     const sheet = workbook.Sheets[sheetName];
     const data = XLSX.utils.sheet_to_json(sheet) as any[];

@@ -1,19 +1,34 @@
 /**
  * Authentication Context
  *
- * Provides user authentication state and user information throughout the app
- * Replaces hardcoded userId references with actual authenticated user data
+ * Provides user authentication state and user information throughout the app.
+ * Connects to backend authentication API for real login/logout functionality.
  */
 
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  ReactNode,
+  useCallback,
+} from "react";
+
+// API URL from environment
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
 // User interface
 export interface User {
   id: string;
   name: string;
   email: string;
-  role: 'admin' | 'payroll_manager' | 'accountant' | 'viewer';
-  permissions?: string[];
+  role: "admin" | "manager" | "user" | "viewer";
+  companyId?: string;
+  company?: {
+    id: string;
+    name: string;
+    currency?: string;
+  };
 }
 
 // Auth context interface
@@ -21,9 +36,16 @@ interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  error: string | null;
   login: (email: string, password: string) => Promise<void>;
-  logout: () => void;
-  setUser: (user: User | null) => void;
+  register: (
+    email: string,
+    password: string,
+    name: string
+  ) => Promise<void>;
+  logout: () => Promise<void>;
+  clearError: () => void;
+  getAuthHeader: () => { Authorization: string } | {};
 }
 
 // Create context
@@ -34,119 +56,224 @@ interface AuthProviderProps {
   children: ReactNode;
 }
 
+// Token storage keys
+const TOKEN_KEY = "authToken";
+const USER_KEY = "user";
+
 /**
  * Authentication Provider Component
  *
  * Manages user authentication state and provides auth methods
- *
- * @example
- * ```tsx
- * <AuthProvider>
- *   <App />
- * </AuthProvider>
- * ```
  */
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  // Initialize auth state from localStorage or session
-  useEffect(() => {
-    initializeAuth();
+  /**
+   * Get stored authentication token
+   */
+  const getToken = (): string | null => {
+    return localStorage.getItem(TOKEN_KEY);
+  };
+
+  /**
+   * Get authorization header for API requests
+   */
+  const getAuthHeader = useCallback((): { Authorization: string } | {} => {
+    const token = getToken();
+    if (token) {
+      return { Authorization: `Bearer ${token}` };
+    }
+    return {};
   }, []);
 
-  const initializeAuth = async () => {
+  /**
+   * Validate token with backend and get user info
+   */
+  const validateToken = async (token: string): Promise<User | null> => {
     try {
-      // Check for stored user data
-      const storedUser = localStorage.getItem('user');
-      const storedToken = localStorage.getItem('authToken');
+      const response = await fetch(`${API_URL}/api/auth/me`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
 
-      if (storedUser && storedToken) {
-        const parsedUser = JSON.parse(storedUser);
-
-        // TODO: Validate token with backend
-        // const isValid = await validateToken(storedToken);
-        // if (isValid) {
-        //   setUser(parsedUser);
-        // }
-
-        // For now, set user directly
-        setUser(parsedUser);
-      } else {
-        // Development fallback - create a default user
-        // TODO: Remove in production
-        if (process.env.NODE_ENV === 'development') {
-          const defaultUser: User = {
-            id: 'dev-user-001',
-            name: 'Development User',
-            email: 'dev@example.com',
-            role: 'admin',
-            permissions: ['*'],
-          };
-          setUser(defaultUser);
-          localStorage.setItem('user', JSON.stringify(defaultUser));
-        }
+      if (!response.ok) {
+        return null;
       }
-    } catch (error) {
-      console.error('Failed to initialize auth:', error);
+
+      const data = await response.json();
+      if (data.success && data.user) {
+        return data.user;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * Initialize auth state from stored token
+   */
+  const initializeAuth = useCallback(async () => {
+    try {
+      const storedToken = localStorage.getItem(TOKEN_KEY);
+
+      if (storedToken) {
+        // Validate token with backend
+        const validatedUser = await validateToken(storedToken);
+
+        if (validatedUser) {
+          setUser(validatedUser);
+          localStorage.setItem(USER_KEY, JSON.stringify(validatedUser));
+        } else {
+          // Token invalid, clear storage
+          localStorage.removeItem(TOKEN_KEY);
+          localStorage.removeItem(USER_KEY);
+          setUser(null);
+        }
+      } else {
+        setUser(null);
+      }
+    } catch (err) {
+      console.error("Failed to initialize auth:", err);
       setUser(null);
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
-  const login = async (email: string, password: string) => {
+  // Initialize auth state on mount
+  useEffect(() => {
+    initializeAuth();
+  }, [initializeAuth]);
+
+  /**
+   * Login with email and password
+   */
+  const login = async (email: string, password: string): Promise<void> => {
     try {
       setIsLoading(true);
+      setError(null);
 
-      // TODO: Implement actual API call
-      // const response = await fetch(`${API_URL}/auth/login`, {
-      //   method: 'POST',
-      //   headers: { 'Content-Type': 'application/json' },
-      //   body: JSON.stringify({ email, password }),
-      // });
-      //
-      // if (!response.ok) {
-      //   throw new Error('Login failed');
-      // }
-      //
-      // const data = await response.json();
+      const response = await fetch(`${API_URL}/api/auth/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ email, password }),
+      });
 
-      // Mock login for development
-      const mockUser: User = {
-        id: `user-${Date.now()}`,
-        name: email.split('@')[0],
-        email,
-        role: 'admin',
-        permissions: ['*'],
-      };
+      const data = await response.json();
 
-      setUser(mockUser);
-      localStorage.setItem('user', JSON.stringify(mockUser));
-      localStorage.setItem('authToken', 'mock-token-123');
-    } catch (error) {
-      console.error('Login failed:', error);
-      throw error;
+      if (!response.ok) {
+        throw new Error(data.message || "Login failed");
+      }
+
+      if (!data.success) {
+        throw new Error(data.message || "Login failed");
+      }
+
+      // Store token and user
+      localStorage.setItem(TOKEN_KEY, data.token);
+      localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+      setUser(data.user);
+    } catch (err: any) {
+      const message = err.message || "Login failed. Please try again.";
+      setError(message);
+      throw err;
     } finally {
       setIsLoading(false);
     }
   };
 
-  const logout = () => {
-    setUser(null);
-    localStorage.removeItem('user');
-    localStorage.removeItem('authToken');
-    // TODO: Call logout API endpoint
-    // await fetch(`${API_URL}/auth/logout`, { method: 'POST' });
+  /**
+   * Register new user
+   */
+  const register = async (
+    email: string,
+    password: string,
+    name: string
+  ): Promise<void> => {
+    try {
+      setIsLoading(true);
+      setError(null);
+
+      const response = await fetch(`${API_URL}/api/auth/register`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ email, password, name }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Registration failed");
+      }
+
+      if (!data.success) {
+        throw new Error(data.message || "Registration failed");
+      }
+
+      // Auto-login after registration
+      localStorage.setItem(TOKEN_KEY, data.token);
+      localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+      setUser(data.user);
+    } catch (err: any) {
+      const message = err.message || "Registration failed. Please try again.";
+      setError(message);
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  /**
+   * Logout user
+   */
+  const logout = async (): Promise<void> => {
+    try {
+      const token = getToken();
+      if (token) {
+        // Notify backend (fire and forget)
+        fetch(`${API_URL}/api/auth/logout`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }).catch(() => {
+          // Ignore errors on logout
+        });
+      }
+    } finally {
+      // Always clear local storage and state
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_KEY);
+      setUser(null);
+      setError(null);
+    }
+  };
+
+  /**
+   * Clear error state
+   */
+  const clearError = () => {
+    setError(null);
   };
 
   const value: AuthContextType = {
     user,
     isAuthenticated: !!user,
     isLoading,
+    error,
     login,
+    register,
     logout,
-    setUser,
+    clearError,
+    getAuthHeader,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -159,7 +286,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
  *
  * @example
  * ```tsx
- * const { user, isAuthenticated } = useAuth();
+ * const { user, isAuthenticated, login, logout } = useAuth();
  *
  * if (user) {
  *   console.log('Logged in as:', user.name);
@@ -170,7 +297,7 @@ export const useAuth = (): AuthContextType => {
   const context = useContext(AuthContext);
 
   if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider');
+    throw new Error("useAuth must be used within an AuthProvider");
   }
 
   return context;
@@ -180,18 +307,6 @@ export const useAuth = (): AuthContextType => {
  * Hook to get current user ID (convenience wrapper)
  *
  * @returns Current user ID or null if not authenticated
- *
- * @example
- * ```tsx
- * const userId = useUserId();
- *
- * const createPayroll = async () => {
- *   await api.post('/payroll', {
- *     userId,
- *     // ... other data
- *   });
- * };
- * ```
  */
 export const useUserId = (): string | null => {
   const { user } = useAuth();
@@ -200,11 +315,6 @@ export const useUserId = (): string | null => {
 
 /**
  * Higher-order component to protect routes that require authentication
- *
- * @example
- * ```tsx
- * const ProtectedPayroll = withAuth(PayrollManagement);
- * ```
  */
 export function withAuth<P extends object>(
   Component: React.ComponentType<P>
@@ -221,16 +331,13 @@ export function withAuth<P extends object>(
     }
 
     if (!isAuthenticated) {
-      // TODO: Redirect to login page
       return (
         <div className="flex items-center justify-center min-h-screen">
           <div className="text-center">
             <h2 className="text-2xl font-bold text-gray-900 mb-2">
               Authentication Required
             </h2>
-            <p className="text-gray-600">
-              Please log in to access this page
-            </p>
+            <p className="text-gray-600">Please log in to access this page</p>
           </div>
         </div>
       );
@@ -241,31 +348,17 @@ export function withAuth<P extends object>(
 }
 
 /**
- * Hook to check if user has specific permission
+ * Hook to check if user has specific role
  *
- * @param permission - Permission to check
- * @returns true if user has permission
- *
- * @example
- * ```tsx
- * const canApprovePayroll = usePermission('payroll:approve');
- *
- * {canApprovePayroll && (
- *   <button onClick={handleApprove}>Approve Payroll</button>
- * )}
- * ```
+ * @param allowedRoles - Roles that are permitted
+ * @returns true if user has one of the allowed roles
  */
-export const usePermission = (permission: string): boolean => {
+export const useHasRole = (...allowedRoles: string[]): boolean => {
   const { user } = useAuth();
 
-  if (!user || !user.permissions) {
+  if (!user) {
     return false;
   }
 
-  // Wildcard permission grants all access
-  if (user.permissions.includes('*')) {
-    return true;
-  }
-
-  return user.permissions.includes(permission);
+  return allowedRoles.includes(user.role);
 };

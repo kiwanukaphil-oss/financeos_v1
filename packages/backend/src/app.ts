@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import dotenv from "dotenv";
+import authRoutes from "./routes/authRoutes";
 import uploadRoutes from "./routes/upload";
 import companyRoutes from "./routes/company";
 import glUploadRoutes from "./routes/glUploadRoutes";
@@ -14,6 +15,7 @@ import jurisdictionRoutes from "./routes/admin/jurisdictionRoutes";
 import entityRoutes from "./routes/entityRoutes";
 import bulkEditorRoutes from "./routes/bulkEditorRoutes";
 import fsTemplateRoutes from "./routes/fsTemplateRoutes";
+import { authenticateToken } from "./middleware/auth";
 
 // Load environment variables
 dotenv.config({ path: "../../.env" });
@@ -55,41 +57,74 @@ app.get("/api/test", (req, res) => {
   });
 });
 
-// Upload routes - keep your existing upload routes
-app.use("/api/upload", uploadRoutes);
+// ============================================================================
+// PUBLIC ROUTES (No authentication required)
+// ============================================================================
 
-// Company routes - but GL-related company endpoints will come from glUploadRoutes
-app.use("/api/companies", companyRoutes);
+// Authentication routes - login, register, etc.
+app.use("/api/auth", authRoutes);
 
-// GL Upload routes - mount at /api/gl-upload
-app.use("/api/gl-upload", glUploadRoutes);
+// ============================================================================
+// PROTECTED ROUTES (Authentication required)
+// ============================================================================
+// Note: In development mode (NODE_ENV=development), you can bypass auth
+// by passing header: X-Dev-Bypass-Auth: true
+// This allows testing without logging in during development.
 
-// Journal Entry routes - mount at /api/journal-entries
-app.use("/api/journal-entries", journalEntryRoutes);
+// Development auth bypass middleware
+const devAuthBypass = (req: any, res: any, next: any) => {
+  if (
+    process.env.NODE_ENV === "development" &&
+    req.headers["x-dev-bypass-auth"] === "true"
+  ) {
+    // Set a mock user for development
+    req.user = {
+      id: "dev-user-001",
+      email: "dev@financeos.local",
+      role: "admin",
+      companyId: req.headers["x-dev-company-id"] || undefined,
+    };
+    return next();
+  }
+  // Otherwise, require real authentication
+  return authenticateToken(req, res, next);
+};
 
-// Recurring Template routes - mount at /api/recurring-templates
-app.use("/api/recurring-templates", recurringTemplateRoutes);
+// Upload routes
+app.use("/api/upload", devAuthBypass, uploadRoutes);
 
-// Payroll routes - mount at /api/payroll
-app.use("/api/payroll", payrollRoutes);
+// Company routes
+app.use("/api/companies", devAuthBypass, companyRoutes);
 
-// Deduction management routes - mount at /api/deductions
-app.use("/api/deductions", deductionRoutes);
+// GL Upload routes
+app.use("/api/gl-upload", devAuthBypass, glUploadRoutes);
 
-// Jurisdiction management routes - mount at /api/admin/jurisdictions
+// Journal Entry routes
+app.use("/api/journal-entries", devAuthBypass, journalEntryRoutes);
+
+// Recurring Template routes
+app.use("/api/recurring-templates", devAuthBypass, recurringTemplateRoutes);
+
+// Payroll routes
+app.use("/api/payroll", devAuthBypass, payrollRoutes);
+
+// Deduction management routes
+app.use("/api/deductions", devAuthBypass, deductionRoutes);
+
+// Jurisdiction management routes
 // IMPORTANT: Must come BEFORE /api/admin to avoid route conflicts
-app.use("/api/admin/jurisdictions", jurisdictionRoutes);
+app.use("/api/admin/jurisdictions", devAuthBypass, jurisdictionRoutes);
 
-// Tax configuration admin routes - mount at /api/admin
-app.use("/api/admin", taxConfigRoutes);
+// Tax configuration admin routes
+app.use("/api/admin", devAuthBypass, taxConfigRoutes);
 
-// Entity management routes - mount at /api/entities
-app.use("/api/entities", entityRoutes);
+// Entity management routes
+app.use("/api/entities", devAuthBypass, entityRoutes);
 
-// Bulk Data Editor routes - mount at /api/admin/bulk-editor
-app.use("/api/admin/bulk-editor", bulkEditorRoutes);
+// Bulk Data Editor routes
+app.use("/api/admin/bulk-editor", devAuthBypass, bulkEditorRoutes);
 
-// Financial Statement Template Designer routes - mount at /api/fs-templates
-app.use("/api/fs-templates", fsTemplateRoutes);
+// Financial Statement Template Designer routes
+app.use("/api/fs-templates", devAuthBypass, fsTemplateRoutes);
 
 export default app;

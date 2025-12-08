@@ -7,6 +7,30 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ============================================================================
+// USER AUTHENTICATION
+// ============================================================================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String
+  name          String
+  role          String    @default("user") // admin, manager, user, viewer
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastLoginAt   DateTime?
+
+  // Optional: Link user to a specific company for company-scoped access
+  companyId     String?
+  company       Company?  @relation(fields: [companyId], references: [id])
+
+  @@index([email])
+  @@index([companyId])
+  @@map("users")
+}
+
 model Company {
   id                           String                     @id @default(cuid())
   name                         String
@@ -47,6 +71,7 @@ model Company {
   entities                     Entity[]
   intercompanyEntities         Entity[]                   @relation("IntercompanyEntity")
   entityMappingRules           EntityMappingRule[]
+  users                        User[]
 
   @@map("companies")
 }

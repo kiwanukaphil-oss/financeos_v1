@@ -178,6 +178,9 @@ const BulkDataEditor: React.FC = () => {
   const fetchCompanies = async () => {
     try {
       const response = await fetch(`${API_BASE}/companies`);
+      if (!response.ok) {
+        throw new Error(`Failed to fetch companies: ${response.status}`);
+      }
       const data = await response.json();
       if (data.companies) {
         setCompanies(data.companies);
@@ -187,6 +190,7 @@ const BulkDataEditor: React.FC = () => {
       }
     } catch (err) {
       console.error("Error fetching companies:", err);
+      setError("Failed to load companies. Please refresh the page.");
     }
   };
 
@@ -196,6 +200,9 @@ const BulkDataEditor: React.FC = () => {
       const response = await fetch(
         `${API_BASE}/admin/bulk-editor/stats?companyId=${selectedCompanyId}`
       );
+      if (!response.ok) {
+        throw new Error(`Failed to fetch stats: ${response.status}`);
+      }
       const data = await response.json();
       if (data.success) {
         setStats(data.stats);
@@ -211,6 +218,9 @@ const BulkDataEditor: React.FC = () => {
       const response = await fetch(
         `${API_BASE}/admin/bulk-editor/entities?companyId=${selectedCompanyId}`
       );
+      if (!response.ok) {
+        throw new Error(`Failed to fetch entities: ${response.status}`);
+      }
       const data = await response.json();
       if (data.success) {
         setEntities(data.entities);
@@ -247,6 +257,11 @@ const BulkDataEditor: React.FC = () => {
       const response = await fetch(
         `${API_BASE}/admin/bulk-editor/transaction-lines?${params}`
       );
+
+      if (!response.ok) {
+        throw new Error(`Server error: ${response.status}`);
+      }
+
       const data = await response.json();
 
       if (data.success) {
@@ -368,6 +383,11 @@ const BulkDataEditor: React.FC = () => {
         body: JSON.stringify(requestBody),
       });
 
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.message || `Server error: ${response.status}`);
+      }
+
       const data = await response.json();
 
       if (data.success) {
@@ -423,6 +443,11 @@ const BulkDataEditor: React.FC = () => {
           reason: "Inline edit",
         }),
       });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.message || `Server error: ${response.status}`);
+      }
 
       const data = await response.json();
 
@@ -527,6 +552,11 @@ const BulkDataEditor: React.FC = () => {
         body: formData,
       });
 
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.message || `Server error: ${response.status}`);
+      }
+
       const data = await response.json();
 
       if (data.success) {
@@ -555,6 +585,11 @@ const BulkDataEditor: React.FC = () => {
         method: "POST",
         body: formData,
       });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.message || `Server error: ${response.status}`);
+      }
 
       const data = await response.json();
 
