@@ -8,6 +8,7 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
 import { useToast } from "../ui/toast";
+import { API_URL, getAuthHeaders } from "../../services/api";
 
 interface Jurisdiction {
   id: string;
@@ -40,7 +41,6 @@ const JurisdictionForm: React.FC<JurisdictionFormProps> = ({
   onSuccess,
 }) => {
   const { addToast } = useToast();
-  const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
   const [submitting, setSubmitting] = useState(false);
   const [formData, setFormData] = useState({
@@ -104,7 +104,7 @@ const JurisdictionForm: React.FC<JurisdictionFormProps> = ({
 
       const response = await fetch(url, {
         method,
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           ...formData,
           code: formData.code.toUpperCase(),

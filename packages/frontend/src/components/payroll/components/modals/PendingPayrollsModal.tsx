@@ -1,6 +1,7 @@
 // FILE: packages/frontend/src/components/payroll/components/modals/PendingPayrollsModal.tsx
 import React, { useEffect, useState } from "react";
 import { X, Clock, FileCheck, User, Calendar, Briefcase, DollarSign } from "lucide-react";
+import { API_URL, getAuthHeaders } from "../../../../services/api";
 
 interface Employee {
   id: string;
@@ -38,8 +39,6 @@ const PendingPayrollsModal: React.FC<PendingPayrollsModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
-
   useEffect(() => {
     if (isOpen && companyId) {
       loadPendingRecords();
@@ -50,7 +49,9 @@ const PendingPayrollsModal: React.FC<PendingPayrollsModalProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch(`${API_URL}/api/payroll/pending/${companyId}`);
+      const response = await fetch(`${API_URL}/api/payroll/pending/${companyId}`, {
+        headers: getAuthHeaders()
+      });
       const data = await response.json();
 
       if (data.success) {

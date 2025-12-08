@@ -18,6 +18,7 @@ import TrialBalanceTab from "./tabs/TrialBalanceTab";
 import JournalEntriesTab from "./tabs/JournalEntriesTab";
 import { RecurringTemplatesTab } from "./tabs/RecurringTemplatesTab";
 import GLReconciliationTab from "./tabs/GLReconciliationTab";
+import { API_URL, getAuthHeaders } from "../../services/api";
 
 type GLTab = "ledger" | "trial-balance" | "journal-entries" | "recurring-templates" | "reconciliation";
 type View = "group-selection" | "company-selection" | "gl-workspace";
@@ -63,13 +64,13 @@ const GLManagement = () => {
     endDate: string;
   } | null>(null);
 
-  const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
-
   // Load consolidation groups
   useEffect(() => {
     const loadGroups = async () => {
       try {
-        const response = await fetch(`${API_URL}/api/companies/consolidation-groups`);
+        const response = await fetch(`${API_URL}/api/companies/consolidation-groups`, {
+          headers: getAuthHeaders()
+        });
         const data = await response.json();
         if (data.success && data.consolidationGroups) {
           setGroups(data.consolidationGroups);
@@ -88,7 +89,9 @@ const GLManagement = () => {
   useEffect(() => {
     const loadCompanies = async () => {
       try {
-        const response = await fetch(`${API_URL}/api/companies`);
+        const response = await fetch(`${API_URL}/api/companies`, {
+          headers: getAuthHeaders()
+        });
         const data = await response.json();
         if (data.success && data.companies) {
           setAllCompanies(data.companies);
@@ -115,7 +118,8 @@ const GLManagement = () => {
         if (!group) return;
 
         const response = await fetch(
-          `${API_URL}/api/companies/${group.parentCompanyId}/relationships`
+          `${API_URL}/api/companies/${group.parentCompanyId}/relationships`,
+          { headers: getAuthHeaders() }
         );
         if (response.ok) {
           const data = await response.json();

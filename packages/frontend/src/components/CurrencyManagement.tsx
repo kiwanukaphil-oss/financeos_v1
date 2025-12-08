@@ -19,8 +19,9 @@ import {
   Download,
   Upload,
 } from "lucide-react";
+import { API_URL, getAuthHeaders } from "../services/api";
 
-const API_BASE = "http://localhost:3001/api";
+const API_BASE = `${API_URL}/api`;
 
 interface ExchangeRate {
   id: string;
@@ -319,7 +320,7 @@ const CurrencyManagement = () => {
   const fetchExchangeRates = async () => {
     setLoading(true);
     try {
-      const response = await fetch(`${API_BASE}/companies/exchange-rates`);
+      const response = await fetch(`${API_BASE}/companies/exchange-rates`, { headers: getAuthHeaders() });
       const data = await response.json();
       setExchangeRates(data.exchangeRates || []);
     } catch (error) {
@@ -443,7 +444,7 @@ const CurrencyManagement = () => {
           `${API_BASE}/companies/exchange-rates/${editingRate.id}`,
           {
             method: "PUT",
-            headers: { "Content-Type": "application/json" },
+            headers: getAuthHeaders(),
             body: JSON.stringify(submitData),
           }
         );
@@ -455,7 +456,7 @@ const CurrencyManagement = () => {
         // Create new rate
         const response = await fetch(`${API_BASE}/companies/exchange-rates`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify(submitData),
         });
         if (response.ok) {
@@ -540,6 +541,7 @@ const CurrencyManagement = () => {
         `${API_BASE}/companies/exchange-rates/${rateId}`,
         {
           method: "DELETE",
+          headers: getAuthHeaders(),
         }
       );
 
@@ -570,7 +572,7 @@ const CurrencyManagement = () => {
         `${API_BASE}/companies/exchange-rates/auto-calculate-average`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify({}),
         }
       );
@@ -621,8 +623,11 @@ const CurrencyManagement = () => {
     formData.append('overwriteMode', overwriteMode.toString());
 
     try {
+      const headers = getAuthHeaders();
+      delete (headers as any)["Content-Type"]; // Let browser set Content-Type for FormData
       const response = await fetch(`${API_BASE}/companies/exchange-rates/validate-upload`, {
         method: 'POST',
+        headers,
         body: formData,
       });
 
@@ -650,8 +655,11 @@ const CurrencyManagement = () => {
     formData.append('overwriteMode', overwriteMode.toString());
 
     try {
+      const uploadHeaders = getAuthHeaders();
+      delete (uploadHeaders as any)["Content-Type"]; // Let browser set Content-Type for FormData
       const response = await fetch(`${API_BASE}/companies/exchange-rates/bulk-upload`, {
         method: 'POST',
+        headers: uploadHeaders,
         body: formData,
       });
 

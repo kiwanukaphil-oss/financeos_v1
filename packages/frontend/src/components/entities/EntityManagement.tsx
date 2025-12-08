@@ -27,6 +27,9 @@ import {
   ArrowRight,
 } from "lucide-react";
 
+// API utilities
+import { API_URL, getAuthHeaders } from "../../services/api";
+
 // Hooks
 import { useEntities, useEntityStats } from "./hooks/useEntities";
 
@@ -148,7 +151,9 @@ const EntityManagement: React.FC<EntityManagementProps> = ({
   const fetchAccounts = async () => {
     if (!companyId) return;
     try {
-      const response = await fetch(`/api/companies/${companyId}/accounts`);
+      const response = await fetch(`${API_URL}/api/companies/${companyId}/accounts`, {
+        headers: getAuthHeaders(),
+      });
       const data = await response.json();
       if (data.accounts) {
         setAccounts(
@@ -166,7 +171,9 @@ const EntityManagement: React.FC<EntityManagementProps> = ({
 
   const fetchCompanies = async () => {
     try {
-      const response = await fetch("/api/companies");
+      const response = await fetch(`${API_URL}/api/companies`, {
+        headers: getAuthHeaders(),
+      });
       const data = await response.json();
       if (data.companies) {
         setCompanies(
@@ -228,7 +235,9 @@ const EntityManagement: React.FC<EntityManagementProps> = ({
   // Import handlers
   const handleDownloadTemplate = async () => {
     try {
-      const response = await fetch("/api/entities/import/template");
+      const response = await fetch(`${API_URL}/api/entities/import/template`, {
+        headers: getAuthHeaders(),
+      });
       if (!response.ok) {
         throw new Error("Failed to download template");
       }
@@ -255,8 +264,12 @@ const EntityManagement: React.FC<EntityManagementProps> = ({
       formData.append("file", importFile);
       formData.append("companyId", companyId);
 
-      const response = await fetch("/api/entities/import/preview", {
+      const headers = getAuthHeaders();
+      delete (headers as any)["Content-Type"]; // Let browser set Content-Type for FormData
+
+      const response = await fetch(`${API_URL}/api/entities/import/preview`, {
         method: "POST",
+        headers,
         body: formData,
       });
 
@@ -283,8 +296,12 @@ const EntityManagement: React.FC<EntityManagementProps> = ({
       formData.append("file", importFile);
       formData.append("companyId", companyId);
 
-      const response = await fetch("/api/entities/import/apply", {
+      const headers = getAuthHeaders();
+      delete (headers as any)["Content-Type"]; // Let browser set Content-Type for FormData
+
+      const response = await fetch(`${API_URL}/api/entities/import/apply`, {
         method: "POST",
+        headers,
         body: formData,
       });
 

@@ -6,8 +6,7 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys, invalidateAdvanceQueries } from '../lib/queryClient';
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+import { API_URL, getAuthHeaders } from '../services/api';
 
 // Types
 export interface SalaryAdvance {
@@ -61,7 +60,10 @@ export const useSalaryAdvances = (companyId: string) => {
       if (!companyId) throw new Error('Company ID is required');
 
       const response = await fetch(
-        `${API_URL}/api/payroll/advances/company/${companyId}`
+        `${API_URL}/api/payroll/advances/company/${companyId}`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
 
       if (!response.ok) throw new Error('Failed to fetch salary advances');
@@ -88,7 +90,10 @@ export const useSalaryAdvanceStats = (companyId: string) => {
       if (!companyId) throw new Error('Company ID is required');
 
       const response = await fetch(
-        `${API_URL}/api/payroll/advances/stats/${companyId}`
+        `${API_URL}/api/payroll/advances/stats/${companyId}`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
 
       if (!response.ok) throw new Error('Failed to fetch advance stats');
@@ -114,7 +119,9 @@ export const useSalaryAdvance = (advanceId: string) => {
     queryFn: async () => {
       if (!advanceId) throw new Error('Advance ID is required');
 
-      const response = await fetch(`${API_URL}/api/payroll/advances/${advanceId}`);
+      const response = await fetch(`${API_URL}/api/payroll/advances/${advanceId}`, {
+        headers: getAuthHeaders(),
+      });
 
       if (!response.ok) throw new Error('Failed to fetch salary advance');
 
@@ -139,7 +146,10 @@ export const useRepaymentSchedule = (advanceId: string) => {
       if (!advanceId) throw new Error('Advance ID is required');
 
       const response = await fetch(
-        `${API_URL}/api/payroll/advances/${advanceId}/schedule`
+        `${API_URL}/api/payroll/advances/${advanceId}/schedule`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
 
       if (!response.ok) throw new Error('Failed to fetch repayment schedule');
@@ -177,7 +187,7 @@ export const useCreateSalaryAdvance = () => {
     }) => {
       const response = await fetch(`${API_URL}/api/payroll/advances`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(advanceData),
       });
 
@@ -210,7 +220,7 @@ export const useUpdateSalaryAdvance = () => {
     }: Partial<SalaryAdvance> & { id: string; companyId: string }) => {
       const response = await fetch(`${API_URL}/api/payroll/advances/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(advanceData),
       });
 
@@ -243,6 +253,7 @@ export const useDeleteSalaryAdvance = () => {
     mutationFn: async ({ id, companyId }: { id: string; companyId: string }) => {
       const response = await fetch(`${API_URL}/api/payroll/advances/${id}`, {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
 
       if (!response.ok) throw new Error('Failed to delete salary advance');

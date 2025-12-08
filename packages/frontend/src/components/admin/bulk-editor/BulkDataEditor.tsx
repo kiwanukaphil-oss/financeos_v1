@@ -23,8 +23,9 @@ import {
 } from "lucide-react";
 import { FilterBuilder, FilterCondition, FieldDefinition } from "./FilterBuilder";
 import { formatDate } from "../../../utils/dateUtils";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 
-const API_BASE = "http://localhost:3001/api";
+const API_BASE = `${API_URL}/api`;
 
 interface TransactionLine {
   id: string;
@@ -177,7 +178,7 @@ const BulkDataEditor: React.FC = () => {
 
   const fetchCompanies = async () => {
     try {
-      const response = await fetch(`${API_BASE}/companies`);
+      const response = await fetch(`${API_BASE}/companies`, { headers: getAuthHeaders() });
       if (!response.ok) {
         throw new Error(`Failed to fetch companies: ${response.status}`);
       }
@@ -198,7 +199,8 @@ const BulkDataEditor: React.FC = () => {
     if (!selectedCompanyId) return;
     try {
       const response = await fetch(
-        `${API_BASE}/admin/bulk-editor/stats?companyId=${selectedCompanyId}`
+        `${API_BASE}/admin/bulk-editor/stats?companyId=${selectedCompanyId}`,
+        { headers: getAuthHeaders() }
       );
       if (!response.ok) {
         throw new Error(`Failed to fetch stats: ${response.status}`);
@@ -216,7 +218,8 @@ const BulkDataEditor: React.FC = () => {
     if (!selectedCompanyId) return;
     try {
       const response = await fetch(
-        `${API_BASE}/admin/bulk-editor/entities?companyId=${selectedCompanyId}`
+        `${API_BASE}/admin/bulk-editor/entities?companyId=${selectedCompanyId}`,
+        { headers: getAuthHeaders() }
       );
       if (!response.ok) {
         throw new Error(`Failed to fetch entities: ${response.status}`);
@@ -255,7 +258,8 @@ const BulkDataEditor: React.FC = () => {
       }
 
       const response = await fetch(
-        `${API_BASE}/admin/bulk-editor/transaction-lines?${params}`
+        `${API_BASE}/admin/bulk-editor/transaction-lines?${params}`,
+        { headers: getAuthHeaders() }
       );
 
       if (!response.ok) {
@@ -379,7 +383,7 @@ const BulkDataEditor: React.FC = () => {
 
       const response = await fetch(`${API_BASE}/admin/bulk-editor/transaction-lines/bulk`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify(requestBody),
       });
 
@@ -436,7 +440,7 @@ const BulkDataEditor: React.FC = () => {
     try {
       const response = await fetch(`${API_BASE}/admin/bulk-editor/transaction-lines/bulk`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           lineIds: [lineId],
           updates: [{ field: dbField, value: editingValue || null }],
@@ -508,7 +512,7 @@ const BulkDataEditor: React.FC = () => {
         params.append("filters", JSON.stringify(filterData));
       }
 
-      const response = await fetch(`${API_BASE}/admin/bulk-editor/export?${params}`);
+      const response = await fetch(`${API_BASE}/admin/bulk-editor/export?${params}`, { headers: getAuthHeaders() });
 
       if (!response.ok) {
         const error = await response.json();
@@ -547,8 +551,11 @@ const BulkDataEditor: React.FC = () => {
       formData.append("file", importFile);
       formData.append("companyId", selectedCompanyId);
 
+      const headers = getAuthHeaders();
+      delete (headers as any)["Content-Type"]; // Let browser set for FormData
       const response = await fetch(`${API_BASE}/admin/bulk-editor/import/preview`, {
         method: "POST",
+        headers,
         body: formData,
       });
 
@@ -581,8 +588,11 @@ const BulkDataEditor: React.FC = () => {
       formData.append("file", importFile);
       formData.append("companyId", selectedCompanyId);
 
+      const applyHeaders = getAuthHeaders();
+      delete (applyHeaders as any)["Content-Type"]; // Let browser set for FormData
       const response = await fetch(`${API_BASE}/admin/bulk-editor/import/apply`, {
         method: "POST",
+        headers: applyHeaders,
         body: formData,
       });
 

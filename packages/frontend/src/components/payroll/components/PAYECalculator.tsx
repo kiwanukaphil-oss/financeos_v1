@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from "react";
 import { Calculator, TrendingUp, Info, AlertCircle } from "lucide-react";
 import { useToast } from "../../ui/toast";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 
 interface PAYEResult {
   grossSalary: number;
@@ -47,8 +48,6 @@ const PAYECalculator: React.FC<PAYECalculatorProps> = ({ selectedCompanyId }) =>
   const [loadingConfig, setLoadingConfig] = useState(false);
   const [jurisdiction, setJurisdiction] = useState<string>("");
 
-  const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
-
   // Load company details and tax configuration
   useEffect(() => {
     const loadTaxConfiguration = async () => {
@@ -57,7 +56,9 @@ const PAYECalculator: React.FC<PAYECalculatorProps> = ({ selectedCompanyId }) =>
       setLoadingConfig(true);
       try {
         // Get company details to find jurisdiction
-        const companyResponse = await fetch(`${API_URL}/api/companies/${selectedCompanyId}`);
+        const companyResponse = await fetch(`${API_URL}/api/companies/${selectedCompanyId}`, {
+          headers: getAuthHeaders()
+        });
         const companyData = await companyResponse.json();
 
         if (companyData.success && companyData.company) {
@@ -67,7 +68,8 @@ const PAYECalculator: React.FC<PAYECalculatorProps> = ({ selectedCompanyId }) =>
           // Get active PAYE tax configuration for this jurisdiction
           // Note: PAYE configurations are stored as taxType="income_tax"
           const configResponse = await fetch(
-            `${API_URL}/api/admin/tax-configurations?jurisdiction=${companyJurisdiction}&taxType=income_tax&isActive=true`
+            `${API_URL}/api/admin/tax-configurations?jurisdiction=${companyJurisdiction}&taxType=income_tax&isActive=true`,
+            { headers: getAuthHeaders() }
           );
           const configData = await configResponse.json();
 
@@ -125,7 +127,7 @@ const PAYECalculator: React.FC<PAYECalculatorProps> = ({ selectedCompanyId }) =>
     try {
       const response = await fetch(`${API_URL}/api/payroll/calculate-paye`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           grossSalary: Number(grossSalary),
           includeNSSF,

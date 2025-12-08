@@ -26,8 +26,9 @@ import {
 import { ScrollArea } from "./ui/scroll-area";
 import { Progress } from "./ui/progress";
 import { formatDate } from "../utils/dateUtils";
+import { API_URL, getAuthHeaders, apiFetch } from "../services/api";
 
-const API_BASE = "http://localhost:3001/api";
+const API_BASE = `${API_URL}/api`;
 const POLLING_INTERVAL = 5000; // Poll every 5 seconds
 
 interface Company {
@@ -133,7 +134,8 @@ const GLUpload = () => {
     const intervalId = setInterval(async () => {
       try {
         const response = await fetch(
-          `${API_BASE}/gl-upload/batches/${processingBatchId}/status`
+          `${API_BASE}/gl-upload/batches/${processingBatchId}/status`,
+          { headers: getAuthHeaders() }
         );
         if (!response.ok) throw new Error("Failed to fetch batch status");
 
@@ -179,7 +181,8 @@ const GLUpload = () => {
           // Fetch the new accounts report and open the modal
           console.log(`🔍 Fetching new accounts for batch: ${processingBatchId}`);
           const newAccountsResponse = await fetch(
-            `${API_BASE}/gl-upload/batches/${processingBatchId}/new-accounts`
+            `${API_BASE}/gl-upload/batches/${processingBatchId}/new-accounts`,
+            { headers: getAuthHeaders() }
           );
           if (newAccountsResponse.ok) {
             const newAccountsData = await newAccountsResponse.json();
@@ -210,7 +213,7 @@ const GLUpload = () => {
 
   const fetchCompanies = async () => {
     try {
-      const response = await fetch(`${API_BASE}/companies`);
+      const response = await fetch(`${API_BASE}/companies`, { headers: getAuthHeaders() });
       const data = await response.json();
       setCompanies(data.companies || []);
       if (data.companies?.length > 0) {
@@ -223,7 +226,7 @@ const GLUpload = () => {
 
   const fetchUploads = async () => {
     try {
-      const response = await fetch(`${API_BASE}/gl-upload/upload/history`);
+      const response = await fetch(`${API_BASE}/gl-upload/upload/history`, { headers: getAuthHeaders() });
       if (response.ok) {
         const data = await response.json();
         setUploads(data.uploads || []);
@@ -240,7 +243,8 @@ const GLUpload = () => {
     setExpenseReport(null);
     try {
       const response = await fetch(
-        `${API_BASE}/gl-upload/reports/expense-by-function?period=${reportPeriod}&companyId=${selectedCompany}`
+        `${API_BASE}/gl-upload/reports/expense-by-function?period=${reportPeriod}&companyId=${selectedCompany}`,
+        { headers: getAuthHeaders() }
       );
       if (!response.ok) throw new Error("Failed to fetch report.");
       const data = await response.json();
@@ -295,12 +299,11 @@ const GLUpload = () => {
       formData.append("glFile", file);
       formData.append("companyId", selectedCompany); // ← This is the key change
 
+      const headers = getAuthHeaders();
+      delete (headers as any)["Content-Type"]; // Let browser set Content-Type for FormData
       const response = await fetch(`${API_BASE}/gl-upload/upload`, {
         method: "POST",
-        headers: {
-          // Add authentication headers if you implement JWT/session auth
-          // 'Authorization': `Bearer ${userToken}`,
-        },
+        headers,
         body: formData,
       });
 
@@ -336,7 +339,7 @@ const GLUpload = () => {
         `${API_BASE}/gl-upload/batches/${newAccountApproval.batchId}/approve-accounts`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify({ approvalStatus: status }),
         }
       );
@@ -366,6 +369,7 @@ const GLUpload = () => {
         `${API_BASE}/gl-upload/batches/${uploadBatchId}/report`,
         {
           method: "GET",
+          headers: getAuthHeaders(),
         }
       );
 
@@ -403,6 +407,7 @@ const GLUpload = () => {
         `${API_BASE}/gl-upload/batches/${uploadBatchId}`,
         {
           method: "DELETE",
+          headers: getAuthHeaders(),
         }
       );
 
@@ -428,6 +433,7 @@ const GLUpload = () => {
         `${API_BASE}/gl-upload/batches/${rollbackConfirm.batchId}`,
         {
           method: "DELETE",
+          headers: getAuthHeaders(),
         }
       );
 
@@ -574,7 +580,7 @@ const GLUpload = () => {
         try {
           await fetch(
             `${API_BASE}/gl-upload/batches/${newAccountApproval.batchId}/cancel`,
-            { method: "POST" }
+            { method: "POST", headers: getAuthHeaders() }
           );
           console.log(`Batch ${newAccountApproval.batchId} cancelled due to modal close`);
         } catch (error) {

@@ -10,6 +10,7 @@ import {
   Calendar,
 } from "lucide-react";
 import { useToast } from "../../ui/toast";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 
 interface ReconciliationResult {
   companyId: string;
@@ -58,8 +59,6 @@ const PayrollReconciliation: React.FC<PayrollReconciliationProps> = ({ selectedC
   const [selectedPeriod, setSelectedPeriod] = useState<string>("");
   const [payrollAccountCode, setPayrollAccountCode] = useState<string>("");
 
-  const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
-
   // Generate period options (last 12 months)
   const getPeriodOptions = () => {
     const periods = [];
@@ -87,7 +86,7 @@ const PayrollReconciliation: React.FC<PayrollReconciliationProps> = ({ selectedC
     try {
       const response = await fetch(`${API_URL}/api/payroll/reconcile`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           companyId: selectedCompanyId,
           period: selectedPeriod,
@@ -130,7 +129,8 @@ const PayrollReconciliation: React.FC<PayrollReconciliationProps> = ({ selectedC
 
     try {
       const response = await fetch(
-        `${API_URL}/api/payroll/reconciliation/history?companyId=${selectedCompanyId}`
+        `${API_URL}/api/payroll/reconciliation/history?companyId=${selectedCompanyId}`,
+        { headers: getAuthHeaders() }
       );
       const data = await response.json();
 

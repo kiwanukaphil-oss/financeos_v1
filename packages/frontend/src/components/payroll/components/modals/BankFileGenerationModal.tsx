@@ -11,8 +11,7 @@
 import React, { useState, useEffect } from "react";
 import { X, AlertCircle, CheckCircle, Download, FileText, AlertTriangle } from "lucide-react";
 import { useToast } from "../../../ui/toast";
-
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
+import { API_URL, getAuthHeaders } from "../../../../services/api";
 
 interface ValidationError {
   category: string;
@@ -97,7 +96,7 @@ const BankFileGenerationModal: React.FC<BankFileGenerationModalProps> = ({
     try {
       const response = await fetch(`${API_URL}/api/payroll/validate-bank-file-generation`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ companyId, period }),
       });
 
@@ -142,7 +141,7 @@ const BankFileGenerationModal: React.FC<BankFileGenerationModalProps> = ({
     try {
       const response = await fetch(`${API_URL}/api/payroll/generate-bank-files`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ companyId, period, userId }),
       });
 
@@ -173,7 +172,9 @@ const BankFileGenerationModal: React.FC<BankFileGenerationModalProps> = ({
 
   const handleDownload = async (fileId: string, fileName: string) => {
     try {
-      const response = await fetch(`${API_URL}/api/payroll/download-bank-file/${fileId}`);
+      const response = await fetch(`${API_URL}/api/payroll/download-bank-file/${fileId}`, {
+        headers: getAuthHeaders()
+      });
 
       if (response.ok) {
         const blob = await response.blob();
@@ -210,7 +211,7 @@ const BankFileGenerationModal: React.FC<BankFileGenerationModalProps> = ({
     try {
       const response = await fetch(`${API_URL}/api/payroll/mark-bank-file-uploaded/${fileId}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ userId }),
       });
 

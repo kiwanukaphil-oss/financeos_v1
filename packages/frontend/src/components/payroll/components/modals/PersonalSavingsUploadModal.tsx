@@ -2,6 +2,7 @@
 import React, { useState } from "react";
 import { X, Upload, Download, AlertCircle, CheckCircle, FileSpreadsheet } from "lucide-react";
 import { useToast } from "../../../ui/toast";
+import { API_URL, getAuthHeaders } from "../../../../services/api";
 
 interface PersonalSavingsUploadModalProps {
   isOpen: boolean;
@@ -35,8 +36,6 @@ const PersonalSavingsUploadModal: React.FC<PersonalSavingsUploadModalProps> = ({
   const [uploadResult, setUploadResult] = useState<UploadResult | null>(null);
   const [downloadingTemplate, setDownloadingTemplate] = useState(false);
 
-  const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
-
   // Format period as full month name (e.g., "December 2025")
   const formatPeriodDisplay = (period: string): string => {
     const [year, month] = period.split('-');
@@ -56,7 +55,8 @@ const PersonalSavingsUploadModal: React.FC<PersonalSavingsUploadModalProps> = ({
     setDownloadingTemplate(true);
     try {
       const response = await fetch(
-        `${API_URL}/api/payroll/personal-savings/template/${companyId}/${period}`
+        `${API_URL}/api/payroll/personal-savings/template/${companyId}/${period}`,
+        { headers: getAuthHeaders() }
       );
 
       if (!response.ok) {
@@ -117,10 +117,20 @@ const PersonalSavingsUploadModal: React.FC<PersonalSavingsUploadModalProps> = ({
       formData.append("period", period);
       formData.append("uploadedBy", "current-user"); // TODO: Get from auth context
 
+      const authHeaders = getAuthHeaders();
+      // Remove Content-Type for FormData - browser will set it automatically
+      const headers: HeadersInit = {};
+      for (const [key, value] of Object.entries(authHeaders)) {
+        if (key !== "Content-Type") {
+          headers[key] = value;
+        }
+      }
+
       const response = await fetch(
         `${API_URL}/api/payroll/personal-savings/bulk-upload`,
         {
           method: "POST",
+          headers,
           body: formData,
         }
       );

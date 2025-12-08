@@ -4,8 +4,7 @@ import { X, AlertCircle } from "lucide-react";
 import { employeeSchema } from "../../validation/schemas";
 import { useToast } from "../../../ui/toast";
 import type { z } from "zod";
-
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
+import { API_URL, getAuthHeaders } from "../../../../services/api";
 
 interface Bank {
   id: string;
@@ -82,7 +81,7 @@ const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
         ? `${API_URL}/api/payroll/banks?country=${encodeURIComponent(companyJurisdiction)}`
         : `${API_URL}/api/payroll/banks`;
 
-      const response = await fetch(url);
+      const response = await fetch(url, { headers: getAuthHeaders() });
       if (response.ok) {
         const data = await response.json();
         setBanks(data.banks || []);

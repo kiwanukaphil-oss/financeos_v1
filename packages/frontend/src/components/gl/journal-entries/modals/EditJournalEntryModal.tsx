@@ -3,6 +3,7 @@
 
 import React, { useState } from "react";
 import { X, Plus, Trash2 } from "lucide-react";
+import { API_URL, getAuthHeaders } from "../../../../services/api";
 import { formatCurrency } from "../../../../utils/currencyUtils";
 import { Account, JournalLine, JournalEntry, Entity } from "../types";
 import { API_BASE, parseAmount, formatAmountInput, formatAmountForEdit } from "../utils";
@@ -143,7 +144,7 @@ export const EditJournalEntryModal: React.FC<EditJournalEntryModalProps> = ({
     try {
       const response = await fetch(`${API_BASE}/journal-entries/${entry.id}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           transactionDate,
           referenceNumber,

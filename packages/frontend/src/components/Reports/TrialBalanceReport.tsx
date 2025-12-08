@@ -8,8 +8,9 @@ import {
   BarChartHorizontal,
   Download,
 } from "lucide-react";
+import { API_URL, getAuthHeaders } from "../../services/api";
 
-const API_BASE = "http://localhost:3001/api";
+const API_BASE = `${API_URL}/api`;
 
 // --- Interfaces ---
 interface Company {
@@ -43,7 +44,9 @@ const TrialBalanceReport = () => {
     // Fetch companies on initial component mount
     const fetchCompanies = async () => {
       try {
-        const response = await fetch(`${API_BASE}/companies`);
+        const response = await fetch(`${API_BASE}/companies`, {
+          headers: getAuthHeaders(),
+        });
         const data = await response.json();
         if (data.companies && data.companies.length > 0) {
           setCompanies(data.companies);
@@ -87,7 +90,10 @@ const TrialBalanceReport = () => {
       })();
 
       const response = await fetch(
-        `${API_BASE}/gl-upload/reports/trial-balance?period=${periodParam}&companyId=${selectedCompany}&includeZero=${showZero}`
+        `${API_BASE}/gl-upload/reports/trial-balance?period=${periodParam}&companyId=${selectedCompany}&includeZero=${showZero}`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
       if (!response.ok) {
         const errorData = await response.json();

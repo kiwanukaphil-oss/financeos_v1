@@ -18,6 +18,7 @@ import { Button } from "../../ui/button";
 import { Badge } from "../../ui/badge";
 import { useToast } from "../../ui/toast";
 import { ScheduleTableSkeleton } from "./skeletons/PayrollSkeletons";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 
 interface SalaryAdvance {
   id: string;
@@ -64,7 +65,6 @@ const SalaryAdvanceDetail: React.FC<SalaryAdvanceDetailProps> = ({
   onEdit,
 }) => {
   const { addToast } = useToast();
-  const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
   const [schedule, setSchedule] = useState<RepaymentScheduleItem[]>([]);
   const [loadingSchedule, setLoadingSchedule] = useState(false);
@@ -79,7 +79,8 @@ const SalaryAdvanceDetail: React.FC<SalaryAdvanceDetailProps> = ({
     setLoadingSchedule(true);
     try {
       const response = await fetch(
-        `${API_URL}/api/payroll/advances/${advance.id}/schedule`
+        `${API_URL}/api/payroll/advances/${advance.id}/schedule`,
+        { headers: getAuthHeaders() }
       );
       const data = await response.json();
 
@@ -149,6 +150,7 @@ const SalaryAdvanceDetail: React.FC<SalaryAdvanceDetailProps> = ({
     try {
       const response = await fetch(`${API_URL}/api/payroll/advances/${advance.id}`, {
         method: "DELETE",
+        headers: getAuthHeaders(),
       });
 
       const data = await response.json();

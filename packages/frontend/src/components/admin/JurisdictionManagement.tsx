@@ -55,9 +55,10 @@ interface Statistics {
   byRegion: { region: string; count: number }[];
 }
 
+import { API_URL, getAuthHeaders } from "../../services/api";
+
 const JurisdictionManagement: React.FC = () => {
   const { addToast } = useToast();
-  const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
   const [jurisdictions, setJurisdictions] = useState<Jurisdiction[]>([]);
   const [statistics, setStatistics] = useState<Statistics | null>(null);
@@ -88,7 +89,9 @@ const JurisdictionManagement: React.FC = () => {
         params.append("searchTerm", searchTerm);
       }
 
-      const response = await fetch(`${API_URL}/api/admin/jurisdictions?${params}`);
+      const response = await fetch(`${API_URL}/api/admin/jurisdictions?${params}`, {
+        headers: getAuthHeaders()
+      });
       const data = await response.json();
 
       if (data.success) {
@@ -113,7 +116,9 @@ const JurisdictionManagement: React.FC = () => {
 
   const loadStatistics = async () => {
     try {
-      const response = await fetch(`${API_URL}/api/admin/jurisdictions/statistics`);
+      const response = await fetch(`${API_URL}/api/admin/jurisdictions/statistics`, {
+        headers: getAuthHeaders()
+      });
       const data = await response.json();
 
       if (data.success) {
@@ -136,6 +141,7 @@ const JurisdictionManagement: React.FC = () => {
     try {
       const response = await fetch(`${API_URL}/api/admin/jurisdictions/${jurisdiction.id}`, {
         method: "DELETE",
+        headers: getAuthHeaders(),
       });
 
       const data = await response.json();

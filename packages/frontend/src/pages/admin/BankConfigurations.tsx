@@ -6,8 +6,7 @@
 
 import React, { useState, useEffect } from "react";
 import { Building2, Plus, Edit, Trash2, Check, X } from "lucide-react";
-
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
+import { API_URL, getAuthHeaders } from "../../services/api";
 
 interface Bank {
   id: string;
@@ -39,7 +38,9 @@ const BankConfigurations: React.FC = () => {
   const fetchBanks = async () => {
     setLoading(true);
     try {
-      const response = await fetch(`${API_URL}/api/payroll/banks`);
+      const response = await fetch(`${API_URL}/api/payroll/banks`, {
+        headers: getAuthHeaders()
+      });
       if (response.ok) {
         const data = await response.json();
         setBanks(data.banks || []);
@@ -61,7 +62,7 @@ const BankConfigurations: React.FC = () => {
     try {
       const response = await fetch(`${API_URL}/api/payroll/banks`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify(formData),
       });
 
@@ -84,7 +85,7 @@ const BankConfigurations: React.FC = () => {
     try {
       const response = await fetch(`${API_URL}/api/payroll/banks/${bankId}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify(updates),
       });
 
@@ -110,6 +111,7 @@ const BankConfigurations: React.FC = () => {
     try {
       const response = await fetch(`${API_URL}/api/payroll/banks/${bankId}`, {
         method: "DELETE",
+        headers: getAuthHeaders(),
       });
 
       if (response.ok) {

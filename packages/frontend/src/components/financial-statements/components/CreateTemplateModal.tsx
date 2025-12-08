@@ -3,6 +3,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { X, FileSpreadsheet, Building2, Users, Loader2 } from 'lucide-react';
+import { API_URL, getAuthHeaders } from '../../../services/api';
 
 import {
   FSTemplateType,
@@ -52,14 +53,18 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
       setLoading(true);
       try {
         // Fetch companies
-        const companiesRes = await fetch('http://localhost:3001/api/companies');
+        const companiesRes = await fetch(`${API_URL}/api/companies`, {
+          headers: getAuthHeaders(),
+        });
         const companiesData = await companiesRes.json();
         if (companiesData.success) {
           setCompanies(companiesData.companies || []);
         }
 
         // Fetch consolidation groups
-        const groupsRes = await fetch('http://localhost:3001/api/gl-upload/consolidation-groups');
+        const groupsRes = await fetch(`${API_URL}/api/gl-upload/consolidation-groups`, {
+          headers: getAuthHeaders(),
+        });
         const groupsData = await groupsRes.json();
         if (groupsData.success) {
           setGroups(groupsData.groups || []);

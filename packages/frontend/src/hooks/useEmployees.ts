@@ -7,8 +7,7 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys, invalidateEmployeeQueries } from '../lib/queryClient';
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+import { API_URL, getAuthHeaders } from '../services/api';
 
 // Types
 export interface Employee {
@@ -78,7 +77,9 @@ export const useEmployees = (
         params.append('expenseClassification', filters.expenseClassification);
       }
 
-      const response = await fetch(`${API_URL}/api/payroll/employees?${params}`);
+      const response = await fetch(`${API_URL}/api/payroll/employees?${params}`, {
+        headers: getAuthHeaders(),
+      });
       if (!response.ok) throw new Error('Failed to fetch employees');
 
       const data = await response.json();
@@ -101,7 +102,10 @@ export const useEmployeeStats = (companyId: string) => {
       if (!companyId) throw new Error('Company ID is required');
 
       const response = await fetch(
-        `${API_URL}/api/payroll/employees/stats/${companyId}`
+        `${API_URL}/api/payroll/employees/stats/${companyId}`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
       if (!response.ok) throw new Error('Failed to fetch employee stats');
 
@@ -122,7 +126,9 @@ export const useEmployee = (employeeId: string) => {
   return useQuery({
     queryKey: queryKeys.employees.detail(employeeId),
     queryFn: async () => {
-      const response = await fetch(`${API_URL}/api/payroll/employees/${employeeId}`);
+      const response = await fetch(`${API_URL}/api/payroll/employees/${employeeId}`, {
+        headers: getAuthHeaders(),
+      });
       if (!response.ok) throw new Error('Failed to fetch employee');
 
       const data = await response.json();
@@ -144,7 +150,7 @@ export const useCreateEmployee = () => {
     mutationFn: async (employeeData: Partial<Employee> & { companyId: string }) => {
       const response = await fetch(`${API_URL}/api/payroll/employees`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(employeeData),
       });
 
@@ -176,7 +182,7 @@ export const useUpdateEmployee = () => {
     }: Partial<Employee> & { id: string; companyId: string }) => {
       const response = await fetch(`${API_URL}/api/payroll/employees/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(employeeData),
       });
 
@@ -207,6 +213,7 @@ export const useDeleteEmployee = () => {
     mutationFn: async ({ id, companyId }: { id: string; companyId: string }) => {
       const response = await fetch(`${API_URL}/api/payroll/employees/${id}`, {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
 
       if (!response.ok) throw new Error('Failed to delete employee');
@@ -240,6 +247,7 @@ export const useBulkUploadEmployees = () => {
 
       const response = await fetch(`${API_URL}/api/payroll/employees/bulk-upload`, {
         method: 'POST',
+        headers: getAuthHeaders(),
         body: formData,
       });
 

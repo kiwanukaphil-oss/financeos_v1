@@ -9,8 +9,9 @@ import {
   EntityAlias,
   EntityMappingRule,
 } from "../types/entity.types";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 
-const API_BASE = "/api";
+const API_BASE = `${API_URL}/api`;
 
 export const useEntities = (companyId: string | null) => {
   const [entities, setEntities] = useState<Entity[]>([]);
@@ -37,7 +38,9 @@ export const useEntities = (companyId: string | null) => {
           ...(options?.includeInactive && { includeInactive: "true" }),
         });
 
-        const response = await fetch(`${API_BASE}/entities?${params}`);
+        const response = await fetch(`${API_BASE}/entities?${params}`, {
+          headers: getAuthHeaders(),
+        });
         const data = await response.json();
 
         if (!response.ok) {
@@ -62,7 +65,7 @@ export const useEntities = (companyId: string | null) => {
       try {
         const response = await fetch(`${API_BASE}/entities`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify({
             ...formData,
             companyId,
@@ -91,7 +94,7 @@ export const useEntities = (companyId: string | null) => {
       try {
         const response = await fetch(`${API_BASE}/entities/${entityId}`, {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify(formData),
         });
 
@@ -118,6 +121,7 @@ export const useEntities = (companyId: string | null) => {
         const params = permanent ? "?permanent=true" : "";
         const response = await fetch(`${API_BASE}/entities/${entityId}${params}`, {
           method: "DELETE",
+          headers: getAuthHeaders(),
         });
 
         const data = await response.json();
@@ -138,7 +142,9 @@ export const useEntities = (companyId: string | null) => {
 
   const getEntity = useCallback(async (entityId: string): Promise<Entity | null> => {
     try {
-      const response = await fetch(`${API_BASE}/entities/${entityId}`);
+      const response = await fetch(`${API_BASE}/entities/${entityId}`, {
+        headers: getAuthHeaders(),
+      });
       const data = await response.json();
 
       if (!response.ok) {
@@ -158,7 +164,7 @@ export const useEntities = (companyId: string | null) => {
       try {
         const response = await fetch(`${API_BASE}/entities/${entityId}/contacts`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify(contact),
         });
 
@@ -182,7 +188,10 @@ export const useEntities = (companyId: string | null) => {
       try {
         const response = await fetch(
           `${API_BASE}/entities/${entityId}/contacts/${contactId}`,
-          { method: "DELETE" }
+          {
+            method: "DELETE",
+            headers: getAuthHeaders(),
+          }
         );
 
         if (!response.ok) {
@@ -206,7 +215,7 @@ export const useEntities = (companyId: string | null) => {
       try {
         const response = await fetch(`${API_BASE}/entities/${entityId}/aliases`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify(alias),
         });
 
@@ -230,7 +239,10 @@ export const useEntities = (companyId: string | null) => {
       try {
         const response = await fetch(
           `${API_BASE}/entities/${entityId}/aliases/${aliasId}`,
-          { method: "DELETE" }
+          {
+            method: "DELETE",
+            headers: getAuthHeaders(),
+          }
         );
 
         if (!response.ok) {
@@ -277,7 +289,9 @@ export const useEntityStats = (companyId: string | null) => {
 
     setLoading(true);
     try {
-      const response = await fetch(`${API_BASE}/entities/stats?companyId=${companyId}`);
+      const response = await fetch(`${API_BASE}/entities/stats?companyId=${companyId}`, {
+        headers: getAuthHeaders(),
+      });
       const data = await response.json();
 
       if (response.ok) {
@@ -307,7 +321,9 @@ export const useMappingRules = (companyId: string | null) => {
         const params = new URLSearchParams({ companyId });
         if (entityId) params.append("entityId", entityId);
 
-        const response = await fetch(`${API_BASE}/entities/mapping-rules?${params}`);
+        const response = await fetch(`${API_BASE}/entities/mapping-rules?${params}`, {
+          headers: getAuthHeaders(),
+        });
         const data = await response.json();
 
         if (response.ok) {
@@ -329,7 +345,7 @@ export const useMappingRules = (companyId: string | null) => {
       try {
         const response = await fetch(`${API_BASE}/entities/mapping-rules`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify({ ...rule, companyId }),
         });
 
@@ -354,6 +370,7 @@ export const useMappingRules = (companyId: string | null) => {
       try {
         const response = await fetch(`${API_BASE}/entities/mapping-rules/${ruleId}`, {
           method: "DELETE",
+          headers: getAuthHeaders(),
         });
 
         if (!response.ok) {

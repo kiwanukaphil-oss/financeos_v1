@@ -13,6 +13,7 @@ import {
   CheckCircle,
   TrendingDown,
 } from "lucide-react";
+import { API_URL, getAuthHeaders } from "../../services/api";
 import EmployeeList from "./components/EmployeeList";
 import PayrollProcessing from "./components/PayrollProcessing";
 import PayrollReconciliation from "./components/PayrollReconciliation";
@@ -46,13 +47,13 @@ const PayrollManagement = () => {
   const [draftPayrollCount, setDraftPayrollCount] = useState<number>(0);
   const [showPendingModal, setShowPendingModal] = useState(false);
 
-  const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
-
   // Load companies
   useEffect(() => {
     const loadCompanies = async () => {
       try {
-        const response = await fetch(`${API_URL}/api/companies`);
+        const response = await fetch(`${API_URL}/api/companies`, {
+          headers: getAuthHeaders(),
+        });
         const data = await response.json();
         if (data.success && data.companies) {
           setCompanies(data.companies);
@@ -72,7 +73,9 @@ const PayrollManagement = () => {
     if (!selectedCompanyId || view !== "payroll-workspace") return;
 
     try {
-      const response = await fetch(`${API_URL}/api/payroll/status-summary/${selectedCompanyId}`);
+      const response = await fetch(`${API_URL}/api/payroll/status-summary/${selectedCompanyId}`, {
+        headers: getAuthHeaders(),
+      });
       const data = await response.json();
       if (data.success) {
         // Count draft and processed (pending approval) records

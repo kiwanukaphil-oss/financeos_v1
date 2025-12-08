@@ -10,8 +10,9 @@ import {
   RefreshCw,
   AlertCircle,
 } from "lucide-react";
+import { API_URL, getAuthHeaders } from "../services/api";
 
-const API_BASE = "http://localhost:3001/api";
+const API_BASE = `${API_URL}/api`;
 
 interface Company {
   id: string;
@@ -82,10 +83,11 @@ const Dashboard = () => {
     try {
       console.log("🔄 Fetching dashboard data...");
 
+      const headers = getAuthHeaders();
       const [companiesRes, groupsRes, ratesRes] = await Promise.all([
-        fetch(`${API_BASE}/companies`),
-        fetch(`${API_BASE}/companies/consolidation-groups`),
-        fetch(`${API_BASE}/companies/exchange-rates`),
+        fetch(`${API_BASE}/companies`, { headers }),
+        fetch(`${API_BASE}/companies/consolidation-groups`, { headers }),
+        fetch(`${API_BASE}/companies/exchange-rates`, { headers }),
       ]);
 
       // Handle companies
@@ -144,9 +146,7 @@ const Dashboard = () => {
         `${API_BASE}/companies/consolidation-groups/${groupId}/consolidate`,
         {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
+          headers: getAuthHeaders(),
           body: JSON.stringify({ period: "2024-08" }), // Current period
         }
       );

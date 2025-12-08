@@ -3,6 +3,7 @@
 
 import React, { useState, useEffect } from "react";
 import { X, Plus, Trash2, Check } from "lucide-react";
+import { API_URL, getAuthHeaders } from "../../../../services/api";
 import { formatCurrency } from "../../../../utils/currencyUtils";
 import { Account, JournalLine } from "../types";
 import { API_BASE, parseAmount, formatAmountInput } from "../utils";
@@ -50,7 +51,10 @@ export const CreateJournalEntryModal: React.FC<
   const fetchNextReferenceNumber = async () => {
     try {
       const response = await fetch(
-        `${API_BASE}/journal-entries/next-number?companyId=${companyId}&date=${transactionDate}`
+        `${API_BASE}/journal-entries/next-number?companyId=${companyId}&date=${transactionDate}`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
       if (response.ok) {
         const data = await response.json();
@@ -145,7 +149,7 @@ export const CreateJournalEntryModal: React.FC<
     try {
       const response = await fetch(`${API_BASE}/journal-entries`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           companyId,
           transactionDate,

@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from "react";
 import { X, UserPlus, Calendar, DollarSign, CheckCircle, AlertCircle, Search, Filter } from "lucide-react";
 import { useToast } from "../../../ui/toast";
+import { API_URL, getAuthHeaders } from "../../../../services/api";
 
 interface DeductionTemplate {
   id: string;
@@ -61,8 +62,6 @@ const BulkAssignDeductionModal: React.FC<BulkAssignDeductionModalProps> = ({
     errors: Array<{ employeeId: string; error: string }>;
   } | null>(null);
 
-  const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
-
   useEffect(() => {
     if (isOpen && companyId) {
       loadEmployees();
@@ -91,7 +90,9 @@ const BulkAssignDeductionModal: React.FC<BulkAssignDeductionModalProps> = ({
   const loadEmployees = async () => {
     setLoading(true);
     try {
-      const response = await fetch(`${API_URL}/api/payroll/employees?companyId=${companyId}&pageSize=1000`);
+      const response = await fetch(`${API_URL}/api/payroll/employees?companyId=${companyId}&pageSize=1000`, {
+        headers: getAuthHeaders()
+      });
       const data = await response.json();
       if (data.success) {
         setEmployees(data.employees);
@@ -119,7 +120,7 @@ const BulkAssignDeductionModal: React.FC<BulkAssignDeductionModalProps> = ({
     try {
       const response = await fetch(`${API_URL}/api/deductions/bulk-assign`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           templateId: selectedTemplateId,
           employeeIds: Array.from(selectedEmployeeIds),

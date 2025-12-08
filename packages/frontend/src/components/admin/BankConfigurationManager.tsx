@@ -8,8 +8,7 @@ import React, { useState, useEffect } from "react";
 import { Building2, ArrowLeft, Globe, Settings } from "lucide-react";
 import BankConfigurations from "../../pages/admin/BankConfigurations";
 import CompanyPaymentConfiguration from "../../pages/admin/CompanyPaymentConfiguration";
-
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
+import { API_URL, getAuthHeaders } from "../../services/api";
 
 interface Company {
   id: string;
@@ -32,7 +31,9 @@ const BankConfigurationManager: React.FC = () => {
   useEffect(() => {
     const loadCompanies = async () => {
       try {
-        const response = await fetch(`${API_URL}/api/companies`);
+        const response = await fetch(`${API_URL}/api/companies`, {
+          headers: getAuthHeaders()
+        });
         const data = await response.json();
         if (data.success && data.companies) {
           setCompanies(data.companies);

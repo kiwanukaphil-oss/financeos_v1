@@ -26,8 +26,7 @@ import {
   Eye,
 } from "lucide-react";
 import MonthlyPayrollReportModal from "../../components/payroll/components/modals/MonthlyPayrollReportModal";
-
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
+import { API_URL, getAuthHeaders } from "../../services/api";
 
 interface Company {
   id: string;
@@ -94,7 +93,9 @@ const PayrollStatusReport: React.FC<PayrollStatusReportProps> = () => {
 
   const loadCompanies = async () => {
     try {
-      const response = await fetch(`${API_URL}/api/companies`);
+      const response = await fetch(`${API_URL}/api/companies`, {
+        headers: getAuthHeaders()
+      });
       const data = await response.json();
       if (data.success) {
         setCompanies(data.companies || []);
@@ -125,7 +126,8 @@ const PayrollStatusReport: React.FC<PayrollStatusReportProps> = () => {
   const loadPeriodStatuses = async () => {
     try {
       const response = await fetch(
-        `${API_URL}/api/payroll/period-status-summary/${selectedCompanyId}`
+        `${API_URL}/api/payroll/period-status-summary/${selectedCompanyId}`,
+        { headers: getAuthHeaders() }
       );
       const data = await response.json();
       if (data.success) {
@@ -139,7 +141,8 @@ const PayrollStatusReport: React.FC<PayrollStatusReportProps> = () => {
   const loadEmployeeWarnings = async () => {
     try {
       const response = await fetch(
-        `${API_URL}/api/payroll/employee-warnings/${selectedCompanyId}`
+        `${API_URL}/api/payroll/employee-warnings/${selectedCompanyId}`,
+        { headers: getAuthHeaders() }
       );
       const data = await response.json();
       if (data.success) {
@@ -153,7 +156,8 @@ const PayrollStatusReport: React.FC<PayrollStatusReportProps> = () => {
   const loadConfigurationSummary = async () => {
     try {
       const response = await fetch(
-        `${API_URL}/api/payroll/configuration-summary/${selectedCompanyId}`
+        `${API_URL}/api/payroll/configuration-summary/${selectedCompanyId}`,
+        { headers: getAuthHeaders() }
       );
       const data = await response.json();
       if (data.success) {

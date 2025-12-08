@@ -8,6 +8,7 @@ import { Label } from "../../ui/label";
 import { Textarea } from "../../ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui/select";
 import { useToast } from "../../ui/toast";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 
 interface Employee {
   id: string;
@@ -54,7 +55,6 @@ const SalaryAdvanceForm: React.FC<SalaryAdvanceFormProps> = ({
   editingAdvance,
 }) => {
   const { addToast } = useToast();
-  const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
   const isEditMode = !!editingAdvance;
 
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -114,7 +114,8 @@ const SalaryAdvanceForm: React.FC<SalaryAdvanceFormProps> = ({
     setLoadingEmployees(true);
     try {
       const response = await fetch(
-        `${API_URL}/api/payroll/employees?companyId=${companyId}&status=active&pageSize=1000`
+        `${API_URL}/api/payroll/employees?companyId=${companyId}&status=active&pageSize=1000`,
+        { headers: getAuthHeaders() }
       );
       const data = await response.json();
       if (data.success) {
@@ -211,7 +212,7 @@ const SalaryAdvanceForm: React.FC<SalaryAdvanceFormProps> = ({
 
       const response = await fetch(url, {
         method,
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify(requestBody),
       });
 

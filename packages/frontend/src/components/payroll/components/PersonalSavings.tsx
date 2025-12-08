@@ -4,6 +4,7 @@ import { Upload, TrendingDown, Users, DollarSign, Download, Plus, Trash2, ArrowU
 import PersonalSavingsUploadModal from "./modals/PersonalSavingsUploadModal";
 import { useToast } from "../../ui/toast";
 import { PersonalSavingsTableSkeleton } from "./skeletons/PayrollSkeletons";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 
 interface PersonalSavingsProps {
   companyId: string;
@@ -58,8 +59,6 @@ const PersonalSavings: React.FC<PersonalSavingsProps> = ({
   const [comparisonData, setComparisonData] = useState<ComparisonData | null>(null);
   const [showComparison, setShowComparison] = useState(false);
 
-  const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
-
   // Generate period options
   useEffect(() => {
     const currentDate = new Date();
@@ -89,7 +88,10 @@ const PersonalSavings: React.FC<PersonalSavingsProps> = ({
     try {
       // Load deductions
       const deductionsResponse = await fetch(
-        `${API_URL}/api/payroll/personal-savings/${companyId}/${period}`
+        `${API_URL}/api/payroll/personal-savings/${companyId}/${period}`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
       const deductionsData = await deductionsResponse.json();
 
@@ -99,7 +101,10 @@ const PersonalSavings: React.FC<PersonalSavingsProps> = ({
 
       // Load summary
       const summaryResponse = await fetch(
-        `${API_URL}/api/payroll/personal-savings/summary/${companyId}/${period}`
+        `${API_URL}/api/payroll/personal-savings/summary/${companyId}/${period}`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
       const summaryData = await summaryResponse.json();
 
@@ -111,7 +116,10 @@ const PersonalSavings: React.FC<PersonalSavingsProps> = ({
       const previousPeriod = getPreviousPeriod(period);
       if (previousPeriod) {
         const prevResponse = await fetch(
-          `${API_URL}/api/payroll/personal-savings/${companyId}/${previousPeriod}`
+          `${API_URL}/api/payroll/personal-savings/${companyId}/${previousPeriod}`,
+          {
+            headers: getAuthHeaders(),
+          }
         );
         const prevData = await prevResponse.json();
 
@@ -208,7 +216,10 @@ const PersonalSavings: React.FC<PersonalSavingsProps> = ({
     try {
       const response = await fetch(
         `${API_URL}/api/payroll/personal-savings/clear/${companyId}/${period}`,
-        { method: "DELETE" }
+        {
+          method: "DELETE",
+          headers: getAuthHeaders(),
+        }
       );
 
       const data = await response.json();
@@ -239,7 +250,10 @@ const PersonalSavings: React.FC<PersonalSavingsProps> = ({
   const handleDownloadTemplate = async () => {
     try {
       const response = await fetch(
-        `${API_URL}/api/payroll/personal-savings/template/${companyId}/${period}`
+        `${API_URL}/api/payroll/personal-savings/template/${companyId}/${period}`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
 
       if (!response.ok) {

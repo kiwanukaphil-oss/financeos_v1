@@ -36,6 +36,7 @@ import { useUserId } from "../../../contexts/AuthContext";
 import { PayrollTableSkeleton, CompanyLoadingSkeleton, SummaryCardsSkeleton } from "./skeletons/PayrollSkeletons";
 import PayrollVirtualizedTable from "./PayrollVirtualizedTable";
 import { Pagination } from "../../ui/Pagination";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 
 interface PayrollRecord {
   id: string;
@@ -196,8 +197,6 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
   const [reviewedChanges, setReviewedChanges] = useState<Set<string>>(new Set());
   const [showReviewAlert, setShowReviewAlert] = useState(false);
 
-  const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
-
   // Update selected period when initialPeriod changes (from parent)
   useEffect(() => {
     if (initialPeriod && initialPeriod !== selectedPeriod) {
@@ -231,7 +230,10 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
       });
 
       const response = await fetch(
-        `${API_URL}/api/payroll/records/${selectedPeriod}?${params}`
+        `${API_URL}/api/payroll/records/${selectedPeriod}?${params}`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
       const data = await response.json();
 
@@ -267,7 +269,10 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
         });
 
         const response = await fetch(
-          `${API_URL}/api/payroll/records/${period}?${params}`
+          `${API_URL}/api/payroll/records/${period}?${params}`,
+          {
+            headers: getAuthHeaders(),
+          }
         );
         const data = await response.json();
 
@@ -302,7 +307,10 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
 
     try {
       const response = await fetch(
-        `${API_URL}/api/payroll/summary/${selectedPeriod}?companyId=${selectedCompanyId}`
+        `${API_URL}/api/payroll/summary/${selectedPeriod}?companyId=${selectedCompanyId}`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
       const data = await response.json();
 
@@ -537,7 +545,9 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
 
     setLoadingCompany(true);
     try {
-      const response = await fetch(`${API_URL}/api/companies/${selectedCompanyId}`);
+      const response = await fetch(`${API_URL}/api/companies/${selectedCompanyId}`, {
+        headers: getAuthHeaders(),
+      });
       const data = await response.json();
 
       if (data.success) {
@@ -587,8 +597,12 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
     formData.append("payDate", new Date().toISOString());
 
     try {
+      const headers = getAuthHeaders();
+      delete (headers as any)["Content-Type"];
+
       const response = await fetch(`${API_URL}/api/payroll/bulk-import`, {
         method: "POST",
+        headers,
         body: formData,
       });
 
@@ -636,6 +650,7 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
         `${API_URL}/api/payroll/records/${record.employeeId}/${selectedPeriod}`,
         {
           method: "DELETE",
+          headers: getAuthHeaders(),
         }
       );
 
@@ -699,6 +714,7 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
             `${API_URL}/api/payroll/records/${record.employeeId}/${selectedPeriod}`,
             {
               method: "DELETE",
+              headers: getAuthHeaders(),
             }
           );
 
@@ -808,7 +824,7 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
     try {
       const response = await fetch(`${API_URL}/api/payroll/bulk/process`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
         body: JSON.stringify({
           companyId: selectedCompanyId,
           period: selectedPeriod,
@@ -857,7 +873,7 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
     try {
       const response = await fetch(`${API_URL}/api/payroll/bulk/approve`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
         body: JSON.stringify({
           companyId: selectedCompanyId,
           period: selectedPeriod,
@@ -900,7 +916,10 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
   const handleDownloadTransactionsReport = async () => {
     try {
       const response = await fetch(
-        `${API_URL}/api/payroll/transactions-report/${selectedPeriod}?companyId=${selectedCompanyId}`
+        `${API_URL}/api/payroll/transactions-report/${selectedPeriod}?companyId=${selectedCompanyId}`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
 
       if (!response.ok) {
@@ -945,7 +964,7 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
     try {
       const response = await fetch(`${API_URL}/api/payroll/bank-file/generate`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
         body: JSON.stringify({
           companyId: selectedCompanyId,
           period: selectedPeriod,
@@ -1083,6 +1102,7 @@ const PayrollProcessing: React.FC<PayrollProcessingProps> = ({ selectedCompanyId
         `${API_URL}/api/payroll/export/${selectedPeriod}?companyId=${selectedCompanyId}`,
         {
           method: "GET",
+          headers: getAuthHeaders(),
         }
       );
 

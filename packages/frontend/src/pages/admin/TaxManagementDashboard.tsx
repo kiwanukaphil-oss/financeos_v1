@@ -22,6 +22,7 @@ import {
   Edit
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { getAuthHeaders } from '../../services/api';
 
 interface TaxConfigSummary {
   paye: {
@@ -67,7 +68,9 @@ export default function TaxManagementDashboard() {
 
   const loadJurisdictions = async () => {
     try {
-      const response = await fetch('/api/admin/jurisdictions/active');
+      const response = await fetch('/api/admin/jurisdictions/active', {
+        headers: getAuthHeaders()
+      });
       const data = await response.json();
 
       if (data.success) {
@@ -112,17 +115,23 @@ export default function TaxManagementDashboard() {
   const loadJurisdictionConfigs = async (jurisdiction: string): Promise<TaxConfigSummary> => {
     try {
       // Load PAYE configuration
-      const payeRes = await fetch(`/api/admin/tax-configurations?jurisdiction=${jurisdiction}&taxType=income_tax`);
+      const payeRes = await fetch(`/api/admin/tax-configurations?jurisdiction=${jurisdiction}&taxType=income_tax`, {
+        headers: getAuthHeaders()
+      });
       const payeData = await payeRes.json();
       const payeConfig = payeData.success && payeData.data.length > 0 ? payeData.data[0] : null;
 
       // Load NSSF configuration
-      const nssfRes = await fetch(`/api/admin/social-security-configurations?jurisdiction=${jurisdiction}`);
+      const nssfRes = await fetch(`/api/admin/social-security-configurations?jurisdiction=${jurisdiction}`, {
+        headers: getAuthHeaders()
+      });
       const nssfData = await nssfRes.json();
       const nssfConfig = nssfData.success && nssfData.data.length > 0 ? nssfData.data[0] : null;
 
       // Load WHT configuration
-      const whtRes = await fetch(`/api/admin/withholding-tax-configurations?jurisdiction=${jurisdiction}`);
+      const whtRes = await fetch(`/api/admin/withholding-tax-configurations?jurisdiction=${jurisdiction}`, {
+        headers: getAuthHeaders()
+      });
       const whtData = await whtRes.json();
       const whtConfig = whtData.success && whtData.data.length > 0 ? whtData.data[0] : null;
 

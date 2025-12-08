@@ -9,6 +9,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { X, Download, Printer, FileText } from "lucide-react";
 import html2pdf from "html2pdf.js";
+import { API_URL, getAuthHeaders } from "../../../../services/api";
 
 interface MonthlyPayrollReportModalProps {
   period: string;
@@ -68,8 +69,6 @@ export default function MonthlyPayrollReportModal({
   const [error, setError] = useState<string | null>(null);
   const reportRef = useRef<HTMLDivElement>(null);
 
-  const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
-
   useEffect(() => {
     loadPayrollData();
   }, [period, companyId]);
@@ -80,7 +79,8 @@ export default function MonthlyPayrollReportModal({
     try {
       // Fetch payroll summary
       const summaryResponse = await fetch(
-        `${API_URL}/api/payroll/period-report-summary/${companyId}/${period}`
+        `${API_URL}/api/payroll/period-report-summary/${companyId}/${period}`,
+        { headers: getAuthHeaders() }
       );
 
       if (!summaryResponse.ok) {
@@ -91,7 +91,8 @@ export default function MonthlyPayrollReportModal({
 
       // Fetch payroll records
       const recordsResponse = await fetch(
-        `${API_URL}/api/payroll/records/${period}?companyId=${companyId}`
+        `${API_URL}/api/payroll/records/${period}?companyId=${companyId}`,
+        { headers: getAuthHeaders() }
       );
 
       if (!recordsResponse.ok) {

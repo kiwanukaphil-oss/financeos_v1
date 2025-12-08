@@ -18,8 +18,9 @@ import {
   Globe,
 } from "lucide-react";
 import { formatDate } from "../utils/dateUtils";
+import { API_URL, getAuthHeaders } from "../services/api";
 
-const API_BASE = "http://localhost:3001/api";
+const API_BASE = `${API_URL}/api`;
 
 interface Company {
   id: string;
@@ -102,7 +103,7 @@ const GLViewer: React.FC = () => {
 
   const fetchCompanies = async () => {
     try {
-      const response = await fetch(`${API_BASE}/companies`);
+      const response = await fetch(`${API_BASE}/companies`, { headers: getAuthHeaders() });
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
@@ -123,7 +124,8 @@ const GLViewer: React.FC = () => {
   const fetchAccounts = async () => {
     try {
       const response = await fetch(
-        `${API_BASE}/companies/${selectedCompany}/accounts`
+        `${API_BASE}/companies/${selectedCompany}/accounts`,
+        { headers: getAuthHeaders() }
       );
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -160,7 +162,7 @@ const GLViewer: React.FC = () => {
         url += `?${params.toString()}`;
       }
 
-      const response = await fetch(url);
+      const response = await fetch(url, { headers: getAuthHeaders() });
 
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);

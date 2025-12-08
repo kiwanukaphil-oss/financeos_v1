@@ -3,6 +3,7 @@
 
 import React, { useState } from "react";
 import { X, Plus, Trash2 } from "lucide-react";
+import { API_URL, getAuthHeaders } from "../../../../services/api";
 import { formatCurrency } from "../../../../utils/currencyUtils";
 import { RecurringFrequency, FREQUENCY_OPTIONS, TemplateLine } from "../types";
 import { parseAmount, formatAmountInput } from "../../../gl/journal-entries/utils";
@@ -24,7 +25,7 @@ interface CreateTemplateModalProps {
   onSuccess: () => void;
 }
 
-const API_BASE = "http://localhost:3001/api";
+const API_BASE = `${API_URL}/api`;
 
 export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
   companyId,
@@ -135,7 +136,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
     try {
       const response = await fetch(`${API_BASE}/recurring-templates`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           companyId,
           templateName,

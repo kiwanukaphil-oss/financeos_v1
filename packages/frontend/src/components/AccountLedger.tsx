@@ -17,8 +17,9 @@ import {
   TrendingDown,
 } from "lucide-react";
 import { formatDate } from "../utils/dateUtils";
+import { API_URL, getAuthHeaders } from "../services/api";
 
-const API_BASE = "http://localhost:3001/api";
+const API_BASE = `${API_URL}/api`;
 
 interface ConsolidationGroup {
   id: string;
@@ -164,7 +165,7 @@ const AccountLedger: React.FC = () => {
 
   const fetchGroups = async () => {
     try {
-      const response = await fetch(`${API_BASE}/companies/consolidation-groups`);
+      const response = await fetch(`${API_BASE}/companies/consolidation-groups`, { headers: getAuthHeaders() });
       const data = await response.json();
       if (data.success) {
         setGroups(data.consolidationGroups || []);
@@ -181,7 +182,8 @@ const AccountLedger: React.FC = () => {
       if (!group) return;
 
       const response = await fetch(
-        `${API_BASE}/companies/${group.parentCompanyId}/relationships`
+        `${API_BASE}/companies/${group.parentCompanyId}/relationships`,
+        { headers: getAuthHeaders() }
       );
       if (response.ok) {
         const data = await response.json();
@@ -194,7 +196,7 @@ const AccountLedger: React.FC = () => {
           }));
 
         // Add parent company to the list
-        const parentResponse = await fetch(`${API_BASE}/companies`);
+        const parentResponse = await fetch(`${API_BASE}/companies`, { headers: getAuthHeaders() });
         const companiesData = await parentResponse.json();
         const parentCompany = companiesData.companies?.find(
           (c: Company) => c.id === group.parentCompanyId
@@ -222,7 +224,8 @@ const AccountLedger: React.FC = () => {
   const fetchAccounts = async (companyId: string) => {
     try {
       const response = await fetch(
-        `${API_BASE}/gl-upload/companies/${companyId}/accounts`
+        `${API_BASE}/gl-upload/companies/${companyId}/accounts`,
+        { headers: getAuthHeaders() }
       );
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -254,7 +257,8 @@ const AccountLedger: React.FC = () => {
       });
 
       const response = await fetch(
-        `${API_BASE}/gl-upload/accounts/${selectedAccount}/ledger?${params}`
+        `${API_BASE}/gl-upload/accounts/${selectedAccount}/ledger?${params}`,
+        { headers: getAuthHeaders() }
       );
 
       if (!response.ok) {

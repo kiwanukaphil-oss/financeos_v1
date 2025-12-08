@@ -14,8 +14,9 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
+import { API_URL, getAuthHeaders } from "../services/api";
 
-const API_BASE = "http://localhost:3001/api";
+const API_BASE = `${API_URL}/api`;
 
 interface Company {
   id: string;
@@ -151,7 +152,7 @@ const ChartOfAccounts = () => {
 
   const fetchCompanies = async () => {
     try {
-      const response = await fetch(`${API_BASE}/companies`);
+      const response = await fetch(`${API_BASE}/companies`, { headers: getAuthHeaders() });
       if (!response.ok) throw new Error("Failed to fetch companies");
       const data = await response.json();
       setCompanies(data.companies || []);
@@ -166,7 +167,7 @@ const ChartOfAccounts = () => {
     setLoading(true);
     setError("");
     try {
-      const response = await fetch(`${API_BASE}/companies/${selectedCompany}/accounts?includeInactive=true`);
+      const response = await fetch(`${API_BASE}/companies/${selectedCompany}/accounts?includeInactive=true`, { headers: getAuthHeaders() });
       if (!response.ok) throw new Error("Failed to fetch accounts");
       const data = await response.json();
       setAccounts(data.accounts || []);
@@ -326,7 +327,7 @@ const ChartOfAccounts = () => {
         `${API_BASE}/companies/${selectedCompany}/accounts/${editingAccount.id}`,
         {
           method: "PATCH",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify(editFormData),
         }
       );
@@ -364,7 +365,7 @@ const ChartOfAccounts = () => {
         `${API_BASE}/companies/${selectedCompany}/accounts`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify(newAccountData),
         }
       );
@@ -397,6 +398,7 @@ const ChartOfAccounts = () => {
         `${API_BASE}/companies/${selectedCompany}/accounts/${deletingAccount.id}`,
         {
           method: "DELETE",
+          headers: getAuthHeaders(),
         }
       );
 

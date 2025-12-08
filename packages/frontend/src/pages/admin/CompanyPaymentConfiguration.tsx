@@ -6,8 +6,7 @@
 
 import React, { useState, useEffect } from "react";
 import { Save, Building2, AlertCircle } from "lucide-react";
-
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
+import { API_URL, getAuthHeaders } from "../../services/api";
 
 interface Bank {
   id: string;
@@ -55,7 +54,9 @@ const CompanyPaymentConfiguration: React.FC<CompanyPaymentConfigurationProps> = 
 
   const fetchBanks = async () => {
     try {
-      const response = await fetch(`${API_URL}/api/payroll/banks`);
+      const response = await fetch(`${API_URL}/api/payroll/banks`, {
+        headers: getAuthHeaders()
+      });
       if (response.ok) {
         const data = await response.json();
         setBanks(data.banks || []);
@@ -68,7 +69,9 @@ const CompanyPaymentConfiguration: React.FC<CompanyPaymentConfigurationProps> = 
   const fetchConfig = async () => {
     setLoading(true);
     try {
-      const response = await fetch(`${API_URL}/api/payroll/company-payment-config/${companyId}`);
+      const response = await fetch(`${API_URL}/api/payroll/company-payment-config/${companyId}`, {
+        headers: getAuthHeaders()
+      });
       if (response.ok) {
         const data = await response.json();
         if (data.config) {
@@ -100,7 +103,7 @@ const CompanyPaymentConfiguration: React.FC<CompanyPaymentConfigurationProps> = 
     try {
       const response = await fetch(`${API_URL}/api/payroll/company-payment-config`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           companyId,
           ...formData,

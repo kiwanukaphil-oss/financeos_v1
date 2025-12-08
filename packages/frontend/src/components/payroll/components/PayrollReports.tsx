@@ -17,8 +17,7 @@ import {
   Eye,
 } from "lucide-react";
 import MonthlyPayrollReportModal from "./modals/MonthlyPayrollReportModal";
-
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 
 interface PayrollReportsProps {
   companyId: string;
@@ -73,7 +72,9 @@ const PayrollReports: React.FC<PayrollReportsProps> = ({ companyId }) => {
 
   const loadCompanyName = async () => {
     try {
-      const response = await fetch(`${API_URL}/api/companies/${companyId}`);
+      const response = await fetch(`${API_URL}/api/companies/${companyId}`, {
+        headers: getAuthHeaders(),
+      });
       const data = await response.json();
       if (data.success && data.company) {
         setCompanyName(data.company.name);
@@ -101,7 +102,10 @@ const PayrollReports: React.FC<PayrollReportsProps> = ({ companyId }) => {
   const loadPeriodStatuses = async () => {
     try {
       const response = await fetch(
-        `${API_URL}/api/payroll/period-status-summary/${companyId}`
+        `${API_URL}/api/payroll/period-status-summary/${companyId}`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
       const data = await response.json();
       if (data.success) {
@@ -115,7 +119,10 @@ const PayrollReports: React.FC<PayrollReportsProps> = ({ companyId }) => {
   const loadEmployeeWarnings = async () => {
     try {
       const response = await fetch(
-        `${API_URL}/api/payroll/employee-warnings/${companyId}`
+        `${API_URL}/api/payroll/employee-warnings/${companyId}`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
       const data = await response.json();
       if (data.success) {
@@ -129,7 +136,10 @@ const PayrollReports: React.FC<PayrollReportsProps> = ({ companyId }) => {
   const loadConfigurationSummary = async () => {
     try {
       const response = await fetch(
-        `${API_URL}/api/payroll/configuration-summary/${companyId}`
+        `${API_URL}/api/payroll/configuration-summary/${companyId}`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
       const data = await response.json();
       if (data.success) {

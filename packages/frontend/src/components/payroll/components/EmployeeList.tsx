@@ -27,6 +27,7 @@ import TerminationModal from "./modals/TerminationModal";
 import UploadResultsModal from "./modals/UploadResultsModal";
 import { useToast } from "../../ui/toast";
 import { EmployeeTableSkeleton } from "./skeletons/PayrollSkeletons";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 
 interface Employee {
   id: string;
@@ -100,14 +101,14 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
   const [showImportExportMenu, setShowImportExportMenu] = useState(false);
   const [showBulkActionsMenu, setShowBulkActionsMenu] = useState(false);
 
-  const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
-
   // Fetch company details to get default payroll currency
   useEffect(() => {
     const fetchCompanyDetails = async () => {
       if (!selectedCompanyId) return;
       try {
-        const response = await fetch(`${API_URL}/api/companies/${selectedCompanyId}`);
+        const response = await fetch(`${API_URL}/api/companies/${selectedCompanyId}`, {
+          headers: getAuthHeaders(),
+        });
         const data = await response.json();
         if (data.success && data.company) {
           setCompanyDefaultCurrency(data.company.defaultPayrollCurrency || data.company.functionalCurrency || "USD");
@@ -124,7 +125,9 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
   const fetchProcessedPeriods = async () => {
     if (!selectedCompanyId) return;
     try {
-      const response = await fetch(`${API_URL}/api/payroll/periods/processed/${selectedCompanyId}`);
+      const response = await fetch(`${API_URL}/api/payroll/periods/processed/${selectedCompanyId}`, {
+        headers: getAuthHeaders(),
+      });
       const data = await response.json();
       if (data.success) {
         setProcessedPeriods(data.periods);
@@ -181,7 +184,7 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
     try {
       const response = await fetch(`${API_URL}/api/payroll/records`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
         body: JSON.stringify({
           companyId: selectedCompanyId,
           employeeId: processingEmployee.id,
@@ -269,7 +272,7 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
         try {
           const response = await fetch(`${API_URL}/api/payroll/records`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
             body: JSON.stringify({
               companyId: selectedCompanyId,
               employeeId: employee.id,
@@ -344,7 +347,7 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
     try {
       const response = await fetch(`${API_URL}/api/payroll/employees/${terminatingEmployee.id}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
         body: JSON.stringify({
           status: "terminated",
           contractEndDate: terminationDate,
@@ -397,7 +400,9 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
       if (filterType !== "all") params.append("employmentType", filterType);
       if (filterFunction !== "all") params.append("expenseClassification", filterFunction);
 
-      const response = await fetch(`${API_URL}/api/payroll/employees?${params}`);
+      const response = await fetch(`${API_URL}/api/payroll/employees?${params}`, {
+        headers: getAuthHeaders(),
+      });
       const data = await response.json();
 
       if (data.success) {
@@ -416,7 +421,10 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
 
     try {
       const response = await fetch(
-        `${API_URL}/api/payroll/employees/stats/${selectedCompanyId}`
+        `${API_URL}/api/payroll/employees/stats/${selectedCompanyId}`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
       const data = await response.json();
 
@@ -455,6 +463,7 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
     try {
       const response = await fetch(`${API_URL}/api/payroll/employees/${id}`, {
         method: "DELETE",
+        headers: getAuthHeaders(),
       });
 
       const data = await response.json();
@@ -486,7 +495,9 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
 
   const handleDownloadTemplate = async () => {
     try {
-      const response = await fetch(`${API_URL}/api/payroll/employees/template/${selectedCompanyId}`);
+      const response = await fetch(`${API_URL}/api/payroll/employees/template/${selectedCompanyId}`, {
+        headers: getAuthHeaders(),
+      });
 
       if (!response.ok) {
         throw new Error('Failed to download template');
@@ -530,7 +541,9 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
       if (filterType !== "all") params.append("employmentType", filterType);
       if (filterFunction !== "all") params.append("expenseClassification", filterFunction);
 
-      const response = await fetch(`${API_URL}/api/payroll/employees/export?${params}`);
+      const response = await fetch(`${API_URL}/api/payroll/employees/export?${params}`, {
+        headers: getAuthHeaders(),
+      });
 
       if (!response.ok) {
         throw new Error('Failed to export employee list');
@@ -588,8 +601,12 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
       formData.append('file', file);
       formData.append('companyId', selectedCompanyId);
 
+      const headers = getAuthHeaders();
+      delete (headers as any)["Content-Type"];
+
       const response = await fetch(`${API_URL}/api/payroll/employees/bulk-upload`, {
         method: 'POST',
+        headers,
         body: formData,
       });
 
@@ -1012,7 +1029,7 @@ const EmployeeList: React.FC<EmployeeListProps> = ({ selectedCompanyId, onProces
 
             const response = await fetch(url, {
               method,
-              headers: { "Content-Type": "application/json" },
+              headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
               body: JSON.stringify(employeeData),
             });
 

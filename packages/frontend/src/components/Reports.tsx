@@ -11,8 +11,9 @@ import {
   Eye,
   Filter,
 } from "lucide-react";
+import { API_URL, getAuthHeaders } from "../services/api";
 
-const API_BASE = "http://localhost:3001/api";
+const API_BASE = `${API_URL}/api`;
 
 interface Company {
   id: string;
@@ -44,9 +45,10 @@ const Reports = () => {
 
   const fetchInitialData = async () => {
     try {
+      const headers = getAuthHeaders();
       const [companiesRes, groupsRes] = await Promise.all([
-        fetch(`${API_BASE}/companies`),
-        fetch(`${API_BASE}/companies/consolidation-groups`),
+        fetch(`${API_BASE}/companies`, { headers }),
+        fetch(`${API_BASE}/companies/consolidation-groups`, { headers }),
       ]);
 
       const companiesData = await companiesRes.json();
@@ -88,7 +90,7 @@ const Reports = () => {
 
       const response = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify(body),
       });
 

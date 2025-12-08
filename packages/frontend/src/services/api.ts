@@ -1,12 +1,61 @@
 // FILE: packages/frontend/src/services/api.ts
 import { useToast } from "../components/ui/toast";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
+export const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
+
+/**
+ * Get headers for API requests
+ * In development mode, adds bypass header so you don't need to log in
+ * In production, includes the JWT token from localStorage
+ */
+export const getAuthHeaders = (): HeadersInit => {
+  const headers: HeadersInit = {
+    "Content-Type": "application/json",
+  };
+
+  // In development, use bypass header
+  if (import.meta.env.DEV) {
+    headers["X-Dev-Bypass-Auth"] = "true";
+  } else {
+    // In production, use JWT token
+    const token = localStorage.getItem("authToken");
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
+  }
+
+  return headers;
+};
+
+/**
+ * Fetch wrapper that automatically adds auth headers
+ */
+export const apiFetch = async (
+  url: string,
+  options: RequestInit = {}
+): Promise<Response> => {
+  const headers = getAuthHeaders();
+
+  // Merge headers, but don't override Content-Type if it's multipart/form-data
+  const finalHeaders = options.body instanceof FormData
+    ? { ...headers, "Content-Type": undefined as any } // Let browser set Content-Type for FormData
+    : { ...headers, ...options.headers };
+
+  // Remove Content-Type if undefined (for FormData)
+  if (finalHeaders["Content-Type"] === undefined) {
+    delete finalHeaders["Content-Type"];
+  }
+
+  return fetch(url, {
+    ...options,
+    headers: finalHeaders,
+  });
+};
 
 const handleResponse = async (response: Response) => {
   const data = await response.json();
   if (!response.ok) {
-    throw new Error(data.error || "An unknown error occurred");
+    throw new Error(data.error || data.message || "An unknown error occurred");
   }
   return data;
 };

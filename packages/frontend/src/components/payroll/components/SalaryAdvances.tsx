@@ -22,6 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import SalaryAdvanceForm from "./SalaryAdvanceForm";
 import SalaryAdvanceDetail from "./SalaryAdvanceDetail";
 import { AdvanceCardsSkeleton } from "./skeletons/PayrollSkeletons";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 
 interface SalaryAdvancesProps {
   companyId: string;
@@ -70,8 +71,6 @@ const SalaryAdvances: React.FC<SalaryAdvancesProps> = ({ companyId }) => {
   const [selectedAdvance, setSelectedAdvance] = useState<SalaryAdvance | null>(null);
   const [editingAdvance, setEditingAdvance] = useState<SalaryAdvance | null>(null);
 
-  const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
-
   useEffect(() => {
     if (companyId) {
       loadAdvances();
@@ -87,7 +86,9 @@ const SalaryAdvances: React.FC<SalaryAdvancesProps> = ({ companyId }) => {
         ? `${API_URL}/api/payroll/advances/company/${companyId}`
         : `${API_URL}/api/payroll/advances/company/${companyId}?status=${statusFilter}`;
 
-      const response = await fetch(url);
+      const response = await fetch(url, {
+        headers: getAuthHeaders(),
+      });
       const data = await response.json();
 
       if (data.success) {
@@ -104,7 +105,9 @@ const SalaryAdvances: React.FC<SalaryAdvancesProps> = ({ companyId }) => {
 
   const loadStats = async () => {
     try {
-      const response = await fetch(`${API_URL}/api/payroll/advances/stats/${companyId}`);
+      const response = await fetch(`${API_URL}/api/payroll/advances/stats/${companyId}`, {
+        headers: getAuthHeaders(),
+      });
       const data = await response.json();
 
       if (data.success) {

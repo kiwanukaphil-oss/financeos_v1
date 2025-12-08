@@ -2,8 +2,9 @@
 // Hook for managing company data and CRUD operations
 
 import { useState, useCallback } from "react";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 
-const API_BASE = "/api";
+const API_BASE = `${API_URL}/api`;
 
 export interface Company {
   id: string;
@@ -37,7 +38,7 @@ export const useCompanies = () => {
   const fetchCompanies = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await fetch(`${API_BASE}/companies`);
+      const response = await fetch(`${API_BASE}/companies`, { headers: getAuthHeaders() });
       const data = await response.json();
       const companies = data.companies || [];
 
@@ -46,7 +47,8 @@ export const useCompanies = () => {
         companies.map(async (company) => {
           try {
             const relationshipResponse = await fetch(
-              `${API_BASE}/companies/${company.id}/relationships`
+              `${API_BASE}/companies/${company.id}/relationships`,
+              { headers: getAuthHeaders() }
             );
 
             if (relationshipResponse.ok) {
@@ -92,7 +94,7 @@ export const useCompanies = () => {
       try {
         const response = await fetch(`${API_BASE}/companies`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify(formData),
         });
         if (response.ok) {
@@ -113,7 +115,7 @@ export const useCompanies = () => {
       try {
         const response = await fetch(`${API_BASE}/companies/${id}`, {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify(formData),
         });
         if (response.ok) {
@@ -134,6 +136,7 @@ export const useCompanies = () => {
       try {
         const response = await fetch(`${API_BASE}/companies/${id}`, {
           method: "DELETE",
+          headers: getAuthHeaders(),
         });
         if (response.ok) {
           await fetchCompanies();
@@ -153,7 +156,7 @@ export const useCompanies = () => {
       try {
         await Promise.all(
           ids.map((id) =>
-            fetch(`${API_BASE}/companies/${id}`, { method: "DELETE" })
+            fetch(`${API_BASE}/companies/${id}`, { method: "DELETE", headers: getAuthHeaders() })
           )
         );
         await fetchCompanies();

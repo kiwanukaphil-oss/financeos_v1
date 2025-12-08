@@ -2,8 +2,9 @@
 // Utility functions for journal entries
 
 import { StatusConfig } from "../types";
+import { API_URL } from "../../../../services/api";
 
-export const API_BASE = "http://localhost:3001/api";
+export const API_BASE = `${API_URL}/api`;
 
 /**
  * Parse amount from various formats to number

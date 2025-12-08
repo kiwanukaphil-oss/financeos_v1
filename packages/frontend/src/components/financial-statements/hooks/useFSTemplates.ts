@@ -11,8 +11,9 @@ import {
   FSTemplateScope,
   ValidationResult,
 } from '../types/fsTypes';
+import { API_URL, getAuthHeaders } from '../../../services/api';
 
-const API_BASE = 'http://localhost:3001/api';
+const API_BASE = `${API_URL}/api`;
 
 interface UseTemplatesReturn {
   templates: FSTemplate[];
@@ -83,7 +84,9 @@ export function useFSTemplates(): UseTemplatesReturn {
       if (filters?.isActive !== undefined) params.append('isActive', String(filters.isActive));
 
       const url = `${API_BASE}/fs-templates${params.toString() ? `?${params}` : ''}`;
-      const response = await fetch(url);
+      const response = await fetch(url, {
+        headers: getAuthHeaders(),
+      });
       const data = await response.json();
 
       if (data.success) {
@@ -103,7 +106,9 @@ export function useFSTemplates(): UseTemplatesReturn {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch(`${API_BASE}/fs-templates/${id}`);
+      const response = await fetch(`${API_BASE}/fs-templates/${id}`, {
+        headers: getAuthHeaders(),
+      });
       const data = await response.json();
 
       if (data.success) {
@@ -128,7 +133,7 @@ export function useFSTemplates(): UseTemplatesReturn {
     try {
       const response = await fetch(`${API_BASE}/fs-templates`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(data),
       });
       const result = await response.json();
@@ -155,7 +160,7 @@ export function useFSTemplates(): UseTemplatesReturn {
     try {
       const response = await fetch(`${API_BASE}/fs-templates/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(data),
       });
       const result = await response.json();
@@ -185,6 +190,7 @@ export function useFSTemplates(): UseTemplatesReturn {
     try {
       const response = await fetch(`${API_BASE}/fs-templates/${id}`, {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
       const result = await response.json();
 
@@ -213,7 +219,7 @@ export function useFSTemplates(): UseTemplatesReturn {
     try {
       const response = await fetch(`${API_BASE}/fs-templates/${id}/clone`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ newName }),
       });
       const result = await response.json();
@@ -240,6 +246,7 @@ export function useFSTemplates(): UseTemplatesReturn {
     try {
       const response = await fetch(`${API_BASE}/fs-templates/${id}/validate`, {
         method: 'POST',
+        headers: getAuthHeaders(),
       });
       const result = await response.json();
 
@@ -264,7 +271,7 @@ export function useFSTemplates(): UseTemplatesReturn {
     try {
       const response = await fetch(`${API_BASE}/fs-templates/${data.templateId}/sections`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(data),
       });
       const result = await response.json();
@@ -291,7 +298,7 @@ export function useFSTemplates(): UseTemplatesReturn {
     try {
       const response = await fetch(`${API_BASE}/fs-templates/${templateId}/sections/${sectionId}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(data),
       });
       const result = await response.json();
@@ -317,6 +324,7 @@ export function useFSTemplates(): UseTemplatesReturn {
     try {
       const response = await fetch(`${API_BASE}/fs-templates/${templateId}/sections/${sectionId}`, {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
       const result = await response.json();
 
@@ -341,7 +349,7 @@ export function useFSTemplates(): UseTemplatesReturn {
     try {
       const response = await fetch(`${API_BASE}/fs-templates/${templateId}/sections/reorder`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ sectionIds }),
       });
       const result = await response.json();
@@ -368,7 +376,7 @@ export function useFSTemplates(): UseTemplatesReturn {
     try {
       const response = await fetch(`${API_BASE}/fs-templates/sections/${sectionId}/line-items`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ ...data, sectionId }),
       });
       const result = await response.json();
@@ -394,7 +402,7 @@ export function useFSTemplates(): UseTemplatesReturn {
     try {
       const response = await fetch(`${API_BASE}/fs-templates/line-items/${lineItemId}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(data),
       });
       const result = await response.json();
@@ -420,6 +428,7 @@ export function useFSTemplates(): UseTemplatesReturn {
     try {
       const response = await fetch(`${API_BASE}/fs-templates/line-items/${lineItemId}`, {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
       const result = await response.json();
 
@@ -444,7 +453,7 @@ export function useFSTemplates(): UseTemplatesReturn {
     try {
       const response = await fetch(`${API_BASE}/fs-templates/sections/${sectionId}/line-items/reorder`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ lineItemIds }),
       });
       const result = await response.json();
@@ -471,7 +480,7 @@ export function useFSTemplates(): UseTemplatesReturn {
     try {
       const response = await fetch(`${API_BASE}/fs-templates/line-items/${lineItemId}/mappings`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(mapping),
       });
       const result = await response.json();
@@ -497,6 +506,7 @@ export function useFSTemplates(): UseTemplatesReturn {
     try {
       const response = await fetch(`${API_BASE}/fs-templates/account-mappings/${mappingId}`, {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
       const result = await response.json();
 
@@ -519,7 +529,9 @@ export function useFSTemplates(): UseTemplatesReturn {
   const getUnmappedAccounts = useCallback(async (templateId: string): Promise<UnmappedAccount[]> => {
     setError(null);
     try {
-      const response = await fetch(`${API_BASE}/fs-templates/${templateId}/unmapped-accounts`);
+      const response = await fetch(`${API_BASE}/fs-templates/${templateId}/unmapped-accounts`, {
+        headers: getAuthHeaders(),
+      });
       const result = await response.json();
 
       if (result.success) {

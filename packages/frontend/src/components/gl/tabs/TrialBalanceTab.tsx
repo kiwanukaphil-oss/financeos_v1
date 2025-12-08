@@ -10,8 +10,9 @@ import {
   XCircle,
 } from "lucide-react";
 import { formatCurrency as formatCurrencyUtil } from "../../../utils/currencyUtils";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 
-const API_BASE = "http://localhost:3001/api";
+const API_BASE = `${API_URL}/api`;
 
 interface TrialBalanceTabProps {
   selectedCompanyId: string;
@@ -59,7 +60,8 @@ const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
   const fetchCompanyCurrency = async () => {
     try {
       const response = await fetch(
-        `${API_BASE}/gl-upload/companies/${selectedCompanyId}`
+        `${API_BASE}/gl-upload/companies/${selectedCompanyId}`,
+        { headers: getAuthHeaders() }
       );
       if (!response.ok) throw new Error("Failed to fetch company");
       const data = await response.json();
@@ -93,7 +95,8 @@ const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
       })();
 
       const response = await fetch(
-        `${API_BASE}/gl-upload/reports/trial-balance?period=${periodParam}&companyId=${selectedCompanyId}&includeZero=${showZero}`
+        `${API_BASE}/gl-upload/reports/trial-balance?period=${periodParam}&companyId=${selectedCompanyId}&includeZero=${showZero}`,
+        { headers: getAuthHeaders() }
       );
 
       if (!response.ok) {

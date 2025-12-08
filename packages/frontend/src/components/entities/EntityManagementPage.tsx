@@ -10,6 +10,7 @@ import {
   Briefcase,
   Loader2,
 } from "lucide-react";
+import { API_URL, getAuthHeaders } from "../../services/api";
 import EntityManagement from "./EntityManagement";
 
 interface Company {
@@ -33,7 +34,9 @@ const EntityManagementPage: React.FC = () => {
 
   const fetchCompanies = async () => {
     try {
-      const response = await fetch("/api/companies");
+      const response = await fetch(`${API_URL}/api/companies`, {
+        headers: getAuthHeaders(),
+      });
       const data = await response.json();
       if (data.companies) {
         setCompanies(data.companies);

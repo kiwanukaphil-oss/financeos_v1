@@ -41,8 +41,9 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 
-const API_BASE = "http://localhost:3001/api";
+const API_BASE = `${API_URL}/api`;
 
 interface Account {
   id: string;
@@ -619,7 +620,8 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
   const fetchAccounts = async (companyId: string) => {
     try {
       const response = await fetch(
-        `${API_BASE}/gl-upload/companies/${companyId}/accounts`
+        `${API_BASE}/gl-upload/companies/${companyId}/accounts`,
+        { headers: getAuthHeaders() }
       );
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -636,7 +638,8 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
   const fetchCompanyCurrency = async (companyId: string) => {
     try {
       const response = await fetch(
-        `${API_BASE}/gl-upload/companies/${companyId}`
+        `${API_BASE}/gl-upload/companies/${companyId}`,
+        { headers: getAuthHeaders() }
       );
       if (!response.ok) {
         throw new Error("Failed to fetch company");
@@ -672,7 +675,8 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
       });
 
       const response = await fetch(
-        `${API_BASE}/gl-upload/accounts/${accountId}/ledger?${params}`
+        `${API_BASE}/gl-upload/accounts/${accountId}/ledger?${params}`,
+        { headers: getAuthHeaders() }
       );
 
       if (!response.ok) {
@@ -709,7 +713,8 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
       });
 
       const response = await fetch(
-        `${API_BASE}/gl-upload/accounts/${selectedAccount}/ledger?${params}`
+        `${API_BASE}/gl-upload/accounts/${selectedAccount}/ledger?${params}`,
+        { headers: getAuthHeaders() }
       );
 
       if (!response.ok) {
@@ -800,7 +805,7 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
         `${API_BASE}/gl-upload/transactions/${selectedTransactionForAction.transactionId}/archive`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify({ reason: archiveReason }),
         }
       );
@@ -828,7 +833,7 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
         `${API_BASE}/gl-upload/transactions/${selectedTransactionForAction.transactionId}`,
         {
           method: "DELETE",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify({ confirmPermanentDelete: true }),
         }
       );
@@ -854,7 +859,8 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
       });
 
       const response = await fetch(
-        `${API_BASE}/gl-upload/companies/${selectedCompanyId}/archived-transactions?${params}`
+        `${API_BASE}/gl-upload/companies/${selectedCompanyId}/archived-transactions?${params}`,
+        { headers: getAuthHeaders() }
       );
 
       if (!response.ok) throw new Error("Failed to fetch archived transactions");
@@ -874,6 +880,7 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
         `${API_BASE}/gl-upload/transactions/${transactionId}/unarchive`,
         {
           method: "POST",
+          headers: getAuthHeaders(),
         }
       );
 
@@ -1027,7 +1034,7 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
         `${API_BASE}/gl-upload/transactions/${editingTransaction.transactionId}`,
         {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify({ lines: formattedLines }),
         }
       );

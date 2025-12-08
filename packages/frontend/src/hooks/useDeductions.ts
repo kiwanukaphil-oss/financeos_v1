@@ -6,8 +6,7 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys, invalidateDeductionQueries } from '../lib/queryClient';
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+import { API_URL, getAuthHeaders } from '../services/api';
 
 // Types
 export interface DeductionTemplate {
@@ -35,7 +34,10 @@ export const useDeductionTemplates = (companyId: string) => {
       if (!companyId) throw new Error('Company ID is required');
 
       const response = await fetch(
-        `${API_URL}/api/deductions/templates/${companyId}`
+        `${API_URL}/api/deductions/templates/${companyId}`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
 
       if (!response.ok) throw new Error('Failed to fetch deduction templates');
@@ -64,7 +66,7 @@ export const useCreateDeductionTemplate = () => {
     ) => {
       const response = await fetch(`${API_URL}/api/deductions/templates`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(templateData),
       });
 
@@ -97,7 +99,7 @@ export const useUpdateDeductionTemplate = () => {
     }: Partial<DeductionTemplate> & { id: string; companyId: string }) => {
       const response = await fetch(`${API_URL}/api/deductions/template/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(templateData),
       });
 
@@ -130,6 +132,7 @@ export const useDeleteDeductionTemplate = () => {
     mutationFn: async ({ id, companyId }: { id: string; companyId: string }) => {
       const response = await fetch(`${API_URL}/api/deductions/template/${id}`, {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
 
       if (!response.ok) throw new Error('Failed to delete deduction template');
@@ -179,7 +182,7 @@ export const useBulkAssignDeduction = () => {
     }) => {
       const response = await fetch(`${API_URL}/api/deductions/bulk-assign`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           templateId,
           employeeIds,

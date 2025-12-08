@@ -15,6 +15,7 @@ import {
   XCircle,
   RotateCcw,
 } from "lucide-react";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 import { formatCurrency } from "../../../utils/currencyUtils";
 import { formatDate } from "../../../utils/dateUtils";
 import { Account, JournalEntry } from "../journal-entries/types";
@@ -75,7 +76,10 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
   const fetchCompanyCurrency = async () => {
     try {
       const response = await fetch(
-        `${API_BASE}/gl-upload/companies/${selectedCompanyId}`
+        `${API_BASE}/gl-upload/companies/${selectedCompanyId}`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
       if (!response.ok) throw new Error("Failed to fetch company");
       const data = await response.json();
@@ -90,7 +94,9 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
 
   const fetchEntities = async () => {
     try {
-      const response = await fetch(`/api/entities?companyId=${selectedCompanyId}`);
+      const response = await fetch(`${API_URL}/api/entities?companyId=${selectedCompanyId}`, {
+        headers: getAuthHeaders(),
+      });
       const data = await response.json();
       if (data.entities) {
         setEntities(data.entities);
@@ -103,7 +109,10 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
   const fetchAccounts = async () => {
     try {
       const response = await fetch(
-        `${API_BASE}/gl-upload/companies/${selectedCompanyId}/accounts`
+        `${API_BASE}/gl-upload/companies/${selectedCompanyId}/accounts`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
       if (!response.ok) throw new Error("Failed to fetch accounts");
       const data = await response.json();
@@ -140,7 +149,9 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
         params.append("endDate", dateTo);
       }
 
-      const response = await fetch(`${API_BASE}/journal-entries?${params}`);
+      const response = await fetch(`${API_BASE}/journal-entries?${params}`, {
+        headers: getAuthHeaders(),
+      });
 
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -170,6 +181,7 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
     try {
       const response = await fetch(`${API_BASE}/journal-entries/${id}`, {
         method: "DELETE",
+        headers: getAuthHeaders(),
       });
 
       if (!response.ok) {
@@ -192,6 +204,7 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
     try {
       const response = await fetch(`${API_BASE}/journal-entries/${id}/post`, {
         method: "POST",
+        headers: getAuthHeaders(),
       });
 
       if (!response.ok) {
@@ -212,6 +225,7 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
         `${API_BASE}/journal-entries/${id}/submit`,
         {
           method: "POST",
+          headers: getAuthHeaders(),
         }
       );
 
@@ -233,7 +247,7 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
         `${API_BASE}/journal-entries/${id}/approve`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify({ comments }),
         }
       );
@@ -256,7 +270,7 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
         `${API_BASE}/journal-entries/${id}/reject`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify({ reason }),
         }
       );
@@ -338,6 +352,7 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
       try {
         const response = await fetch(`${API_BASE}/journal-entries/${entry.id}/post`, {
           method: "POST",
+          headers: getAuthHeaders(),
         });
 
         if (!response.ok) {
@@ -394,7 +409,7 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
       try {
         const response = await fetch(`${API_BASE}/journal-entries/${entry.id}/approve`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(),
           body: JSON.stringify({ comments: "Bulk approval" }),
         });
 
@@ -452,6 +467,7 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
       try {
         const response = await fetch(`${API_BASE}/journal-entries/${entry.id}/submit`, {
           method: "POST",
+          headers: getAuthHeaders(),
         });
 
         if (!response.ok) {

@@ -7,8 +7,7 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys, invalidatePayrollQueries } from '../lib/queryClient';
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+import { API_URL, getAuthHeaders } from '../services/api';
 
 // Types
 export interface PayrollRecord {
@@ -72,7 +71,9 @@ export const usePayrollRecords = (companyId: string, period: string) => {
       }
 
       const params = new URLSearchParams({ companyId, period });
-      const response = await fetch(`${API_URL}/api/payroll/records?${params}`);
+      const response = await fetch(`${API_URL}/api/payroll/records?${params}`, {
+        headers: getAuthHeaders(),
+      });
 
       if (!response.ok) throw new Error('Failed to fetch payroll records');
 
@@ -100,7 +101,9 @@ export const usePayrollSummary = (companyId: string, period: string) => {
       }
 
       const params = new URLSearchParams({ companyId, period });
-      const response = await fetch(`${API_URL}/api/payroll/summary?${params}`);
+      const response = await fetch(`${API_URL}/api/payroll/summary?${params}`, {
+        headers: getAuthHeaders(),
+      });
 
       if (!response.ok) throw new Error('Failed to fetch payroll summary');
 
@@ -126,7 +129,10 @@ export const useProcessedPeriods = (companyId: string) => {
       if (!companyId) throw new Error('Company ID is required');
 
       const response = await fetch(
-        `${API_URL}/api/payroll/periods/processed/${companyId}`
+        `${API_URL}/api/payroll/periods/processed/${companyId}`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
 
       if (!response.ok) throw new Error('Failed to fetch processed periods');
@@ -159,7 +165,7 @@ export const useCreatePayrollRecord = () => {
     }) => {
       const response = await fetch(`${API_URL}/api/payroll/records`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(recordData),
       });
 
@@ -202,7 +208,7 @@ export const useUpdatePayrollRecord = () => {
     }) => {
       const response = await fetch(`${API_URL}/api/payroll/records/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(updateData),
       });
 
@@ -247,6 +253,7 @@ export const useDeletePayrollRecord = () => {
     }) => {
       const response = await fetch(`${API_URL}/api/payroll/records/${id}`, {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
 
       if (!response.ok) throw new Error('Failed to delete payroll record');
@@ -321,7 +328,7 @@ export const useBulkProcessPayroll = () => {
       for (const employeeId of employeeIds) {
         const response = await fetch(`${API_URL}/api/payroll/records`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders(),
           body: JSON.stringify({
             companyId,
             employeeId,
@@ -362,7 +369,7 @@ export const useUpdatePayrollStatus = () => {
     }) => {
       const response = await fetch(`${API_URL}/api/payroll/status`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ companyId, period, status, userId }),
       });
 

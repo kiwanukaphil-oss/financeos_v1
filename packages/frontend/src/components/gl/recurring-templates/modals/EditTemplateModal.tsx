@@ -3,6 +3,7 @@
 
 import React, { useState } from "react";
 import { X, Plus, Trash2, AlertCircle } from "lucide-react";
+import { API_URL, getAuthHeaders } from "../../../../services/api";
 import { formatCurrency } from "../../../../utils/currencyUtils";
 import { RecurringFrequency, FREQUENCY_OPTIONS, RecurringTemplate, TemplateLine } from "../types";
 import { parseAmount, formatAmountInput, formatAmountForEdit } from "../../../gl/journal-entries/utils";
@@ -24,7 +25,7 @@ interface EditTemplateModalProps {
   onSuccess: () => void;
 }
 
-const API_BASE = "http://localhost:3001/api";
+const API_BASE = `${API_URL}/api`;
 
 export const EditTemplateModal: React.FC<EditTemplateModalProps> = ({
   template,
@@ -143,7 +144,7 @@ export const EditTemplateModal: React.FC<EditTemplateModalProps> = ({
     try {
       const response = await fetch(`${API_BASE}/recurring-templates/${template.id}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           templateName,
           description: description || undefined,

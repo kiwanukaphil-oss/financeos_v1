@@ -58,6 +58,8 @@ interface Jurisdiction {
   isActive: boolean;
 }
 
+import { getAuthHeaders } from '../../services/api';
+
 export default function TaxConfigurationManager() {
   const [view, setView] = useState<View>('list');
   const [selectedConfig, setSelectedConfig] = useState<TaxConfiguration | null>(null);
@@ -97,7 +99,9 @@ export default function TaxConfigurationManager() {
 
   const fetchJurisdictions = async () => {
     try {
-      const response = await fetch('/api/admin/jurisdictions/active');
+      const response = await fetch('/api/admin/jurisdictions/active', {
+        headers: getAuthHeaders()
+      });
       const data = await response.json();
 
       if (data.success) {
@@ -117,7 +121,9 @@ export default function TaxConfigurationManager() {
       // Only fetch active configurations by default
       params.append('isActive', 'true');
 
-      const response = await fetch(`/api/admin/tax-configurations?${params}`);
+      const response = await fetch(`/api/admin/tax-configurations?${params}`, {
+        headers: getAuthHeaders()
+      });
       const data = await response.json();
 
       if (data.success) {
@@ -146,6 +152,7 @@ export default function TaxConfigurationManager() {
     try {
       const response = await fetch(`/api/admin/tax-configurations/${id}`, {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
 
       if (response.ok) {
@@ -251,7 +258,7 @@ export default function TaxConfigurationManager() {
 
       const response = await fetch('/api/admin/tax-configurations', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(payload),
       });
 

@@ -2,8 +2,9 @@
 // Hook for managing group data and CRUD operations
 
 import { useState, useCallback } from "react";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 
-const API_BASE = "http://localhost:3001/api";
+const API_BASE = `${API_URL}/api`;
 
 export interface ConsolidationGroup {
   id: string;
@@ -69,7 +70,8 @@ export const useGroups = () => {
   const fetchGroups = useCallback(async () => {
     try {
       const response = await fetch(
-        `${API_BASE}/companies/consolidation-groups`
+        `${API_BASE}/companies/consolidation-groups`,
+        { headers: getAuthHeaders() }
       );
       const data = await response.json();
       if (data.success) {
@@ -82,7 +84,7 @@ export const useGroups = () => {
 
   const fetchCompanies = useCallback(async () => {
     try {
-      const response = await fetch(`${API_BASE}/companies`);
+      const response = await fetch(`${API_BASE}/companies`, { headers: getAuthHeaders() });
       const data = await response.json();
       if (data.success) {
         setCompanies(data.companies || []);
@@ -99,7 +101,8 @@ export const useGroups = () => {
         if (!group) return;
 
         const response = await fetch(
-          `${API_BASE}/companies/${group.parentCompanyId}/relationships`
+          `${API_BASE}/companies/${group.parentCompanyId}/relationships`,
+          { headers: getAuthHeaders() }
         );
         if (response.ok) {
           const data = await response.json();
@@ -127,7 +130,7 @@ export const useGroups = () => {
           `${API_BASE}/companies/consolidation-groups`,
           {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: getAuthHeaders(),
             body: JSON.stringify({
               groupName: formData.groupName,
               groupCode: formData.groupCode,
@@ -145,7 +148,7 @@ export const useGroups = () => {
                 `${API_BASE}/companies/${formData.parentCompanyId}/subsidiaries`,
                 {
                   method: "POST",
-                  headers: { "Content-Type": "application/json" },
+                  headers: getAuthHeaders(),
                   body: JSON.stringify({
                     subsidiaryCompanyId: subsidiary.companyId,
                     ownershipPercentage: subsidiary.ownershipPercentage,
@@ -183,7 +186,7 @@ export const useGroups = () => {
           `${API_BASE}/companies/${group.parentCompanyId}/subsidiaries`,
           {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: getAuthHeaders(),
             body: JSON.stringify({
               subsidiaryCompanyId: subsidiaryId,
               ownershipPercentage: ownershipPercentage,
@@ -217,7 +220,7 @@ export const useGroups = () => {
           `${API_BASE}/companies/relationships/${relationshipId}/exit`,
           {
             method: "PUT",
-            headers: { "Content-Type": "application/json" },
+            headers: getAuthHeaders(),
             body: JSON.stringify({
               exitDate,
               exitType,
@@ -249,6 +252,7 @@ export const useGroups = () => {
           `${API_BASE}/companies/relationships/${relationshipId}`,
           {
             method: "DELETE",
+            headers: getAuthHeaders(),
           }
         );
 

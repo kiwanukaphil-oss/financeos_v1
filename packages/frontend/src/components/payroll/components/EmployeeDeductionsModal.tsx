@@ -8,6 +8,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Plus, Trash2, Pause, Play } from 'lucide-react';
 import { useToast } from '../../ui/toast';
+import { API_URL, getAuthHeaders } from '../../../services/api';
 
 interface DeductionTemplate {
   id: string;
@@ -63,8 +64,6 @@ const EmployeeDeductionsModal: React.FC<EmployeeDeductionsModalProps> = ({
     notes: '',
   });
 
-  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-
   useEffect(() => {
     loadDeductions();
     loadTemplates();
@@ -73,7 +72,8 @@ const EmployeeDeductionsModal: React.FC<EmployeeDeductionsModalProps> = ({
   const loadDeductions = async () => {
     try {
       const response = await fetch(
-        `${API_URL}/api/deductions/employee/${employee.id}?activeOnly=false`
+        `${API_URL}/api/deductions/employee/${employee.id}?activeOnly=false`,
+        { headers: getAuthHeaders() }
       );
       const data = await response.json();
       if (data.success) {
@@ -88,7 +88,9 @@ const EmployeeDeductionsModal: React.FC<EmployeeDeductionsModalProps> = ({
 
   const loadTemplates = async () => {
     try {
-      const response = await fetch(`${API_URL}/api/deductions/templates/${companyId}`);
+      const response = await fetch(`${API_URL}/api/deductions/templates/${companyId}`, {
+        headers: getAuthHeaders()
+      });
       const data = await response.json();
       if (data.success) {
         setTemplates(data.templates);
@@ -111,7 +113,7 @@ const EmployeeDeductionsModal: React.FC<EmployeeDeductionsModalProps> = ({
     try {
       const response = await fetch(`${API_URL}/api/deductions/employee`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           employeeId: employee.id,
           templateId: formData.templateId,
@@ -162,7 +164,10 @@ const EmployeeDeductionsModal: React.FC<EmployeeDeductionsModalProps> = ({
     try {
       const response = await fetch(
         `${API_URL}/api/deductions/employee-deduction/${deductionId}/pause`,
-        { method: 'POST' }
+        {
+          method: 'POST',
+          headers: getAuthHeaders()
+        }
       );
 
       const data = await response.json();
@@ -178,7 +183,10 @@ const EmployeeDeductionsModal: React.FC<EmployeeDeductionsModalProps> = ({
     try {
       const response = await fetch(
         `${API_URL}/api/deductions/employee-deduction/${deductionId}/resume`,
-        { method: 'POST' }
+        {
+          method: 'POST',
+          headers: getAuthHeaders()
+        }
       );
 
       const data = await response.json();
@@ -198,7 +206,10 @@ const EmployeeDeductionsModal: React.FC<EmployeeDeductionsModalProps> = ({
     try {
       const response = await fetch(
         `${API_URL}/api/deductions/employee-deduction/${deductionId}`,
-        { method: 'DELETE' }
+        {
+          method: 'DELETE',
+          headers: getAuthHeaders()
+        }
       );
 
       const data = await response.json();
