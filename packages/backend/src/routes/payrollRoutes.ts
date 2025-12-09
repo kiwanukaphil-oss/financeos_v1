@@ -22,7 +22,18 @@ import { BankConfigurationService } from '../services/payroll/BankConfigurationS
 import { BankFileValidationService } from '../services/payroll/BankFileValidationService';
 import { BankFileGenerationService } from '../services/payroll/BankFileGenerationService';
 import { isNonNegNumber, isValidPeriod } from '../utils/validation';
-import { bulkImportSchema, createPayrollRecordSchema, reconcileSchema } from '../validation/payrollSchemas';
+import { validateBody } from '../middleware/validate';
+import {
+  bulkImportSchema,
+  createPayrollRecordSchema,
+  reconcileSchema,
+  createSalaryAdvanceSchema,
+  calculatePayeSchema,
+  generateBankFileSchema,
+  bulkProcessSchema,
+  bulkApproveSchema,
+  terminateEmployeeSchema,
+} from '../validation/payrollSchemas';
 import prisma from '../config/database';
 import xlsx from 'xlsx';
 import multer from 'multer';
@@ -986,14 +997,9 @@ router.post('/records', async (req: Request, res: Response) => {
  * POST /api/payroll/bulk-import
  * Bulk import payroll records
  */
-router.post('/bulk-import', async (req: Request, res: Response) => {
+router.post('/bulk-import', validateBody(bulkImportSchema), async (req: Request, res: Response) => {
   try {
-    const parsed = bulkImportSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ success: false, error: parsed.error.flatten() });
-    }
-
-    const { companyId, period, payDate, records } = parsed.data;
+    const { companyId, period, payDate, records } = req.body;
     const result = await payrollService.bulkImportPayroll(companyId, period, payDate, records);
 
     res.json({
@@ -1321,14 +1327,9 @@ router.get('/employee-history/:employeeId', async (req: Request, res: Response) 
  * POST /api/payroll/reconcile
  * Run payroll reconciliation
  */
-router.post('/reconcile', async (req: Request, res: Response) => {
+router.post('/reconcile', validateBody(reconcileSchema), async (req: Request, res: Response) => {
   try {
-    const parsed = reconcileSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ success: false, error: parsed.error.flatten() });
-    }
-
-    const { companyId, period, payrollAccountCode } = parsed.data;
+    const { companyId, period, payrollAccountCode } = req.body;
     const reconciliation = await payrollReconciliationService.reconcilePayrollToGL(companyId, period, payrollAccountCode);
 
     res.json({
@@ -1488,24 +1489,9 @@ router.post('/reconciliation/approve', async (req: Request, res: Response) => {
  * POST /api/payroll/calculate-paye
  * Calculate PAYE for a given gross salary with jurisdiction-specific configuration
  */
-router.post('/calculate-paye', async (req: Request, res: Response) => {
+router.post('/calculate-paye', validateBody(calculatePayeSchema), async (req: Request, res: Response) => {
   try {
     const { grossSalary, includeNSSF = true, jurisdiction } = req.body;
-
-    // Validate required parameters
-    if (!grossSalary) {
-      return res.status(400).json({
-        success: false,
-        error: 'grossSalary is required',
-      });
-    }
-
-    if (!jurisdiction) {
-      return res.status(400).json({
-        success: false,
-        error: 'jurisdiction is required - PAYE calculations require explicit tax configuration',
-      });
-    }
 
     // Get active tax configuration for jurisdiction
     const taxConfig = await prisma.taxConfiguration.findFirst({
@@ -1637,7 +1623,7 @@ router.get('/tax-brackets', async (req: Request, res: Response) => {
  * POST /api/payroll/advances
  * Create a new salary advance
  */
-router.post('/advances', async (req: Request, res: Response) => {
+router.post('/advances', validateBody(createSalaryAdvanceSchema), async (req: Request, res: Response) => {
   try {
     const {
       employeeId,
@@ -1651,13 +1637,6 @@ router.post('/advances', async (req: Request, res: Response) => {
       approvedBy,
       approvalRef,
     } = req.body;
-
-    if (!employeeId || !companyId || !advanceAmount || !repaymentMonths || !startRepaymentDate) {
-      return res.status(400).json({
-        success: false,
-        error: 'employeeId, companyId, advanceAmount, repaymentMonths, and startRepaymentDate are required',
-      });
-    }
 
     const advance = await salaryAdvanceService.createSalaryAdvance({
       employeeId,
@@ -2100,16 +2079,9 @@ router.post('/records/:id/reverse', async (req: Request, res: Response) => {
  * POST /api/payroll/bulk/process
  * Bulk process all draft records for a period
  */
-router.post('/bulk/process', async (req: Request, res: Response) => {
+router.post('/bulk/process', validateBody(bulkProcessSchema), async (req: Request, res: Response) => {
   try {
     const { companyId, period, userId } = req.body;
-
-    if (!companyId || !period) {
-      return res.status(400).json({
-        success: false,
-        error: 'companyId and period are required',
-      });
-    }
 
     const result = await PayrollStatusService.bulkProcess(companyId, period, userId);
 
@@ -2126,16 +2098,9 @@ router.post('/bulk/process', async (req: Request, res: Response) => {
  * POST /api/payroll/bulk/approve
  * Bulk approve all processed records for a period
  */
-router.post('/bulk/approve', async (req: Request, res: Response) => {
+router.post('/bulk/approve', validateBody(bulkApproveSchema), async (req: Request, res: Response) => {
   try {
     const { companyId, period, userId } = req.body;
-
-    if (!companyId || !period || !userId) {
-      return res.status(400).json({
-        success: false,
-        error: 'companyId, period, and userId are required',
-      });
-    }
 
     const result = await PayrollStatusService.bulkApprove(companyId, period, userId);
 
@@ -2401,23 +2366,9 @@ router.get('/audit/reversals/:companyId', async (req: Request, res: Response) =>
  * Generate bank file for approved payroll
  * THIS IS THE LOCK POINT - Records become PAID and IMMUTABLE
  */
-router.post('/bank-file/generate', async (req: Request, res: Response) => {
+router.post('/bank-file/generate', validateBody(generateBankFileSchema), async (req: Request, res: Response) => {
   try {
     const { companyId, period, paymentMethod, bankName, userId, payDate } = req.body;
-
-    if (!companyId || !period || !paymentMethod || !userId) {
-      return res.status(400).json({
-        success: false,
-        error: 'companyId, period, paymentMethod, and userId are required',
-      });
-    }
-
-    if (!['bank_transfer', 'mobile_money'].includes(paymentMethod)) {
-      return res.status(400).json({
-        success: false,
-        error: 'paymentMethod must be either bank_transfer or mobile_money',
-      });
-    }
 
     const result = await BankFileService.generateBankFile({
       companyId,

@@ -14,6 +14,7 @@ import {
   Tag,
   Info,
 } from "lucide-react";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 
 interface GroupCOAAccount {
   id: string;
@@ -75,7 +76,8 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
 
     try {
       const response = await fetch(
-        `http://localhost:3001/api/companies/consolidation-groups/${groupId}/chart-of-accounts`
+        `${API_URL}/api/companies/consolidation-groups/${groupId}/chart-of-accounts`,
+        { headers: getAuthHeaders() }
       );
 
       if (!response.ok) {
@@ -94,7 +96,8 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
   const fetchStats = async () => {
     try {
       const response = await fetch(
-        `http://localhost:3001/api/companies/consolidation-groups/${groupId}/chart-of-accounts/stats`
+        `${API_URL}/api/companies/consolidation-groups/${groupId}/chart-of-accounts/stats`,
+        { headers: getAuthHeaders() }
       );
 
       if (!response.ok) {
@@ -114,10 +117,13 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
 
     try {
       const response = await fetch(
-        `http://localhost:3001/api/companies/consolidation-groups/${groupId}/chart-of-accounts/sync`,
+        `${API_URL}/api/companies/consolidation-groups/${groupId}/chart-of-accounts/sync`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...getAuthHeaders(),
+          },
         }
       );
 
@@ -139,6 +145,42 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
       setError(err instanceof Error ? err.message : "Sync failed");
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const toggleEliminateIntercompany = async (account: GroupCOAAccount) => {
+    try {
+      const response = await fetch(
+        `${API_URL}/api/companies/consolidation-groups/${groupId}/chart-of-accounts/${account.id}`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            ...getAuthHeaders(),
+          },
+          body: JSON.stringify({
+            eliminateIntercompany: !account.eliminateIntercompany,
+          }),
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("Failed to update account");
+      }
+
+      // Update local state
+      setAccounts(prev =>
+        prev.map(a =>
+          a.id === account.id
+            ? { ...a, eliminateIntercompany: !a.eliminateIntercompany }
+            : a
+        )
+      );
+
+      // Refresh stats
+      await fetchStats();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update account");
     }
   };
 
@@ -460,14 +502,20 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-center gap-1">
-                          {account.eliminateIntercompany && (
-                            <span
-                              className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-red-100 text-red-800"
-                              title="Eliminate on consolidation"
-                            >
-                              IC Elim
-                            </span>
-                          )}
+                          <button
+                            onClick={() => toggleEliminateIntercompany(account)}
+                            className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                              account.eliminateIntercompany
+                                ? "bg-red-100 text-red-800 hover:bg-red-200"
+                                : "bg-gray-100 text-gray-500 hover:bg-gray-200"
+                            }`}
+                            title={account.eliminateIntercompany
+                              ? "Click to include in consolidation"
+                              : "Click to mark as intercompany (eliminate)"
+                            }
+                          >
+                            {account.eliminateIntercompany ? "IC Elim" : "Include"}
+                          </button>
                           {account.parentOnlyAccount && (
                             <span
                               className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800"
@@ -476,10 +524,6 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                               Parent Only
                             </span>
                           )}
-                          {!account.eliminateIntercompany &&
-                            !account.parentOnlyAccount && (
-                              <span className="text-gray-400 text-xs">-</span>
-                            )}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-sm text-gray-600">

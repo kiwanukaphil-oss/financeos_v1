@@ -337,12 +337,15 @@ router.post("/:id/validate", authenticateUser, async (req: Request, res: Respons
 /**
  * GET /api/fs-templates/:id/unmapped-accounts
  * Get accounts not mapped to any line item
+ * Query params:
+ *   - excludeEliminated: boolean - exclude accounts marked for intercompany elimination (default: false)
  */
 router.get("/:id/unmapped-accounts", authenticateUser, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
+    const excludeEliminated = req.query.excludeEliminated === 'true';
 
-    const unmappedAccounts = await fsTemplateService.getUnmappedAccounts(id);
+    const unmappedAccounts = await fsTemplateService.getUnmappedAccounts(id, { excludeEliminated });
 
     res.json({
       success: true,
@@ -541,6 +544,8 @@ router.put("/:id/sections/reorder", authenticateUser, async (req: Request, res: 
 /**
  * POST /api/fs-sections/:sectionId/line-items
  * Create a line item in a section
+ * Body params:
+ *   - insertAfterLineItemId: Optional - Insert after this line item (shifts subsequent items)
  */
 router.post(
   "/sections/:sectionId/line-items",
@@ -568,12 +573,14 @@ router.post(
         topBorder,
         bottomBorder,
         hideIfZero,
+        insertAfterLineItemId,
       } = req.body;
 
-      if (!lineItemType || !code || !label) {
+      // Label is optional for BLANK line items
+      if (!lineItemType || !code || (!label && lineItemType !== 'BLANK')) {
         return res.status(400).json({
           success: false,
-          message: "Line item type, code, and label are required",
+          message: "Line item type, code, and label are required (label optional for BLANK)",
         });
       }
 
@@ -584,28 +591,31 @@ router.post(
         });
       }
 
-      const lineItem = await fsTemplateService.createLineItem({
-        sectionId,
-        lineItemType,
-        code,
-        label,
-        description,
-        sortOrder,
-        formulaType,
-        formulaExpression,
-        referencedLineItems,
-        signConvention,
-        reverseSign,
-        indentLevel,
-        isBold,
-        isItalic,
-        fontSize,
-        fontColor,
-        backgroundColor,
-        topBorder,
-        bottomBorder,
-        hideIfZero,
-      });
+      const lineItem = await fsTemplateService.createLineItem(
+        {
+          sectionId,
+          lineItemType,
+          code,
+          label,
+          description,
+          sortOrder,
+          formulaType,
+          formulaExpression,
+          referencedLineItems,
+          signConvention,
+          reverseSign,
+          indentLevel,
+          isBold,
+          isItalic,
+          fontSize,
+          fontColor,
+          backgroundColor,
+          topBorder,
+          bottomBorder,
+          hideIfZero,
+        },
+        insertAfterLineItemId
+      );
 
       res.status(201).json({
         success: true,

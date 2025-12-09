@@ -31,13 +31,13 @@ interface UseTemplatesReturn {
   updateSection: (templateId: string, sectionId: string, data: Partial<FSSectionCreateInput>) => Promise<boolean>;
   deleteSection: (templateId: string, sectionId: string) => Promise<boolean>;
   reorderSections: (templateId: string, sectionIds: string[]) => Promise<boolean>;
-  createLineItem: (sectionId: string, data: FSLineItemCreateInput) => Promise<boolean>;
+  createLineItem: (sectionId: string, data: FSLineItemCreateInput, insertAfterLineItemId?: string) => Promise<boolean>;
   updateLineItem: (lineItemId: string, data: Partial<FSLineItemCreateInput>) => Promise<boolean>;
   deleteLineItem: (lineItemId: string) => Promise<boolean>;
   reorderLineItems: (sectionId: string, lineItemIds: string[]) => Promise<boolean>;
   createAccountMapping: (lineItemId: string, mapping: AccountMappingInput) => Promise<boolean>;
   deleteAccountMapping: (mappingId: string) => Promise<boolean>;
-  getUnmappedAccounts: (templateId: string) => Promise<UnmappedAccount[]>;
+  getUnmappedAccounts: (templateId: string, options?: { excludeEliminated?: boolean }) => Promise<UnmappedAccount[]>;
   setCurrentTemplate: (template: FSTemplate | null) => void;
   clearError: () => void;
 }
@@ -62,6 +62,10 @@ interface UnmappedAccount {
   accountCode: string;
   accountName: string;
   accountType: string;
+  normalBalance?: string;
+  eliminateIntercompany?: boolean;
+  isIntercompany?: boolean;
+  parentOnlyAccount?: boolean;
 }
 
 export function useFSTemplates(): UseTemplatesReturn {
@@ -371,13 +375,17 @@ export function useFSTemplates(): UseTemplatesReturn {
   }, [currentTemplate, fetchTemplate]);
 
   // Line item operations
-  const createLineItem = useCallback(async (sectionId: string, data: FSLineItemCreateInput): Promise<boolean> => {
+  const createLineItem = useCallback(async (
+    sectionId: string,
+    data: FSLineItemCreateInput,
+    insertAfterLineItemId?: string
+  ): Promise<boolean> => {
     setError(null);
     try {
       const response = await fetch(`${API_BASE}/fs-templates/sections/${sectionId}/line-items`, {
         method: 'POST',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ ...data, sectionId }),
+        body: JSON.stringify({ ...data, sectionId, insertAfterLineItemId }),
       });
       const result = await response.json();
 
@@ -526,10 +534,15 @@ export function useFSTemplates(): UseTemplatesReturn {
     }
   }, [currentTemplate, fetchTemplate]);
 
-  const getUnmappedAccounts = useCallback(async (templateId: string): Promise<UnmappedAccount[]> => {
+  const getUnmappedAccounts = useCallback(async (
+    templateId: string,
+    options: { excludeEliminated?: boolean } = {}
+  ): Promise<UnmappedAccount[]> => {
     setError(null);
     try {
-      const response = await fetch(`${API_BASE}/fs-templates/${templateId}/unmapped-accounts`, {
+      const { excludeEliminated = false } = options;
+      const queryParams = excludeEliminated ? '?excludeEliminated=true' : '';
+      const response = await fetch(`${API_BASE}/fs-templates/${templateId}/unmapped-accounts${queryParams}`, {
         headers: getAuthHeaders(),
       });
       const result = await response.json();

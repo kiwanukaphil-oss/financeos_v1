@@ -46,33 +46,40 @@ export const journalEntryLineSchema = z.object({
 );
 
 /**
- * Schema for creating a journal entry
+ * Schema for journal entry line (matches actual API contract)
+ */
+export const journalEntryLineInputSchema = z.object({
+  accountId: idSchema,
+  debit: z.coerce.number().min(0).optional().default(0),
+  credit: z.coerce.number().min(0).optional().default(0),
+  description: z.string().max(500).optional(),
+  expenseFunction: z.string().optional(),
+  revenueType: z.string().optional(),
+  department: z.string().optional(),
+  projectCode: z.string().optional(),
+  entityId: idSchema.optional().nullable(),
+}).refine(
+  (data) => (data.debit > 0 && data.credit === 0) || (data.credit > 0 && data.debit === 0) || (data.debit === 0 && data.credit === 0),
+  "Each line must have either a debit or credit amount, not both"
+);
+
+/**
+ * Schema for creating a journal entry (matches actual API contract)
  */
 export const createJournalEntrySchema = z.object({
   companyId: idSchema,
-  entryDate: dateSchema,
-  postingDate: dateSchema.optional(),
+  transactionDate: dateSchema,
+  referenceNumber: z.string().max(100).optional(),
   description: z
     .string()
     .min(1, "Description is required")
     .max(500, "Description must be less than 500 characters"),
-  reference: z.string().max(100).optional(),
-  entryType: z.enum([
-    "standard",
-    "adjusting",
-    "closing",
-    "reversing",
-    "recurring",
-    "intercompany",
-    "consolidation",
-  ]).optional().default("standard"),
-  currency: currencyCodeSchema.optional(),
-  exchangeRate: z.coerce.number().positive().optional(),
+  department: z.string().optional(),
+  projectCode: z.string().optional(),
+  status: z.enum(["DRAFT", "PENDING_APPROVAL", "POSTED"]).optional().default("DRAFT"),
   lines: z
-    .array(journalEntryLineSchema)
+    .array(journalEntryLineInputSchema)
     .min(2, "Journal entry must have at least 2 lines"),
-  attachments: z.array(z.string()).optional(),
-  tags: z.array(z.string().max(50)).optional(),
 }).refine(
   (data) => {
     const totalDebits = data.lines.reduce((sum, line) => sum + (line.debit || 0), 0);
@@ -83,28 +90,24 @@ export const createJournalEntrySchema = z.object({
 );
 
 /**
- * Schema for updating a journal entry
+ * Schema for updating a journal entry (matches actual API contract)
  */
 export const updateJournalEntrySchema = z.object({
-  entryDate: dateSchema.optional(),
-  postingDate: dateSchema.optional(),
-  description: z.string().max(500).optional(),
-  reference: z.string().max(100).optional(),
-  entryType: z.enum([
-    "standard",
-    "adjusting",
-    "closing",
-    "reversing",
-    "recurring",
-    "intercompany",
-    "consolidation",
-  ]).optional(),
-  currency: z.string().length(3).regex(/^[A-Z]{3}$/).optional(),
-  exchangeRate: z.coerce.number().positive().optional(),
-  lines: z.array(journalEntryLineSchema).min(2).optional(),
-  attachments: z.array(z.string()).optional(),
-  tags: z.array(z.string().max(50)).optional(),
-});
+  transactionDate: dateSchema.optional(),
+  referenceNumber: z.string().max(100).optional().nullable(),
+  description: z.string().min(1, "Description is required").max(500),
+  department: z.string().optional().nullable(),
+  projectCode: z.string().optional().nullable(),
+  lines: z.array(journalEntryLineInputSchema).min(2),
+}).refine(
+  (data) => {
+    if (!data.lines) return true;
+    const totalDebits = data.lines.reduce((sum, line) => sum + (line.debit || 0), 0);
+    const totalCredits = data.lines.reduce((sum, line) => sum + (line.credit || 0), 0);
+    return Math.abs(totalDebits - totalCredits) < 0.01;
+  },
+  "Journal entry must be balanced (total debits must equal total credits)"
+);
 
 /**
  * Schema for posting/approving a journal entry
@@ -115,11 +118,25 @@ export const postJournalEntrySchema = z.object({
 });
 
 /**
- * Schema for reversing a journal entry
+ * Schema for reversing a journal entry (matches actual API)
  */
 export const reverseJournalEntrySchema = z.object({
   reversalDate: dateSchema,
   description: z.string().max(500).optional(),
+});
+
+/**
+ * Schema for rejecting a journal entry
+ */
+export const rejectJournalEntrySchema = z.object({
+  reason: z.string().min(1, "Rejection reason is required").max(500),
+});
+
+/**
+ * Schema for ID param validation
+ */
+export const idParamSchema = z.object({
+  id: z.string().min(1, "ID is required"),
 });
 
 /**

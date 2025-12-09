@@ -40,3 +40,81 @@ export const reconcileSchema = z.object({
   payrollAccountCode: z.string().optional(),
 });
 
+// Common schemas
+const idSchema = z.string().min(1, "ID is required");
+
+/**
+ * Schema for creating a salary advance
+ */
+export const createSalaryAdvanceSchema = z.object({
+  employeeId: idSchema,
+  companyId: idSchema,
+  advanceAmount: z.coerce.number().positive("Advance amount must be positive"),
+  repaymentMonths: z.coerce.number().int().min(1, "Repayment months must be at least 1").max(60, "Repayment months cannot exceed 60"),
+  interestRate: z.coerce.number().min(0).max(100).optional().default(0),
+  startRepaymentDate: z.string().min(1, "Start repayment date is required"),
+  advanceDate: z.string().optional(),
+  reason: z.string().max(500).optional(),
+  approvedBy: z.string().optional(),
+  approvalRef: z.string().optional(),
+});
+
+/**
+ * Schema for advance repayment
+ */
+export const advanceRepaymentSchema = z.object({
+  amount: z.coerce.number().positive("Repayment amount must be positive"),
+  paymentDate: z.string().optional(),
+  notes: z.string().max(500).optional(),
+});
+
+/**
+ * Schema for PAYE calculation
+ */
+export const calculatePayeSchema = z.object({
+  grossSalary: z.coerce.number().min(0, "Gross salary must be non-negative"),
+  jurisdiction: z.string().min(1, "Jurisdiction is required"),
+  includeNSSF: z.boolean().optional().default(true),
+});
+
+/**
+ * Schema for bank file generation
+ */
+export const generateBankFileSchema = z.object({
+  companyId: idSchema,
+  period: periodSchema,
+  paymentMethod: z.enum(["bank_transfer", "mobile_money"], {
+    errorMap: () => ({ message: "Payment method must be bank_transfer or mobile_money" }),
+  }),
+  bankName: z.string().optional(),
+  userId: idSchema,
+  payDate: z.string().optional(),
+});
+
+/**
+ * Schema for bulk process operations
+ */
+export const bulkProcessSchema = z.object({
+  companyId: idSchema,
+  period: periodSchema,
+  userId: z.string().optional(),
+});
+
+/**
+ * Schema for bulk approve operations
+ */
+export const bulkApproveSchema = z.object({
+  companyId: idSchema,
+  period: periodSchema,
+  userId: idSchema,
+});
+
+/**
+ * Schema for employee termination
+ */
+export const terminateEmployeeSchema = z.object({
+  terminationDate: z.string().min(1, "Termination date is required"),
+  reason: z.string().max(500).optional(),
+  processedBy: z.string().optional(),
+});
+

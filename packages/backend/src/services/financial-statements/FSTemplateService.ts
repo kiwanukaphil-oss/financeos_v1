@@ -468,9 +468,23 @@ export class FSTemplateService {
    */
   async updateSection(sectionId: string, data: FSSectionUpdateInput) {
     try {
+      // Sanitize numeric fields - convert strings to integers
+      const sanitizedData = {
+        ...data,
+        headerFontSize: data.headerFontSize !== undefined
+          ? (typeof data.headerFontSize === 'string' ? parseInt(data.headerFontSize, 10) || null : data.headerFontSize)
+          : undefined,
+        sortOrder: data.sortOrder !== undefined
+          ? (typeof data.sortOrder === 'string' ? parseInt(data.sortOrder, 10) : data.sortOrder)
+          : undefined,
+        level: data.level !== undefined
+          ? (typeof data.level === 'string' ? parseInt(data.level, 10) : data.level)
+          : undefined,
+      };
+
       const section = await prisma.fSTemplateSection.update({
         where: { id: sectionId },
-        data,
+        data: sanitizedData,
         include: {
           lineItems: true,
         },
@@ -525,14 +539,51 @@ export class FSTemplateService {
 
   /**
    * Create a line item within a section
+   * @param data - Line item data
+   * @param insertAfterLineItemId - Optional: Insert after this line item (shifts subsequent items)
    */
-  async createLineItem(data: FSLineItemCreateInput) {
+  async createLineItem(data: FSLineItemCreateInput, insertAfterLineItemId?: string) {
     try {
-      // Get max sort order for this section
-      const maxSort = await prisma.fSLineItem.aggregate({
-        where: { sectionId: data.sectionId },
-        _max: { sortOrder: true },
-      });
+      let sortOrder: number;
+
+      if (insertAfterLineItemId) {
+        // Insert after a specific line item
+        const afterItem = await prisma.fSLineItem.findUnique({
+          where: { id: insertAfterLineItemId },
+        });
+
+        if (!afterItem) {
+          throw new Error(`Line item ${insertAfterLineItemId} not found`);
+        }
+
+        // Verify it's in the same section
+        if (afterItem.sectionId !== data.sectionId) {
+          throw new Error("Cannot insert after a line item in a different section");
+        }
+
+        // Shift all items after the target position
+        await prisma.fSLineItem.updateMany({
+          where: {
+            sectionId: data.sectionId,
+            sortOrder: { gt: afterItem.sortOrder },
+          },
+          data: {
+            sortOrder: { increment: 1 },
+          },
+        });
+
+        sortOrder = afterItem.sortOrder + 1;
+      } else if (data.sortOrder !== undefined) {
+        // Use provided sortOrder
+        sortOrder = data.sortOrder;
+      } else {
+        // Append at end (default)
+        const maxSort = await prisma.fSLineItem.aggregate({
+          where: { sectionId: data.sectionId },
+          _max: { sortOrder: true },
+        });
+        sortOrder = (maxSort._max.sortOrder || 0) + 1;
+      }
 
       const lineItem = await prisma.fSLineItem.create({
         data: {
@@ -541,7 +592,7 @@ export class FSTemplateService {
           code: data.code,
           label: data.label,
           description: data.description,
-          sortOrder: data.sortOrder ?? (maxSort._max.sortOrder || 0) + 1,
+          sortOrder,
           formulaType: data.formulaType,
           formulaExpression: data.formulaExpression,
           referencedLineItems: data.referencedLineItems || [],
@@ -574,9 +625,23 @@ export class FSTemplateService {
    */
   async updateLineItem(lineItemId: string, data: FSLineItemUpdateInput) {
     try {
+      // Sanitize numeric fields - convert strings to integers
+      const sanitizedData = {
+        ...data,
+        sortOrder: data.sortOrder !== undefined
+          ? (typeof data.sortOrder === 'string' ? parseInt(data.sortOrder, 10) : data.sortOrder)
+          : undefined,
+        indentLevel: data.indentLevel !== undefined
+          ? (typeof data.indentLevel === 'string' ? parseInt(data.indentLevel, 10) : data.indentLevel)
+          : undefined,
+        fontSize: data.fontSize !== undefined
+          ? (typeof data.fontSize === 'string' ? parseInt(data.fontSize, 10) || null : data.fontSize)
+          : undefined,
+      };
+
       const lineItem = await prisma.fSLineItem.update({
         where: { id: lineItemId },
-        data,
+        data: sanitizedData,
         include: {
           accountMappings: true,
         },
@@ -711,9 +776,13 @@ export class FSTemplateService {
   /**
    * Get unmapped accounts for a template
    * Returns accounts that are not mapped to any line item in the template
+   * @param templateId - The template ID
+   * @param options.excludeEliminated - If true, excludes accounts marked for intercompany elimination (GROUP scope only)
    */
-  async getUnmappedAccounts(templateId: string) {
+  async getUnmappedAccounts(templateId: string, options: { excludeEliminated?: boolean } = {}) {
     try {
+      const { excludeEliminated = false } = options;
+
       const template = await prisma.fSTemplate.findUnique({
         where: { id: templateId },
         include: {
@@ -767,11 +836,25 @@ export class FSTemplateService {
           return true;
         });
       } else if (template.scope === "GROUP" && template.consolidationGroupId) {
+        // For GROUP scope, optionally filter out intercompany elimination accounts at DB level
+        // BUT always include parentOnlyAccount=true (e.g., share capital - parent values are kept)
+        const whereClause: any = {
+          consolidationGroupId: template.consolidationGroupId,
+          isActive: true,
+        };
+
+        // If excludeEliminated is true, exclude intercompany accounts EXCEPT parent-only accounts
+        // Parent-only accounts (like share capital) need to be mapped even though they're "eliminated"
+        // because the parent company's values are still included in consolidation
+        if (excludeEliminated) {
+          whereClause.OR = [
+            { eliminateIntercompany: false },
+            { parentOnlyAccount: true }  // Keep parent-only accounts in the list
+          ];
+        }
+
         const accounts = await prisma.consolidatedChartOfAccounts.findMany({
-          where: {
-            consolidationGroupId: template.consolidationGroupId,
-            isActive: true,
-          },
+          where: whereClause,
           orderBy: { accountCode: "asc" },
         });
 

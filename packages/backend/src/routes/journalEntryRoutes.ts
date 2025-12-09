@@ -8,6 +8,14 @@ import multer from "multer";
 import path from "path";
 import fs from "fs/promises";
 import { existsSync } from "fs";
+import { validateBody, validateParams } from "../middleware/validate";
+import {
+  createJournalEntrySchema,
+  updateJournalEntrySchema,
+  reverseJournalEntrySchema,
+  rejectJournalEntrySchema,
+  idParamSchema,
+} from "../validation/journalEntrySchemas";
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -334,7 +342,7 @@ router.get("/next-number", authenticateUser, async (req: Request, res: Response)
  * POST /api/journal-entries
  * Create a new journal entry
  */
-router.post("/", authenticateUser, async (req: Request, res: Response) => {
+router.post("/", authenticateUser, validateBody(createJournalEntrySchema), async (req: Request, res: Response) => {
   try {
     const {
       companyId,
@@ -347,21 +355,6 @@ router.post("/", authenticateUser, async (req: Request, res: Response) => {
       status = "DRAFT",
     } = req.body;
 
-    // Validate required fields
-    if (!companyId) {
-      return res.status(400).json({
-        success: false,
-        message: "Company ID is required",
-      });
-    }
-
-    if (!transactionDate) {
-      return res.status(400).json({
-        success: false,
-        message: "Transaction date is required",
-      });
-    }
-
     // Auto-generate reference number if not provided
     let finalReferenceNumber = referenceNumber;
     if (!finalReferenceNumber) {
@@ -372,38 +365,15 @@ router.post("/", authenticateUser, async (req: Request, res: Response) => {
       );
     }
 
-    if (!description) {
-      return res.status(400).json({
-        success: false,
-        message: "Description is required",
-      });
-    }
-
-    if (!lines || !Array.isArray(lines) || lines.length < 2) {
-      return res.status(400).json({
-        success: false,
-        message: "At least 2 line items are required",
-      });
-    }
-
-    // Validate debits equal credits
+    // Calculate totals (already validated by Zod schema)
     const totalDebits = lines.reduce(
-      (sum, line) => sum + (Number(line.debit) || 0),
+      (sum: number, line: any) => sum + (Number(line.debit) || 0),
       0
     );
     const totalCredits = lines.reduce(
-      (sum, line) => sum + (Number(line.credit) || 0),
+      (sum: number, line: any) => sum + (Number(line.credit) || 0),
       0
     );
-
-    if (Math.abs(totalDebits - totalCredits) > 0.01) {
-      return res.status(400).json({
-        success: false,
-        message: `Journal entry is out of balance. Debits: ${totalDebits.toFixed(
-          2
-        )}, Credits: ${totalCredits.toFixed(2)}`,
-      });
-    }
 
     // Calculate period from transaction date
     const txDate = new Date(transactionDate);
@@ -494,7 +464,7 @@ router.post("/", authenticateUser, async (req: Request, res: Response) => {
  * PUT /api/journal-entries/:id
  * Update a journal entry (only DRAFT entries can be updated)
  */
-router.put("/:id", authenticateUser, async (req: Request, res: Response) => {
+router.put("/:id", authenticateUser, validateBody(updateJournalEntrySchema), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const {
@@ -526,7 +496,7 @@ router.put("/:id", authenticateUser, async (req: Request, res: Response) => {
       });
     }
 
-    // Validate debits equal credits
+    // Calculate totals (already validated by Zod schema)
     const totalDebits = lines.reduce(
       (sum: number, line: any) => sum + (Number(line.debit) || 0),
       0
@@ -535,15 +505,6 @@ router.put("/:id", authenticateUser, async (req: Request, res: Response) => {
       (sum: number, line: any) => sum + (Number(line.credit) || 0),
       0
     );
-
-    if (Math.abs(totalDebits - totalCredits) > 0.01) {
-      return res.status(400).json({
-        success: false,
-        message: `Journal entry is out of balance. Debits: ${totalDebits.toFixed(
-          2
-        )}, Credits: ${totalCredits.toFixed(2)}`,
-      });
-    }
 
     // Calculate period if date changed
     const txDate = transactionDate ? new Date(transactionDate) : existingEntry.transactionDate;
@@ -564,8 +525,8 @@ router.put("/:id", authenticateUser, async (req: Request, res: Response) => {
         data: {
           transactionDate: txDate,
           period,
-          referenceNumber: referenceNumber || existingEntry.referenceNumber,
-          description: description || existingEntry.description,
+          referenceNumber: referenceNumber ?? existingEntry.referenceNumber,
+          description, // Required field - always use the provided value
           department,
           projectCode,
           totalAmountFunctional: totalDebits,
@@ -782,17 +743,10 @@ router.post("/:id/approve", authenticateUser, async (req: Request, res: Response
  * POST /api/journal-entries/:id/reject
  * Reject journal entry
  */
-router.post("/:id/reject", authenticateUser, async (req: Request, res: Response) => {
+router.post("/:id/reject", authenticateUser, validateBody(rejectJournalEntrySchema), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { reason } = req.body;
-
-    if (!reason) {
-      return res.status(400).json({
-        success: false,
-        message: "Rejection reason is required",
-      });
-    }
 
     const entry = await prisma.financialTransaction.findUnique({
       where: { id },
@@ -889,17 +843,10 @@ router.post("/:id/post", authenticateUser, async (req: Request, res: Response) =
  * POST /api/journal-entries/:id/reverse
  * Create reversal of a journal entry
  */
-router.post("/:id/reverse", authenticateUser, async (req: Request, res: Response) => {
+router.post("/:id/reverse", authenticateUser, validateBody(reverseJournalEntrySchema), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { reversalDate, description } = req.body;
-
-    if (!reversalDate) {
-      return res.status(400).json({
-        success: false,
-        message: "Reversal date is required",
-      });
-    }
 
     // Fetch original entry
     const originalEntry = await prisma.financialTransaction.findUnique({

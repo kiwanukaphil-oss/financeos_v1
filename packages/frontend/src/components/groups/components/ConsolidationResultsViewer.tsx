@@ -39,6 +39,7 @@ import {
 } from "recharts";
 import { ConsolidationResult } from "../types/group.types";
 import { ConsolidatedTBViewer } from "./ConsolidatedTBViewer";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 
 interface ConsolidationResultsViewerProps {
   result: ConsolidationResult;
@@ -90,7 +91,8 @@ export const ConsolidationResultsViewer: React.FC<
       try {
         setTbLoading(true);
         const response = await fetch(
-          `http://localhost:3001/api/companies/consolidation-groups/${result.groupId}/trial-balance?period=${result.period}`
+          `${API_URL}/api/companies/consolidation-groups/${result.groupId}/trial-balance?period=${result.period}`,
+          { headers: getAuthHeaders() }
         );
         if (response.ok) {
           const data = await response.json();

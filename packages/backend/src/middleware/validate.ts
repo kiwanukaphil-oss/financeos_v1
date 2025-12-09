@@ -1,7 +1,7 @@
 // FILE: packages/backend/src/middleware/validate.ts
 // Zod validation middleware for Express routes
 
-import type { Request, Response, NextFunction, RequestHandler } from "express";
+import type { NextFunction } from "express";
 import { ZodSchema, ZodError } from "zod";
 
 /**
@@ -80,8 +80,8 @@ function formatZodError(error: ZodError): ValidationErrorResponse {
  *   // req.body is now typed and validated
  * });
  */
-export function validateBody<T>(schema: ZodSchema<T>): RequestHandler {
-  return (req, res, next) => {
+export function validateBody<T>(schema: ZodSchema<T>) {
+  return (req: any, res: any, next: NextFunction) => {
     const result = schema.safeParse(req.body);
 
     if (!result.success) {
@@ -103,8 +103,8 @@ export function validateBody<T>(schema: ZodSchema<T>): RequestHandler {
  *   // req.query is now typed and validated
  * });
  */
-export function validateQuery<T>(schema: ZodSchema<T>): RequestHandler {
-  return (req, res, next) => {
+export function validateQuery<T>(schema: ZodSchema<T>) {
+  return (req: any, res: any, next: NextFunction) => {
     const result = schema.safeParse(req.query);
 
     if (!result.success) {
@@ -113,7 +113,7 @@ export function validateQuery<T>(schema: ZodSchema<T>): RequestHandler {
     }
 
     // Replace query with parsed/transformed data
-    (req as any).validatedQuery = result.data;
+    req.validatedQuery = result.data;
     next();
   };
 }
@@ -126,8 +126,8 @@ export function validateQuery<T>(schema: ZodSchema<T>): RequestHandler {
  *   // req.params is now typed and validated
  * });
  */
-export function validateParams<T>(schema: ZodSchema<T>): RequestHandler {
-  return (req, res, next) => {
+export function validateParams<T>(schema: ZodSchema<T>) {
+  return (req: any, res: any, next: NextFunction) => {
     const result = schema.safeParse(req.params);
 
     if (!result.success) {
@@ -136,7 +136,7 @@ export function validateParams<T>(schema: ZodSchema<T>): RequestHandler {
     }
 
     // Replace params with parsed/transformed data
-    (req as any).validatedParams = result.data;
+    req.validatedParams = result.data;
     next();
   };
 }

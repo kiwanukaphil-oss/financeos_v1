@@ -26,6 +26,7 @@ interface LineItemEditorProps {
     topBorder?: string;
     bottomBorder?: string;
   }) => Promise<void>;
+  insertMode?: boolean;
 }
 
 export const LineItemEditor: React.FC<LineItemEditorProps> = ({
@@ -33,6 +34,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
   sectionId,
   onClose,
   onSave,
+  insertMode = false,
 }) => {
   const [formData, setFormData] = useState({
     code: lineItem?.code || '',
@@ -110,10 +112,15 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 sticky top-0 bg-white">
           <div className="flex items-center gap-3">
-            <FileText className="w-5 h-5 text-blue-600" />
-            <h2 className="text-lg font-semibold text-gray-900">
-              {lineItem ? 'Edit Line Item' : 'Add Line Item'}
-            </h2>
+            <FileText className={`w-5 h-5 ${insertMode ? 'text-green-600' : 'text-blue-600'}`} />
+            <div>
+              <h2 className="text-lg font-semibold text-gray-900">
+                {lineItem ? 'Edit Line Item' : insertMode ? 'Insert Line Item' : 'Add Line Item'}
+              </h2>
+              {insertMode && (
+                <p className="text-xs text-green-600">Will be inserted below the selected line</p>
+              )}
+            </div>
           </div>
           <button
             onClick={onClose}
@@ -414,9 +421,11 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
+              className={`px-4 py-2 text-white rounded-lg transition-colors disabled:opacity-50 ${
+                insertMode ? 'bg-green-600 hover:bg-green-700' : 'bg-blue-600 hover:bg-blue-700'
+              }`}
             >
-              {saving ? 'Saving...' : lineItem ? 'Update' : 'Add Line Item'}
+              {saving ? 'Saving...' : lineItem ? 'Update' : insertMode ? 'Insert Line' : 'Add Line Item'}
             </button>
           </div>
         </form>

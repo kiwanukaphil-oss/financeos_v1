@@ -3,7 +3,6 @@ import cors from "cors";
 import helmet from "helmet";
 import dotenv from "dotenv";
 import authRoutes from "./routes/authRoutes";
-import uploadRoutes from "./routes/upload";
 import companyRoutes from "./routes/company";
 import glUploadRoutes from "./routes/glUploadRoutes";
 import journalEntryRoutes from "./routes/journalEntryRoutes";
@@ -17,6 +16,7 @@ import bulkEditorRoutes from "./routes/bulkEditorRoutes";
 import fsTemplateRoutes from "./routes/fsTemplateRoutes";
 import { authenticateToken } from "./middleware/auth";
 import logger, { requestLogger } from "./utils/logger";
+import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
 
 // Load environment variables
 dotenv.config({ path: "../../.env" });
@@ -94,9 +94,6 @@ const devAuthBypass = (req: any, res: any, next: any) => {
   return authenticateToken(req, res, next);
 };
 
-// Upload routes
-app.use("/api/upload", devAuthBypass, uploadRoutes);
-
 // Company routes
 app.use("/api/companies", devAuthBypass, companyRoutes);
 
@@ -130,5 +127,15 @@ app.use("/api/admin/bulk-editor", devAuthBypass, bulkEditorRoutes);
 
 // Financial Statement Template Designer routes
 app.use("/api/fs-templates", devAuthBypass, fsTemplateRoutes);
+
+// ============================================================================
+// ERROR HANDLING (Must be registered last)
+// ============================================================================
+
+// 404 handler for undefined routes
+app.use(notFoundHandler);
+
+// Global error handler
+app.use(errorHandler);
 
 export default app;

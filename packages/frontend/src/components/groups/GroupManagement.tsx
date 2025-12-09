@@ -40,6 +40,9 @@ import { GroupFinancialSummary } from "./components/GroupFinancialSummary";
 import { ConsolidationResultsViewer } from "./components/ConsolidationResultsViewer";
 import { GroupCOAViewer } from "./components/GroupCOAViewer";
 
+// API
+import { API_URL, getAuthHeaders } from "../../services/api";
+
 // Types & Utils
 import {
   GroupFormData,
@@ -188,14 +191,11 @@ const GroupManagement = () => {
 
     setIsSubmitting(true);
     try {
-      // Use the same API_BASE from your useGroups hook
       const response = await fetch(
-        `http://localhost:3001/api/companies/consolidation-groups/${showEditModal.id}`,
+        `${API_URL}/api/companies/consolidation-groups/${showEditModal.id}`,
         {
           method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-          },
+          headers: getAuthHeaders(),
           body: JSON.stringify(groupData),
         }
       );
@@ -228,12 +228,10 @@ const GroupManagement = () => {
     setIsSubmitting(true);
     try {
       const response = await fetch(
-        `http://localhost:3001/api/companies/consolidation-groups/${showConsolidationModal.id}/consolidate`,
+        `${API_URL}/api/companies/consolidation-groups/${showConsolidationModal.id}/consolidate`,
         {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
+          headers: getAuthHeaders(),
           body: JSON.stringify({
             period,
             asOfDate: options.asOfDate,

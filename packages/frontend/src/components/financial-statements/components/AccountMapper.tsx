@@ -8,14 +8,13 @@ import {
   Search,
   Plus,
   Trash2,
-  ChevronDown,
-  ChevronRight,
   AlertCircle,
   CheckCircle,
   Loader2,
 } from 'lucide-react';
 import { FSLineItem, FSAccountMapping, FSTemplate } from '../types/fsTypes';
 import { useFSTemplates } from '../hooks/useFSTemplates';
+import { API_URL, getAuthHeaders } from '../../../services/api';
 
 interface AccountMapperProps {
   template: FSTemplate;
@@ -29,6 +28,9 @@ interface Account {
   accountName: string;
   accountType: string;
   normalBalance?: string;
+  eliminateIntercompany?: boolean;
+  isIntercompany?: boolean;
+  parentOnlyAccount?: boolean;  // Accounts where only parent values are kept in consolidation
 }
 
 export const AccountMapper: React.FC<AccountMapperProps> = ({
@@ -46,11 +48,17 @@ export const AccountMapper: React.FC<AccountMapperProps> = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showUnmappedOnly, setShowUnmappedOnly] = useState(true);
+  const [hideEliminatedAccounts, setHideEliminatedAccounts] = useState(true);
 
   // Current mappings for this line item
-  const [mappings, setMappings] = useState<FSAccountMapping[]>(lineItem.accountMappings);
+  const [mappings, setMappings] = useState<FSAccountMapping[]>(lineItem.accountMappings || []);
 
-  // Fetch accounts on mount
+  // Sync mappings when lineItem.accountMappings changes (e.g., after fetchTemplate)
+  useEffect(() => {
+    setMappings(lineItem.accountMappings || []);
+  }, [lineItem.accountMappings]);
+
+  // Fetch accounts on mount and when hideEliminatedAccounts changes
   useEffect(() => {
     const fetchAccounts = async () => {
       setLoading(true);
@@ -58,22 +66,25 @@ export const AccountMapper: React.FC<AccountMapperProps> = ({
         // Fetch all accounts based on template scope
         let accountsUrl: string;
         if (template.scope === 'COMPANY' && template.companyId) {
-          accountsUrl = `http://localhost:3001/api/companies/${template.companyId}/accounts`;
+          accountsUrl = `${API_URL}/api/companies/${template.companyId}/accounts`;
         } else if (template.scope === 'GROUP' && template.consolidationGroupId) {
-          accountsUrl = `http://localhost:3001/api/gl-upload/consolidation-groups/${template.consolidationGroupId}/coa`;
+          accountsUrl = `${API_URL}/api/companies/consolidation-groups/${template.consolidationGroupId}/chart-of-accounts`;
         } else {
           throw new Error('Invalid template scope configuration');
         }
 
-        const response = await fetch(accountsUrl);
+        const response = await fetch(accountsUrl, {
+          headers: getAuthHeaders(),
+        });
         const data = await response.json();
 
         if (data.success) {
           setAvailableAccounts(data.accounts || data.coa || []);
         }
 
-        // Fetch unmapped accounts
-        const unmapped = await getUnmappedAccounts(template.id);
+        // Fetch unmapped accounts - use backend filtering for GROUP scope
+        const shouldExcludeEliminated = template.scope === 'GROUP' && hideEliminatedAccounts;
+        const unmapped = await getUnmappedAccounts(template.id, { excludeEliminated: shouldExcludeEliminated });
         setUnmappedAccounts(unmapped);
       } catch (err) {
         console.error('Error fetching accounts:', err);
@@ -84,13 +95,26 @@ export const AccountMapper: React.FC<AccountMapperProps> = ({
     };
 
     fetchAccounts();
-  }, [template, getUnmappedAccounts]);
+  }, [template, getUnmappedAccounts, hideEliminatedAccounts]);
 
   // Filter accounts
   const filteredAccounts = (showUnmappedOnly ? unmappedAccounts : availableAccounts).filter(
-    (account) =>
-      account.accountCode.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      account.accountName.toLowerCase().includes(searchTerm.toLowerCase())
+    (account) => {
+      // Search filter
+      const matchesSearch =
+        account.accountCode.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        account.accountName.toLowerCase().includes(searchTerm.toLowerCase());
+
+      // For GROUP scope, optionally filter out intercompany eliminated accounts
+      // BUT keep parentOnlyAccount=true (e.g., share capital - parent values are kept)
+      if (template.scope === 'GROUP' && hideEliminatedAccounts) {
+        if ((account.eliminateIntercompany || account.isIntercompany) && !account.parentOnlyAccount) {
+          return false;
+        }
+      }
+
+      return matchesSearch;
+    }
   );
 
   // Check if account is already mapped to this line item
@@ -246,17 +270,30 @@ export const AccountMapper: React.FC<AccountMapperProps> = ({
           {/* Right Panel - Available Accounts */}
           <div className="w-1/2 flex flex-col">
             <div className="px-4 py-3 bg-gray-50 border-b border-gray-200 space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between flex-wrap gap-2">
                 <h3 className="font-medium text-gray-700">Available Accounts</h3>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={showUnmappedOnly}
-                    onChange={(e) => setShowUnmappedOnly(e.target.checked)}
-                    className="rounded border-gray-300 text-blue-600"
-                  />
-                  <span className="text-gray-600">Unmapped only</span>
-                </label>
+                <div className="flex items-center gap-4">
+                  {template.scope === 'GROUP' && (
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={hideEliminatedAccounts}
+                        onChange={(e) => setHideEliminatedAccounts(e.target.checked)}
+                        className="rounded border-gray-300 text-orange-600"
+                      />
+                      <span className="text-gray-600">Hide intercompany</span>
+                    </label>
+                  )}
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={showUnmappedOnly}
+                      onChange={(e) => setShowUnmappedOnly(e.target.checked)}
+                      className="rounded border-gray-300 text-blue-600"
+                    />
+                    <span className="text-gray-600">Unmapped only</span>
+                  </label>
+                </div>
               </div>
 
               <div className="relative">

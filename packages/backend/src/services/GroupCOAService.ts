@@ -113,19 +113,48 @@ export class GroupCOAService {
 
       console.log(`   Found ${members.length} explicit members + 1 parent = ${uniqueCompanyIds.length} total companies`);
 
-      // Get all unique accounts across member companies
-      const companyAccounts = await prisma.account.findMany({
+      // Get ALL accounts across member companies (not distinct - we need to aggregate isIntercompany)
+      const allCompanyAccounts = await prisma.account.findMany({
         where: {
           companyId: { in: uniqueCompanyIds },
           isActive: true,
         },
-        distinct: ["accountCode"],
         orderBy: { accountCode: "asc" },
       });
 
+      // Group accounts by accountCode and aggregate isIntercompany
+      // If ANY company has isIntercompany=true for an account code, it should be eliminated
+      const accountCodeMap = new Map<string, {
+        account: typeof allCompanyAccounts[0];
+        isIntercompanyAny: boolean;
+      }>();
+
+      for (const account of allCompanyAccounts) {
+        const existing = accountCodeMap.get(account.accountCode);
+        if (existing) {
+          // If any company has this account marked as intercompany, set the flag
+          if (account.isIntercompany) {
+            existing.isIntercompanyAny = true;
+          }
+        } else {
+          accountCodeMap.set(account.accountCode, {
+            account,
+            isIntercompanyAny: account.isIntercompany || false,
+          });
+        }
+      }
+
+      const companyAccounts = Array.from(accountCodeMap.values());
+
       console.log(
-        `   Found ${companyAccounts.length} unique account codes across companies`
+        `   Found ${companyAccounts.length} unique account codes across companies (from ${allCompanyAccounts.length} total accounts)`
       );
+
+      // Log intercompany accounts found
+      const icAccounts = companyAccounts.filter(a => a.isIntercompanyAny);
+      if (icAccounts.length > 0) {
+        console.log(`   📌 Found ${icAccounts.length} accounts marked as intercompany: ${icAccounts.map(a => a.account.accountCode).join(', ')}`);
+      }
 
       // Get existing Group COA accounts
       const existingGroupAccounts =
@@ -144,10 +173,11 @@ export class GroupCOAService {
       const errors: string[] = [];
 
       // For each unique account code, ensure it exists in Group COA
-      for (const companyAccount of companyAccounts) {
+      for (const { account: companyAccount, isIntercompanyAny } of companyAccounts) {
         try {
           if (!existingCodes.has(companyAccount.accountCode)) {
             // New account - add to Group COA
+            // Set eliminateIntercompany based on aggregated isIntercompany flag across all companies
             await prisma.consolidatedChartOfAccounts.create({
               data: {
                 consolidationGroupId,
@@ -161,36 +191,38 @@ export class GroupCOAService {
                 accountLevel: companyAccount.accountLevel,
                 isControlAccount: companyAccount.isControlAccount,
                 description: `Synced from company accounts`,
-                eliminateIntercompany: false,
+                eliminateIntercompany: isIntercompanyAny,
                 parentOnlyAccount: this.isShareCapitalAccount(companyAccount),
                 isActive: true,
               },
             });
             newAccounts++;
             console.log(
-              `   ✅ Added new account: ${companyAccount.accountCode} - ${companyAccount.accountName}`
+              `   ✅ Added new account: ${companyAccount.accountCode} - ${companyAccount.accountName}${isIntercompanyAny ? ' [INTERCOMPANY]' : ''}`
             );
           } else {
-            // Existing account - optionally update name if different
+            // Existing account - update if name or intercompany status changed
             const existingAccount = existingGroupAccounts.find(
               (a) => a.accountCode === companyAccount.accountCode
             );
 
-            if (
-              existingAccount &&
-              existingAccount.accountName !== companyAccount.accountName
-            ) {
-              // Update the account name if it changed
-              await prisma.consolidatedChartOfAccounts.update({
-                where: { id: existingAccount.id },
-                data: {
-                  accountName: companyAccount.accountName,
-                },
-              });
-              updatedAccounts++;
-              console.log(
-                `   🔄 Updated account name: ${companyAccount.accountCode}`
-              );
+            if (existingAccount) {
+              const nameChanged = existingAccount.accountName !== companyAccount.accountName;
+              const intercompanyChanged = existingAccount.eliminateIntercompany !== isIntercompanyAny;
+
+              if (nameChanged || intercompanyChanged) {
+                await prisma.consolidatedChartOfAccounts.update({
+                  where: { id: existingAccount.id },
+                  data: {
+                    accountName: companyAccount.accountName,
+                    eliminateIntercompany: isIntercompanyAny,
+                  },
+                });
+                updatedAccounts++;
+                console.log(
+                  `   🔄 Updated account: ${companyAccount.accountCode}${intercompanyChanged ? ' [INTERCOMPANY STATUS CHANGED]' : ''}`
+                );
+              }
             }
           }
         } catch (error) {
@@ -206,7 +238,7 @@ export class GroupCOAService {
 
       return {
         success: errors.length === 0,
-        accountsSynced: companyAccounts.length,
+        accountsSynced: companyAccounts.length,  // Unique account codes
         newAccounts,
         updatedAccounts,
         errors,

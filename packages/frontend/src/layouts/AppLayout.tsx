@@ -12,6 +12,7 @@ import {
   DollarSign,
   BarChart3,
   FileText,
+  FileSpreadsheet,
   Menu,
   Users,
   X,
@@ -148,6 +149,13 @@ export default function AppLayout() {
       path: '/currency',
       icon: DollarSign,
       description: 'Exchange rate management',
+    },
+    {
+      id: 'fs-designer',
+      name: 'FS Designer',
+      path: '/financial-statements',
+      icon: FileSpreadsheet,
+      description: 'Design financial statement templates',
     },
     {
       id: 'reports',

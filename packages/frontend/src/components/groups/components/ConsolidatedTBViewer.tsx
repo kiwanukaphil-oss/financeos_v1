@@ -11,6 +11,7 @@ import {
   Eye,
   EyeOff,
 } from "lucide-react";
+import { API_URL, getAuthHeaders } from "../../../services/api";
 
 interface ConsolidatedTBEntry {
   accountCode: string;
@@ -92,7 +93,8 @@ export const ConsolidatedTBViewer: React.FC<ConsolidatedTBViewerProps> = ({
 
     try {
       const response = await fetch(
-        `http://localhost:3001/api/companies/consolidation-groups/${groupId}/trial-balance?period=${period}`
+        `${API_URL}/api/companies/consolidation-groups/${groupId}/trial-balance?period=${period}`,
+        { headers: getAuthHeaders() }
       );
 
       if (!response.ok) {

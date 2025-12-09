@@ -33,8 +33,8 @@ export const EditJournalEntryModal: React.FC<EditJournalEntryModalProps> = ({
   const [transactionDate, setTransactionDate] = useState(
     entry.transactionDate.split("T")[0]
   );
-  const [referenceNumber, setReferenceNumber] = useState(entry.referenceNumber);
-  const [description, setDescription] = useState(entry.description);
+  const [referenceNumber, setReferenceNumber] = useState(entry.referenceNumber || "");
+  const [description, setDescription] = useState(entry.description || "");
   const [department, setDepartment] = useState(entry.department || "");
   const [projectCode, setProjectCode] = useState(entry.projectCode || "");
   const [lines, setLines] = useState<JournalLine[]>(

@@ -22,6 +22,7 @@ import {
   X,
   Loader2,
   FileText,
+  PlusCircle,
 } from 'lucide-react';
 
 import { useFSTemplates } from '../hooks/useFSTemplates';
@@ -36,6 +37,7 @@ import {
 import { SectionEditor } from './SectionEditor';
 import { LineItemEditor } from './LineItemEditor';
 import { AccountMapper } from './AccountMapper';
+import { TemplatePreview } from './TemplatePreview';
 
 interface TemplateEditorProps {
   template: FSTemplate;
@@ -81,8 +83,20 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
     sectionId: string;
   } | null>(null);
   const [showAddSection, setShowAddSection] = useState(false);
-  const [showAddLineItem, setShowAddLineItem] = useState<string | null>(null);
-  const [mappingLineItem, setMappingLineItem] = useState<FSLineItem | null>(null);
+  const [showAddLineItem, setShowAddLineItem] = useState<{
+    sectionId: string;
+    insertAfterLineItemId?: string;
+  } | null>(null);
+  // Store only the lineItem ID so we always get fresh data from activeTemplate
+  const [mappingLineItemId, setMappingLineItemId] = useState<string | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
+
+  // Find the fresh lineItem from activeTemplate for the Account Mapper
+  const mappingLineItem = mappingLineItemId
+    ? activeTemplate.sections
+        .flatMap((s) => s.lineItems)
+        .find((li) => li.id === mappingLineItemId)
+    : null;
 
   // Toggle section expansion
   const toggleSection = (sectionId: string) => {
@@ -135,12 +149,17 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
       label: string;
       lineItemType: FSLineItemType;
       indentLevel?: number;
-    }
+    },
+    insertAfterLineItemId?: string
   ) => {
-    const success = await createLineItem(sectionId, {
-      ...data,
+    const success = await createLineItem(
       sectionId,
-    });
+      {
+        ...data,
+        sectionId,
+      },
+      insertAfterLineItemId
+    );
     if (success) {
       setShowAddLineItem(null);
     }
@@ -189,6 +208,13 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
             )}
           </div>
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowPreview(true)}
+              className="px-3 py-1.5 text-gray-600 hover:bg-gray-100 rounded-lg transition-colors flex items-center gap-1"
+            >
+              <Eye className="w-4 h-4" />
+              Preview
+            </button>
             <button
               onClick={() => fetchTemplate(activeTemplate.id)}
               className="px-3 py-1.5 text-gray-600 hover:bg-gray-100 rounded-lg transition-colors flex items-center gap-1"
@@ -275,9 +301,9 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
 
                     <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                       <button
-                        onClick={() => setShowAddLineItem(section.id)}
+                        onClick={() => setShowAddLineItem({ sectionId: section.id })}
                         className="p-1.5 text-blue-600 hover:bg-blue-50 rounded"
-                        title="Add line item"
+                        title="Add line item at end"
                       >
                         <Plus className="w-4 h-4" />
                       </button>
@@ -305,7 +331,7 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
                         <div className="p-8 text-center text-gray-500">
                           <p className="mb-2">No line items in this section</p>
                           <button
-                            onClick={() => setShowAddLineItem(section.id)}
+                            onClick={() => setShowAddLineItem({ sectionId: section.id })}
                             className="text-blue-600 hover:text-blue-700 text-sm font-medium"
                           >
                             + Add line item
@@ -370,7 +396,7 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
                               {/* Account Mapping Indicator */}
                               {lineItem.lineItemType === 'DETAIL' && (
                                 <button
-                                  onClick={() => setMappingLineItem(lineItem)}
+                                  onClick={() => setMappingLineItemId(lineItem.id)}
                                   className="flex items-center gap-1 mr-3 px-2 py-1 rounded hover:bg-blue-50 transition-colors"
                                   title="Map accounts to this line"
                                 >
@@ -403,18 +429,32 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
                               <div className="flex items-center gap-1">
                                 <button
                                   onClick={() =>
+                                    setShowAddLineItem({
+                                      sectionId: section.id,
+                                      insertAfterLineItemId: lineItem.id,
+                                    })
+                                  }
+                                  className="p-1 text-green-500 hover:text-green-700 hover:bg-green-50 rounded"
+                                  title="Insert line below"
+                                >
+                                  <PlusCircle className="w-4 h-4" />
+                                </button>
+                                <button
+                                  onClick={() =>
                                     setEditingLineItem({
                                       lineItem,
                                       sectionId: section.id,
                                     })
                                   }
                                   className="p-1 text-gray-400 hover:text-gray-600 rounded"
+                                  title="Edit line item"
                                 >
                                   <Edit className="w-4 h-4" />
                                 </button>
                                 <button
                                   onClick={() => handleDeleteLineItem(lineItem.id)}
                                   className="p-1 text-gray-400 hover:text-red-600 rounded"
+                                  title="Delete line item"
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
@@ -426,11 +466,11 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
                       {/* Add Line Item Row */}
                       <div className="px-4 py-2 bg-gray-50">
                         <button
-                          onClick={() => setShowAddLineItem(section.id)}
+                          onClick={() => setShowAddLineItem({ sectionId: section.id })}
                           className="text-blue-600 hover:text-blue-700 text-sm font-medium flex items-center gap-1"
                         >
                           <Plus className="w-4 h-4" />
-                          Add line item
+                          Add line item at end
                         </button>
                       </div>
                     </div>
@@ -461,9 +501,16 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
       {/* Add Line Item Modal */}
       {showAddLineItem && (
         <LineItemEditor
-          sectionId={showAddLineItem}
+          sectionId={showAddLineItem.sectionId}
           onClose={() => setShowAddLineItem(null)}
-          onSave={(data) => handleCreateLineItem(showAddLineItem, data)}
+          onSave={(data) =>
+            handleCreateLineItem(
+              showAddLineItem.sectionId,
+              data,
+              showAddLineItem.insertAfterLineItemId
+            )
+          }
+          insertMode={!!showAddLineItem.insertAfterLineItemId}
         />
       )}
 
@@ -482,7 +529,15 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
         <AccountMapper
           template={activeTemplate}
           lineItem={mappingLineItem}
-          onClose={() => setMappingLineItem(null)}
+          onClose={() => setMappingLineItemId(null)}
+        />
+      )}
+
+      {/* Template Preview Modal */}
+      {showPreview && (
+        <TemplatePreview
+          template={activeTemplate}
+          onClose={() => setShowPreview(false)}
         />
       )}
     </div>

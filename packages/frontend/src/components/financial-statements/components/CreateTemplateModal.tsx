@@ -62,12 +62,12 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
         }
 
         // Fetch consolidation groups
-        const groupsRes = await fetch(`${API_URL}/api/gl-upload/consolidation-groups`, {
+        const groupsRes = await fetch(`${API_URL}/api/companies/consolidation-groups`, {
           headers: getAuthHeaders(),
         });
         const groupsData = await groupsRes.json();
         if (groupsData.success) {
-          setGroups(groupsData.groups || []);
+          setGroups(groupsData.consolidationGroups || []);
         }
       } catch (err) {
         console.error('Error fetching data:', err);

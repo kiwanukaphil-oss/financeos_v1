@@ -5,39 +5,17 @@ import React, { useState, useEffect } from 'react';
 import {
   FileSpreadsheet,
   Plus,
-  Edit,
-  Trash2,
-  Copy,
   ChevronDown,
-  ChevronRight,
-  Settings,
   AlertCircle,
-  CheckCircle,
   Loader2,
-  Building2,
-  Users,
-  Search,
-  Filter,
   X,
-  ArrowUp,
-  ArrowDown,
-  GripVertical,
-  Eye,
-  Link2,
 } from 'lucide-react';
 
 import { useFSTemplates } from './hooks/useFSTemplates';
 import {
   FSTemplate,
-  FSTemplateSection,
-  FSLineItem,
   FSTemplateType,
   FSTemplateScope,
-  FSLineItemType,
-  TEMPLATE_TYPE_LABELS,
-  TEMPLATE_TYPE_SHORT_LABELS,
-  LINE_ITEM_TYPE_LABELS,
-  SCOPE_LABELS,
 } from './types/fsTypes';
 
 // Components
