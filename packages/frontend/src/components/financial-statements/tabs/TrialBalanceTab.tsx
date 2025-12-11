@@ -69,6 +69,8 @@ const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
   // Local UI state that doesn't need to persist
   const [showAddPeriod, setShowAddPeriod] = useState(false);
   const [newPeriod, setNewPeriod] = useState("");
+  const [editingPeriod, setEditingPeriod] = useState<string | null>(null);
+  const [editPeriodValue, setEditPeriodValue] = useState("");
 
   // Extract state from props
   const { periods, trialBalances, loading, error, expandedTypes, showEliminated } = trialBalanceState;
@@ -170,6 +172,33 @@ const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
   // Manual refresh
   const handleRefresh = () => {
     loadTrialBalance(periods);
+  };
+
+  // Start editing a period
+  const handleStartEditPeriod = (period: string) => {
+    setEditingPeriod(period);
+    setEditPeriodValue(period);
+  };
+
+  // Save edited period
+  const handleSaveEditPeriod = () => {
+    if (editPeriodValue && editingPeriod) {
+      if (editPeriodValue !== editingPeriod) {
+        // Replace the old period with the new one
+        const newPeriods = periods.map(p => p === editingPeriod ? editPeriodValue : p);
+        // Sort and dedupe
+        const uniqueSorted = [...new Set(newPeriods)].sort().reverse();
+        updateState({ periods: uniqueSorted, trialBalances: [] }); // Clear data to trigger reload
+      }
+      setEditingPeriod(null);
+      setEditPeriodValue("");
+    }
+  };
+
+  // Cancel editing
+  const handleCancelEditPeriod = () => {
+    setEditingPeriod(null);
+    setEditPeriodValue("");
   };
 
   // Group rows by account type
@@ -278,18 +307,56 @@ const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium text-gray-700">Periods:</span>
           {periods.map((period) => (
-            <div
-              key={period}
-              className="inline-flex items-center bg-white border border-gray-200 rounded-lg px-3 py-1.5"
-            >
-              <span className="text-sm font-medium text-gray-900">{formatPeriodLabel(period)}</span>
-              {periods.length > 1 && (
-                <button
-                  onClick={() => handleRemovePeriod(period)}
-                  className="ml-2 text-gray-400 hover:text-red-500"
+            <div key={period}>
+              {editingPeriod === period ? (
+                // Editing mode
+                <div className="inline-flex items-center gap-2">
+                  <input
+                    type="month"
+                    value={editPeriodValue}
+                    onChange={(e) => setEditPeriodValue(e.target.value)}
+                    className="px-2 py-1 border border-blue-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    autoFocus
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleSaveEditPeriod();
+                      if (e.key === "Escape") handleCancelEditPeriod();
+                    }}
+                  />
+                  <button
+                    onClick={handleSaveEditPeriod}
+                    className="px-2 py-1 bg-blue-600 text-white rounded text-sm hover:bg-blue-700"
+                  >
+                    Save
+                  </button>
+                  <button
+                    onClick={handleCancelEditPeriod}
+                    className="px-2 py-1 bg-gray-200 text-gray-700 rounded text-sm hover:bg-gray-300"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                // Display mode - clickable to edit
+                <div
+                  className="inline-flex items-center bg-white border border-gray-200 rounded-lg px-3 py-1.5 cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-colors group"
+                  onClick={() => handleStartEditPeriod(period)}
+                  title="Click to change period"
                 >
-                  <X className="h-4 w-4" />
-                </button>
+                  <span className="text-sm font-medium text-gray-900 group-hover:text-blue-700">
+                    {formatPeriodLabel(period)}
+                  </span>
+                  {periods.length > 1 && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation(); // Prevent triggering edit mode
+                        handleRemovePeriod(period);
+                      }}
+                      className="ml-2 text-gray-400 hover:text-red-500"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           ))}
