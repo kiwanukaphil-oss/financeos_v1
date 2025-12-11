@@ -1,0 +1,640 @@
+// FILE: packages/frontend/src/components/financial-statements/FinancialStatementsPage.tsx
+// Financial Statements Module - Main container with Entity Selection → Workspace flow
+
+import React, { useState, useEffect } from "react";
+import {
+  Users,
+  Building2,
+  ArrowLeft,
+  CheckCircle,
+  FileSpreadsheet,
+  Scale,
+  TrendingUp,
+  Wallet,
+  PieChart,
+  LayoutTemplate,
+} from "lucide-react";
+
+import { API_URL, getAuthHeaders } from "../../services/api";
+
+// Tab components (will be created)
+import TrialBalanceTab from "./tabs/TrialBalanceTab";
+import BalanceSheetTab from "./tabs/BalanceSheetTab";
+import IncomeStatementTab from "./tabs/IncomeStatementTab";
+import CashFlowTab from "./tabs/CashFlowTab";
+import EquityStatementTab from "./tabs/EquityStatementTab";
+import TemplatesTab from "./tabs/TemplatesTab";
+
+type FSTab = "trial-balance" | "balance-sheet" | "income-statement" | "cash-flow" | "equity" | "templates";
+type View = "entity-type-selection" | "group-selection" | "company-selection" | "fs-workspace";
+type EntityType = "group" | "company";
+
+interface ConsolidationGroup {
+  id: string;
+  groupName: string;
+  groupCode: string;
+  parentCompanyId: string;
+  consolidationCurrency: string;
+  isActive: boolean;
+}
+
+interface Company {
+  id: string;
+  name: string;
+  code?: string;
+  functionalCurrency: string;
+  countryCode?: string;
+}
+
+// Trial Balance state types (lifted up to persist across tab switches)
+interface TrialBalanceRow {
+  accountCode: string;
+  accountName: string;
+  accountType: string;
+  balance: number;
+  isEliminated?: boolean;
+  eliminationReason?: string;
+}
+
+interface TrialBalancePeriod {
+  period: string;
+  currency: string;
+  rows: TrialBalanceRow[];
+  summary: {
+    totalDebits: number;
+    totalCredits: number;
+    isBalanced: boolean;
+    totalAccounts: number;
+    eliminatedAccounts?: number;
+    companiesConsolidated?: number;
+  };
+  validation?: {
+    isBalanced: boolean;
+    variance: number;
+    errors?: string[];
+    warnings?: string[];
+  };
+}
+
+export interface TrialBalanceState {
+  periods: string[];
+  trialBalances: TrialBalancePeriod[];
+  loading: boolean;
+  error: string | null;
+  expandedTypes: Set<string>;
+  showEliminated: boolean;
+}
+
+const FinancialStatementsPage: React.FC = () => {
+  const [view, setView] = useState<View>("entity-type-selection");
+  const [activeTab, setActiveTab] = useState<FSTab>("trial-balance");
+  const [entityType, setEntityType] = useState<EntityType | null>(null);
+  const [selectedGroupId, setSelectedGroupId] = useState<string>("");
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>("");
+  const [groups, setGroups] = useState<ConsolidationGroup[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [loadingGroups, setLoadingGroups] = useState(false);
+  const [loadingCompanies, setLoadingCompanies] = useState(false);
+
+  // Trial Balance state - persists across tab switches
+  const [trialBalanceState, setTrialBalanceState] = useState<TrialBalanceState>({
+    periods: [],
+    trialBalances: [],
+    loading: false,
+    error: null,
+    expandedTypes: new Set(["Assets", "Liabilities", "Equity", "Revenue", "Expenses"]),
+    showEliminated: false,
+  });
+
+  // Load consolidation groups
+  const loadGroups = async () => {
+    setLoadingGroups(true);
+    try {
+      const response = await fetch(`${API_URL}/api/companies/consolidation-groups`, {
+        headers: getAuthHeaders()
+      });
+      const data = await response.json();
+      if (data.success && data.consolidationGroups) {
+        setGroups(data.consolidationGroups);
+      }
+    } catch (error) {
+      console.error("Failed to load groups:", error);
+    } finally {
+      setLoadingGroups(false);
+    }
+  };
+
+  // Load all companies
+  const loadCompanies = async () => {
+    setLoadingCompanies(true);
+    try {
+      const response = await fetch(`${API_URL}/api/companies`, {
+        headers: getAuthHeaders()
+      });
+      const data = await response.json();
+      if (data.success && data.companies) {
+        setCompanies(data.companies);
+      }
+    } catch (error) {
+      console.error("Failed to load companies:", error);
+    } finally {
+      setLoadingCompanies(false);
+    }
+  };
+
+  const tabs = [
+    {
+      id: "trial-balance" as FSTab,
+      name: "Trial Balance",
+      icon: Scale,
+      description: "Comparative trial balance",
+    },
+    {
+      id: "balance-sheet" as FSTab,
+      name: "Balance Sheet",
+      icon: FileSpreadsheet,
+      description: "Statement of financial position",
+    },
+    {
+      id: "income-statement" as FSTab,
+      name: "Income Statement",
+      icon: TrendingUp,
+      description: "Profit and loss statement",
+    },
+    {
+      id: "cash-flow" as FSTab,
+      name: "Cash Flow",
+      icon: Wallet,
+      description: "Statement of cash flows",
+    },
+    {
+      id: "equity" as FSTab,
+      name: "Equity",
+      icon: PieChart,
+      description: "Changes in equity",
+    },
+    {
+      id: "templates" as FSTab,
+      name: "Templates",
+      icon: LayoutTemplate,
+      description: "Manage statement templates",
+    },
+  ];
+
+  const handleSelectEntityType = (type: EntityType) => {
+    setEntityType(type);
+    if (type === "group") {
+      loadGroups();
+      setView("group-selection");
+    } else {
+      loadCompanies();
+      setView("company-selection");
+    }
+  };
+
+  // Reset trial balance state when changing entities
+  const resetTrialBalanceState = () => {
+    setTrialBalanceState({
+      periods: [],
+      trialBalances: [],
+      loading: false,
+      error: null,
+      expandedTypes: new Set(["Assets", "Liabilities", "Equity", "Revenue", "Expenses"]),
+      showEliminated: false,
+    });
+  };
+
+  const handleSelectGroup = (groupId: string) => {
+    setSelectedGroupId(groupId);
+    setSelectedCompanyId(""); // Clear company when selecting group
+    resetTrialBalanceState(); // Clear cached data for new entity
+    setView("fs-workspace");
+    setActiveTab("trial-balance");
+  };
+
+  const handleSelectCompany = (companyId: string) => {
+    setSelectedCompanyId(companyId);
+    setSelectedGroupId(""); // Clear group when selecting company
+    resetTrialBalanceState(); // Clear cached data for new entity
+    setView("fs-workspace");
+    setActiveTab("trial-balance");
+  };
+
+  const handleBackToEntityType = () => {
+    setView("entity-type-selection");
+    setEntityType(null);
+    setSelectedGroupId("");
+    setSelectedCompanyId("");
+  };
+
+  const handleBackToSelection = () => {
+    if (entityType === "group") {
+      setView("group-selection");
+    } else {
+      setView("company-selection");
+    }
+    setSelectedGroupId("");
+    setSelectedCompanyId("");
+  };
+
+  const selectedGroup = groups.find((g) => g.id === selectedGroupId);
+  const selectedCompany = companies.find((c) => c.id === selectedCompanyId);
+
+  const renderTabContent = () => {
+    const commonProps = {
+      entityType: entityType!,
+      groupId: selectedGroupId || undefined,
+      companyId: selectedCompanyId || undefined,
+      currency: entityType === "group"
+        ? selectedGroup?.consolidationCurrency || "USD"
+        : selectedCompany?.functionalCurrency || "USD",
+    };
+
+    switch (activeTab) {
+      case "trial-balance":
+        return (
+          <TrialBalanceTab
+            {...commonProps}
+            trialBalanceState={trialBalanceState}
+            onStateChange={setTrialBalanceState}
+          />
+        );
+      case "balance-sheet":
+        return <BalanceSheetTab {...commonProps} />;
+      case "income-statement":
+        return <IncomeStatementTab {...commonProps} />;
+      case "cash-flow":
+        return <CashFlowTab {...commonProps} />;
+      case "equity":
+        return <EquityStatementTab {...commonProps} />;
+      case "templates":
+        return <TemplatesTab />;
+      default:
+        return (
+          <TrialBalanceTab
+            {...commonProps}
+            trialBalanceState={trialBalanceState}
+            onStateChange={setTrialBalanceState}
+          />
+        );
+    }
+  };
+
+  // VIEW 1: Entity Type Selection
+  if (view === "entity-type-selection") {
+    return (
+      <div className="p-6 space-y-6">
+        {/* Header */}
+        <div className="bg-white rounded-lg shadow p-6">
+          <div className="flex items-center gap-3">
+            <FileSpreadsheet className="w-8 h-8 text-blue-600" />
+            <div>
+              <h2 className="text-2xl font-bold text-gray-900">Financial Statements</h2>
+              <p className="text-sm text-gray-600 mt-1">
+                Generate financial statements from trial balance data
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Entity Type Selection */}
+        <div className="bg-white rounded-lg shadow p-6">
+          <h3 className="text-lg font-semibold text-gray-900 mb-6">Select Statement Scope</h3>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl">
+            {/* Consolidation Group Option */}
+            <button
+              onClick={() => handleSelectEntityType("group")}
+              className="group relative p-8 bg-white border-2 border-gray-200 rounded-xl hover:border-blue-500 hover:shadow-lg transition-all text-left"
+            >
+              <div className="flex flex-col items-center text-center">
+                <div className="h-16 w-16 rounded-xl bg-blue-100 flex items-center justify-center group-hover:bg-blue-200 transition-colors mb-4">
+                  <Users className="h-8 w-8 text-blue-600" />
+                </div>
+                <h4 className="text-xl font-semibold text-gray-900 group-hover:text-blue-600 transition-colors mb-2">
+                  Consolidation Group
+                </h4>
+                <p className="text-sm text-gray-500">
+                  Generate consolidated financial statements for a group of companies with currency translation
+                </p>
+              </div>
+
+              <div className="mt-6 flex items-center justify-center text-blue-600 text-sm font-medium opacity-0 group-hover:opacity-100 transition-opacity">
+                <span>Select Group</span>
+                <svg className="ml-2 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+              </div>
+            </button>
+
+            {/* Single Company Option */}
+            <button
+              onClick={() => handleSelectEntityType("company")}
+              className="group relative p-8 bg-white border-2 border-gray-200 rounded-xl hover:border-green-500 hover:shadow-lg transition-all text-left"
+            >
+              <div className="flex flex-col items-center text-center">
+                <div className="h-16 w-16 rounded-xl bg-green-100 flex items-center justify-center group-hover:bg-green-200 transition-colors mb-4">
+                  <Building2 className="h-8 w-8 text-green-600" />
+                </div>
+                <h4 className="text-xl font-semibold text-gray-900 group-hover:text-green-600 transition-colors mb-2">
+                  Single Company
+                </h4>
+                <p className="text-sm text-gray-500">
+                  Generate standalone financial statements for an individual company
+                </p>
+              </div>
+
+              <div className="mt-6 flex items-center justify-center text-green-600 text-sm font-medium opacity-0 group-hover:opacity-100 transition-opacity">
+                <span>Select Company</span>
+                <svg className="ml-2 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+              </div>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // VIEW 2: Group Selection
+  if (view === "group-selection") {
+    return (
+      <div className="p-6 space-y-6">
+        {/* Header with Back Button */}
+        <div className="bg-white rounded-lg shadow p-6">
+          <button
+            onClick={handleBackToEntityType}
+            className="flex items-center text-gray-600 hover:text-gray-900 transition-colors mb-4"
+          >
+            <ArrowLeft className="h-5 w-5 mr-2" />
+            <span className="text-sm font-medium">Back to Selection</span>
+          </button>
+
+          <div className="flex items-center gap-3">
+            <div className="h-12 w-12 rounded-lg bg-blue-100 flex items-center justify-center">
+              <Users className="h-6 w-6 text-blue-600" />
+            </div>
+            <div>
+              <h2 className="text-2xl font-bold text-gray-900">Select Consolidation Group</h2>
+              <p className="text-sm text-gray-600 mt-1">
+                Choose a group to generate consolidated financial statements
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Group Grid */}
+        <div className="bg-white rounded-lg shadow p-6">
+          {loadingGroups ? (
+            <div className="text-center py-12">
+              <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+              <p className="text-gray-500 mt-4">Loading groups...</p>
+            </div>
+          ) : groups.length === 0 ? (
+            <div className="text-center py-12">
+              <Users className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+              <p className="text-gray-500 mb-2">No consolidation groups found</p>
+              <p className="text-sm text-gray-400">
+                Please create a consolidation group first
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {groups.map((group) => (
+                <button
+                  key={group.id}
+                  onClick={() => handleSelectGroup(group.id)}
+                  className="group relative p-6 bg-white border-2 border-gray-200 rounded-lg hover:border-blue-500 hover:shadow-lg transition-all text-left"
+                >
+                  <div className="flex items-start justify-between mb-3">
+                    <div className="flex items-center gap-3">
+                      <div className="h-12 w-12 rounded-lg bg-blue-100 flex items-center justify-center group-hover:bg-blue-200 transition-colors">
+                        <Users className="h-6 w-6 text-blue-600" />
+                      </div>
+                      <div>
+                        <p className="text-xs font-medium text-gray-500 uppercase">
+                          {group.groupCode}
+                        </p>
+                        <h4 className="text-lg font-semibold text-gray-900 group-hover:text-blue-600 transition-colors">
+                          {group.groupName}
+                        </h4>
+                      </div>
+                    </div>
+                    {group.isActive && (
+                      <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                        Active
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="mt-3 pt-3 border-t border-gray-100">
+                    <p className="text-sm text-gray-600">
+                      <span className="font-medium">Currency:</span> {group.consolidationCurrency}
+                    </p>
+                  </div>
+
+                  <div className="mt-4 flex items-center text-blue-600 text-sm font-medium opacity-0 group-hover:opacity-100 transition-opacity">
+                    <span>Select Group</span>
+                    <svg className="ml-2 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                    </svg>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // VIEW 3: Company Selection
+  if (view === "company-selection") {
+    return (
+      <div className="p-6 space-y-6">
+        {/* Header with Back Button */}
+        <div className="bg-white rounded-lg shadow p-6">
+          <button
+            onClick={handleBackToEntityType}
+            className="flex items-center text-gray-600 hover:text-gray-900 transition-colors mb-4"
+          >
+            <ArrowLeft className="h-5 w-5 mr-2" />
+            <span className="text-sm font-medium">Back to Selection</span>
+          </button>
+
+          <div className="flex items-center gap-3">
+            <div className="h-12 w-12 rounded-lg bg-green-100 flex items-center justify-center">
+              <Building2 className="h-6 w-6 text-green-600" />
+            </div>
+            <div>
+              <h2 className="text-2xl font-bold text-gray-900">Select Company</h2>
+              <p className="text-sm text-gray-600 mt-1">
+                Choose a company to generate standalone financial statements
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Company Grid */}
+        <div className="bg-white rounded-lg shadow p-6">
+          {loadingCompanies ? (
+            <div className="text-center py-12">
+              <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-green-600"></div>
+              <p className="text-gray-500 mt-4">Loading companies...</p>
+            </div>
+          ) : companies.length === 0 ? (
+            <div className="text-center py-12">
+              <Building2 className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+              <p className="text-gray-500 mb-2">No companies found</p>
+              <p className="text-sm text-gray-400">
+                Please create a company first
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {companies.map((company) => (
+                <button
+                  key={company.id}
+                  onClick={() => handleSelectCompany(company.id)}
+                  className="group relative p-6 bg-white border-2 border-gray-200 rounded-lg hover:border-green-500 hover:shadow-lg transition-all text-left"
+                >
+                  <div className="flex items-start justify-between mb-3">
+                    <div className="flex items-center gap-3">
+                      <div className="h-12 w-12 rounded-lg bg-green-100 flex items-center justify-center group-hover:bg-green-200 transition-colors">
+                        <Building2 className="h-6 w-6 text-green-600" />
+                      </div>
+                      <div>
+                        {company.code && (
+                          <p className="text-xs font-medium text-gray-500 uppercase">
+                            {company.code}
+                          </p>
+                        )}
+                        <h4 className="text-lg font-semibold text-gray-900 group-hover:text-green-600 transition-colors">
+                          {company.name}
+                        </h4>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 pt-3 border-t border-gray-100">
+                    <p className="text-sm text-gray-600">
+                      <span className="font-medium">Currency:</span> {company.functionalCurrency}
+                    </p>
+                    {company.countryCode && (
+                      <p className="text-sm text-gray-600 mt-1">
+                        <span className="font-medium">Country:</span> {company.countryCode}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="mt-4 flex items-center text-green-600 text-sm font-medium opacity-0 group-hover:opacity-100 transition-opacity">
+                    <span>Select Company</span>
+                    <svg className="ml-2 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                    </svg>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // VIEW 4: FS Workspace
+  return (
+    <div className="p-6 space-y-6">
+      {/* Header with Locked Context */}
+      <div className="bg-white rounded-lg shadow p-6">
+        <div className="flex items-center justify-between mb-4">
+          <button
+            onClick={handleBackToSelection}
+            className="flex items-center text-gray-600 hover:text-gray-900 transition-colors"
+          >
+            <ArrowLeft className="h-5 w-5 mr-2" />
+            <span className="text-sm font-medium">
+              Back to {entityType === "group" ? "Groups" : "Companies"}
+            </span>
+          </button>
+          <div className="flex items-center px-3 py-2 bg-green-50 text-green-700 rounded-lg text-sm">
+            <CheckCircle className="h-4 w-4 mr-2" />
+            <span>Active Session</span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-4">
+          <div className={`h-14 w-14 rounded-lg ${entityType === "group" ? "bg-blue-100" : "bg-green-100"} flex items-center justify-center`}>
+            {entityType === "group" ? (
+              <Users className="h-7 w-7 text-blue-600" />
+            ) : (
+              <Building2 className="h-7 w-7 text-green-600" />
+            )}
+          </div>
+          <div className="flex-1">
+            <div className="flex items-center gap-3 flex-wrap">
+              <span className={`px-3 py-1 ${entityType === "group" ? "bg-blue-100 text-blue-800" : "bg-green-100 text-green-800"} text-sm font-semibold rounded`}>
+                {entityType === "group" ? "Consolidation" : "Standalone"}
+              </span>
+              <h2 className="text-2xl font-bold text-gray-900">
+                {entityType === "group"
+                  ? selectedGroup?.groupName
+                  : selectedCompany?.name || "Unknown"}
+              </h2>
+              {entityType === "group" && selectedGroup?.groupCode && (
+                <span className="px-3 py-1 bg-purple-100 text-purple-800 text-sm font-semibold rounded">
+                  {selectedGroup.groupCode}
+                </span>
+              )}
+            </div>
+            <p className="text-sm text-gray-600 mt-1">
+              {entityType === "group"
+                ? `Consolidated statements • Currency: ${selectedGroup?.consolidationCurrency}`
+                : `Standalone statements • Currency: ${selectedCompany?.functionalCurrency}`}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Tab Navigation */}
+      <div className="bg-white rounded-lg shadow">
+        <div className="border-b border-gray-200">
+          <nav className="flex space-x-2 p-2 overflow-x-auto" aria-label="Tabs">
+            {tabs.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`relative flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                    isActive
+                      ? "bg-blue-50 text-blue-700 border border-blue-200"
+                      : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                  }`}
+                >
+                  <Icon
+                    className={`mr-2 h-4 w-4 flex-shrink-0 ${isActive ? "text-blue-600" : "text-gray-400"}`}
+                  />
+                  <div className="text-left">
+                    <div>{tab.name}</div>
+                    {isActive && (
+                      <div className="text-xs text-gray-500 mt-0.5">{tab.description}</div>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Tab Content */}
+        <div className="p-6">{renderTabContent()}</div>
+      </div>
+    </div>
+  );
+};
+
+export default FinancialStatementsPage;

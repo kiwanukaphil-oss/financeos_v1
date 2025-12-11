@@ -61,6 +61,8 @@ export interface FSTemplateSection {
   updatedAt: string;
 }
 
+export type FSTemplateStatus = 'DRAFT' | 'COMPLETED' | 'ARCHIVED';
+
 export interface FSTemplate {
   id: string;
   name: string;
@@ -72,6 +74,7 @@ export interface FSTemplate {
   reportingStandard: string;
   isDefault: boolean;
   isActive: boolean;
+  status?: FSTemplateStatus;
   version: number;
   versionNotes?: string;
   defaultFontFamily: string;

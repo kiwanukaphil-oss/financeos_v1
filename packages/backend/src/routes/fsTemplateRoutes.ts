@@ -5,10 +5,13 @@ import { Router, Request, Response } from "express";
 import { FSTemplateType, FSLineItemType, FSTemplateScope } from "@prisma/client";
 import { FSTemplateService } from "../services/financial-statements/FSTemplateService";
 import { FSGeneratorService } from "../services/financial-statements/FSGeneratorService";
+import { ConsolidatedTrialBalanceService } from "../services/ConsolidatedTrialBalanceService";
+import prisma from "../config/database";
 
 const router = Router();
 const fsTemplateService = new FSTemplateService();
 const fsGeneratorService = new FSGeneratorService();
+const consolidatedTBService = new ConsolidatedTrialBalanceService();
 
 // Simple authentication placeholder
 const authenticateUser = (req: Request, res: Response, next: any) => {
@@ -47,6 +50,119 @@ router.get("/", authenticateUser, async (req: Request, res: Response) => {
     res.status(500).json({
       success: false,
       message: error.message || "Failed to fetch templates",
+    });
+  }
+});
+
+/**
+ * GET /api/fs-templates/trial-balance
+ * Get trial balance for group or company
+ * Query params:
+ *   - entityType: 'group' | 'company' (required)
+ *   - entityId: string (required)
+ *   - periods: comma-separated periods e.g., "2024-12,2023-12" (required)
+ *
+ * IMPORTANT: This route MUST be defined BEFORE /:id to avoid "trial-balance" being treated as an ID
+ */
+router.get("/trial-balance", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { entityType, entityId, periods } = req.query;
+
+    if (!entityType || !["group", "company"].includes(entityType as string)) {
+      return res.status(400).json({
+        success: false,
+        message: "entityType must be 'group' or 'company'",
+      });
+    }
+
+    if (!entityId) {
+      return res.status(400).json({
+        success: false,
+        message: "entityId is required",
+      });
+    }
+
+    if (!periods) {
+      return res.status(400).json({
+        success: false,
+        message: "periods is required (comma-separated, e.g., '2024-12,2023-12')",
+      });
+    }
+
+    const periodList = (periods as string).split(",").map(p => p.trim());
+    const results: any[] = [];
+
+    if (entityType === "group") {
+      // Use the consolidated trial balance service for groups
+      for (const period of periodList) {
+        const tbResult = await consolidatedTBService.generateConsolidatedTB(
+          entityId as string,
+          period
+        );
+
+        // Transform to single-column format
+        const rows = tbResult.trialBalance.map(entry => ({
+          accountCode: entry.accountCode,
+          accountName: entry.accountName,
+          accountType: entry.accountType,
+          balance: entry.netBalance,
+          isEliminated: entry.isEliminated,
+          eliminationReason: entry.eliminationReason,
+        }));
+
+        results.push({
+          period,
+          currency: tbResult.consolidationCurrency,
+          rows,
+          summary: tbResult.summary,
+          validation: tbResult.validation,
+        });
+      }
+    } else {
+      // Single company trial balance
+      const company = await prisma.company.findUnique({
+        where: { id: entityId as string },
+      });
+
+      if (!company) {
+        return res.status(404).json({
+          success: false,
+          message: "Company not found",
+        });
+      }
+
+      for (const period of periodList) {
+        const rows = await generateCompanyTrialBalance(entityId as string, period);
+
+        // Calculate totals
+        const totalDebits = rows.reduce((sum, r) => sum + Math.max(0, r.balance), 0);
+        const totalCredits = rows.reduce((sum, r) => sum + Math.abs(Math.min(0, r.balance)), 0);
+
+        results.push({
+          period,
+          currency: company.functionalCurrency,
+          rows,
+          summary: {
+            totalDebits,
+            totalCredits,
+            isBalanced: Math.abs(totalDebits - totalCredits) < 0.01,
+            totalAccounts: rows.length,
+          },
+        });
+      }
+    }
+
+    res.json({
+      success: true,
+      entityType,
+      entityId,
+      trialBalances: results,
+    });
+  } catch (error: any) {
+    console.error("Error generating trial balance:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to generate trial balance",
     });
   }
 });
@@ -1023,5 +1139,154 @@ router.post("/statements/comparative", authenticateUser, async (req: Request, re
     });
   }
 });
+
+// =============================================================================
+// Trial Balance Helper Functions
+// =============================================================================
+
+/**
+ * Helper function to generate single-company trial balance
+ */
+async function generateCompanyTrialBalance(companyId: string, period: string) {
+  // Parse period to date range
+  const { startDate, endDate } = parsePeriodToDates(period);
+
+  // Get all active accounts for the company
+  const accounts = await prisma.account.findMany({
+    where: {
+      companyId,
+      isActive: true,
+    },
+    orderBy: [
+      { accountType: 'asc' },
+      { accountCode: 'asc' },
+    ],
+  });
+
+  const rows: Array<{
+    accountCode: string;
+    accountName: string;
+    accountType: string;
+    balance: number;
+  }> = [];
+
+  for (const account of accounts) {
+    // Determine if balance sheet or P&L account
+    const category = normalizeAccountCategory(account.accountType, account.financialStatementCategory);
+    const isBalanceSheet = ['assets', 'liabilities', 'equity'].includes(category);
+
+    // Get transactions
+    const dateFilter = isBalanceSheet
+      ? { lte: endDate }
+      : { gte: startDate, lte: endDate };
+
+    const transactionLines = await prisma.transactionLine.findMany({
+      where: {
+        accountId: account.id,
+        transaction: {
+          transactionDate: dateFilter as any,
+        },
+      },
+    });
+
+    let debit = 0;
+    let credit = 0;
+
+    for (const line of transactionLines) {
+      debit += Number(line.debitAmountFunctional || 0);
+      credit += Number(line.creditAmountFunctional || 0);
+    }
+
+    const netBalance = debit - credit;
+
+    // Only include accounts with balances
+    if (Math.abs(netBalance) > 0.001 || Math.abs(debit) > 0.001 || Math.abs(credit) > 0.001) {
+      rows.push({
+        accountCode: account.accountCode,
+        accountName: account.accountName,
+        accountType: normalizeAccountTypeForDisplay(category),
+        balance: netBalance,
+      });
+    }
+  }
+
+  return rows;
+}
+
+/**
+ * Parse period string to date range
+ */
+function parsePeriodToDates(period: string): { startDate: Date; endDate: Date } {
+  // Yearly format: "2023"
+  if (/^\d{4}$/.test(period)) {
+    const year = parseInt(period, 10);
+    return {
+      startDate: new Date(Date.UTC(year, 0, 1)),
+      endDate: new Date(Date.UTC(year, 11, 31)),
+    };
+  }
+
+  // Quarterly format: "2023-Q1"
+  if (/^\d{4}-Q[1-4]$/.test(period)) {
+    const [y, qStr] = period.split("-");
+    const year = parseInt(y, 10);
+    const q = parseInt(qStr.substring(1), 10);
+    const endMonth = q * 3 - 1;
+    const endDate = new Date(Date.UTC(year, endMonth + 1, 0));
+    return { startDate: new Date(Date.UTC(year, 0, 1)), endDate };
+  }
+
+  // Monthly format: "2023-01"
+  if (/^\d{4}-\d{2}$/.test(period)) {
+    const [y, m] = period.split("-");
+    const year = parseInt(y, 10);
+    const month = parseInt(m, 10) - 1;
+    const endDate = new Date(Date.UTC(year, month + 1, 0));
+    return { startDate: new Date(Date.UTC(year, 0, 1)), endDate };
+  }
+
+  const now = new Date();
+  return { startDate: now, endDate: now };
+}
+
+/**
+ * Normalize account category
+ */
+function normalizeAccountCategory(
+  accountType: string | null | undefined,
+  financialStatementCategory?: string | null
+): string {
+  const category = ((financialStatementCategory || accountType || "") as string).toLowerCase();
+
+  if (category.includes("asset")) return "assets";
+  if (category.includes("liabilit")) return "liabilities";
+  if (category.includes("equity") || category.includes("capital")) return "equity";
+  if (category.includes("revenue") || category.includes("income") || category.includes("sales")) return "revenue";
+  if (category.includes("expense") || category.includes("cost")) return "expenses";
+
+  if (accountType) {
+    const t = accountType.toLowerCase();
+    if (t === "assets") return "assets";
+    if (t === "liabilities") return "liabilities";
+    if (t === "equity") return "equity";
+    if (t === "revenue") return "revenue";
+    if (t === "expense") return "expenses";
+  }
+  return "assets";
+}
+
+/**
+ * Normalize account type for display
+ */
+function normalizeAccountTypeForDisplay(category: string): string {
+  switch (category.toLowerCase()) {
+    case "assets": return "Assets";
+    case "liabilities": return "Liabilities";
+    case "equity": return "Equity";
+    case "revenue": return "Revenue";
+    case "expenses": return "Expenses";
+    default: return "Assets";
+  }
+}
 
 export default router;

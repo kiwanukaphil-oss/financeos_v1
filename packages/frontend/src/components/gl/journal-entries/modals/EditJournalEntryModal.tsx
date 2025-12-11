@@ -1,7 +1,7 @@
 // FILE: packages/frontend/src/components/gl/journal-entries/modals/EditJournalEntryModal.tsx
 // Modal for editing draft journal entries
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { X, Plus, Trash2 } from "lucide-react";
 import { API_URL, getAuthHeaders } from "../../../../services/api";
 import { formatCurrency } from "../../../../utils/currencyUtils";
@@ -30,6 +30,7 @@ export const EditJournalEntryModal: React.FC<EditJournalEntryModalProps> = ({
   onClose,
   onSuccess,
 }) => {
+  console.log("EditJournalEntryModal mounted with entry:", entry);
   const [transactionDate, setTransactionDate] = useState(
     entry.transactionDate.split("T")[0]
   );
@@ -49,6 +50,24 @@ export const EditJournalEntryModal: React.FC<EditJournalEntryModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<any[]>(entry.attachments || []);
+
+  useEffect(() => {
+    setTransactionDate(entry.transactionDate.split("T")[0]);
+    setReferenceNumber(entry.referenceNumber || "");
+    setDescription(entry.description || "");
+    setDepartment(entry.department || "");
+    setProjectCode(entry.projectCode || "");
+    setLines(
+      entry.lines.map((line) => ({
+        accountId: line.accountId,
+        description: line.description,
+        debit: formatAmountForEdit(line.debit),
+        credit: formatAmountForEdit(line.credit),
+        entityId: line.entityId,
+      }))
+    );
+    setAttachments(entry.attachments || []);
+  }, [entry]);
 
   const addLine = () => {
     setLines([

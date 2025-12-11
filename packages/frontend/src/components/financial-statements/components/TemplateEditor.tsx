@@ -23,6 +23,7 @@ import {
   Loader2,
   FileText,
   PlusCircle,
+  Play,
 } from 'lucide-react';
 
 import { useFSTemplates } from '../hooks/useFSTemplates';
@@ -38,6 +39,7 @@ import { SectionEditor } from './SectionEditor';
 import { LineItemEditor } from './LineItemEditor';
 import { AccountMapper } from './AccountMapper';
 import { TemplatePreview } from './TemplatePreview';
+import { StatementViewer } from './StatementViewer';
 
 interface TemplateEditorProps {
   template: FSTemplate;
@@ -90,6 +92,7 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
   // Store only the lineItem ID so we always get fresh data from activeTemplate
   const [mappingLineItemId, setMappingLineItemId] = useState<string | null>(null);
   const [showPreview, setShowPreview] = useState(false);
+  const [showStatementViewer, setShowStatementViewer] = useState(false);
 
   // Find the fresh lineItem from activeTemplate for the Account Mapper
   const mappingLineItem = mappingLineItemId
@@ -208,6 +211,13 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
             )}
           </div>
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowStatementViewer(true)}
+              className="px-3 py-1.5 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center gap-1"
+            >
+              <Play className="w-4 h-4" />
+              Generate Statement
+            </button>
             <button
               onClick={() => setShowPreview(true)}
               className="px-3 py-1.5 text-gray-600 hover:bg-gray-100 rounded-lg transition-colors flex items-center gap-1"
@@ -538,6 +548,14 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
         <TemplatePreview
           template={activeTemplate}
           onClose={() => setShowPreview(false)}
+        />
+      )}
+
+      {/* Statement Viewer Modal */}
+      {showStatementViewer && (
+        <StatementViewer
+          template={activeTemplate}
+          onClose={() => setShowStatementViewer(false)}
         />
       )}
     </div>

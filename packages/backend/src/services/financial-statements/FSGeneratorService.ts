@@ -69,6 +69,11 @@ export interface RenderedStatement {
     isBalanced: boolean;
     balanceVariance: number;
   };
+  debug?: {
+    dataSource: string;
+    accountBalanceCount: number;
+    sampleBalances: { code: string; balance: number }[];
+  };
 }
 
 // ============================================================================
@@ -204,9 +209,9 @@ export class FSGeneratorService {
     }
 
     // Fetch consolidated account balances
-    const balances = await this.getConsolidatedAccountBalances(groupId, options.periodEnd);
+    const { balances, dataSource } = await this.getConsolidatedAccountBalancesWithMeta(groupId, options.periodEnd);
     const comparativeBalances = options.comparativePeriod
-      ? await this.getConsolidatedAccountBalances(groupId, options.comparativePeriod)
+      ? (await this.getConsolidatedAccountBalancesWithMeta(groupId, options.comparativePeriod)).balances
       : null;
 
     // Render sections
@@ -224,6 +229,16 @@ export class FSGeneratorService {
       renderedSections
     );
 
+    // Build debug info with sample balances
+    const sampleBalances: { code: string; balance: number }[] = [];
+    let count = 0;
+    for (const [code, balance] of balances) {
+      if (count < 20) { // First 20 accounts
+        sampleBalances.push({ code, balance });
+        count++;
+      }
+    }
+
     return {
       templateId: template.id,
       templateName: template.name,
@@ -237,6 +252,11 @@ export class FSGeneratorService {
       generatedAt: new Date().toISOString(),
       sections: renderedSections,
       validation,
+      debug: {
+        dataSource,
+        accountBalanceCount: balances.size,
+        sampleBalances,
+      },
     };
   }
 
@@ -310,19 +330,13 @@ export class FSGeneratorService {
 
   /**
    * Get consolidated account balances for a group at period end
+   * Aggregates balances from all member companies
    */
-  private async getConsolidatedAccountBalances(
+  private async getConsolidatedAccountBalancesWithMeta(
     groupId: string,
     periodEnd: string
-  ): Promise<Map<string, number>> {
-    // Use the ConsolidatedTrialBalanceService logic
-    // For now, aggregate from group COA
-    const coaAccounts = await prisma.consolidatedChartOfAccounts.findMany({
-      where: {
-        consolidationGroupId: groupId,
-        isActive: true,
-      },
-    });
+  ): Promise<{ balances: Map<string, number>; dataSource: string }> {
+    console.log(`[FSGenerator] Aggregating balances from member companies for group ${groupId}, period ${periodEnd}`);
 
     // Get group members
     const members = await prisma.consolidationGroupMember.findMany({
@@ -344,6 +358,7 @@ export class FSGeneratorService {
 
     // Combine all company IDs
     const companyIds = [group.parentCompanyId, ...members.map((m) => m.companyId)];
+    console.log(`[FSGenerator] Aggregating from ${companyIds.length} companies`);
 
     // Aggregate balances across all companies
     const balances = new Map<string, number>();
@@ -357,7 +372,17 @@ export class FSGeneratorService {
       }
     }
 
-    return balances;
+    console.log(`[FSGenerator] Aggregated balances map has ${balances.size} entries`);
+
+    // Get company names for debug info
+    const companyNames = members.map(m => m.company.name);
+    const parentCompany = await prisma.company.findUnique({ where: { id: group.parentCompanyId } });
+    if (parentCompany) companyNames.unshift(parentCompany.name);
+
+    return {
+      balances,
+      dataSource: `Aggregated from ${companyIds.length} companies: ${companyNames.join(', ')}`
+    };
   }
 
   /**
@@ -437,19 +462,25 @@ export class FSGeneratorService {
         if (accountCode) {
           mappedAccountCodes.push(accountCode);
           const weight = Number(mapping.aggregationWeight || 1);
-          currentAmount += (currentBalances.get(accountCode) || 0) * weight;
+          const balanceFound = currentBalances.get(accountCode) || 0;
+          currentAmount += balanceFound * weight;
+          console.log(`[FSGenerator] Line "${lineItem.label}" - Account ${accountCode}: balance=${balanceFound}, weight=${weight}, running total=${currentAmount}`);
           if (comparativeBalances) {
             comparativeAmount += (comparativeBalances.get(accountCode) || 0) * weight;
           }
+        } else {
+          console.log(`[FSGenerator] Line "${lineItem.label}" - No account code found for mapping (accountId=${mapping.accountId}, consolidatedAccountId=${mapping.consolidatedAccountId})`);
         }
 
         // Pattern matching
         if (mapping.accountCodePattern) {
+          console.log(`[FSGenerator] Line "${lineItem.label}" - Pattern matching: ${mapping.accountCodePattern}`);
           for (const [code, balance] of currentBalances) {
             if (this.matchesPattern(code, mapping.accountCodePattern)) {
               mappedAccountCodes.push(code);
               const weight = Number(mapping.aggregationWeight || 1);
               currentAmount += balance * weight;
+              console.log(`[FSGenerator] Line "${lineItem.label}" - Pattern match ${code}: balance=${balance}`);
               if (comparativeBalances) {
                 comparativeAmount += (comparativeBalances.get(code) || 0) * weight;
               }
@@ -462,6 +493,7 @@ export class FSGeneratorService {
       if (lineItem.reverseSign) {
         currentAmount *= -1;
         comparativeAmount *= -1;
+        console.log(`[FSGenerator] Line "${lineItem.label}" - Sign reversed, final=${currentAmount}`);
       }
     } else if (
       lineItem.lineItemType === "SUBTOTAL" ||

@@ -1021,7 +1021,7 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
       const formattedLines = editLines.map((line) => ({
         accountId: line.accountId, // Required for backend
         accountCode: line.accountCode, // For reference
-        description: line.description,
+        lineDescription: line.description, // Backend expects lineDescription, not description
         debitAmountFunctional: Number(line.debit || 0),
         creditAmountFunctional: Number(line.credit || 0),
         expenseFunction: line.expenseFunction || null,
