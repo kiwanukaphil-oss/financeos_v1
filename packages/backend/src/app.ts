@@ -14,6 +14,7 @@ import jurisdictionRoutes from "./routes/admin/jurisdictionRoutes";
 import entityRoutes from "./routes/entityRoutes";
 import bulkEditorRoutes from "./routes/bulkEditorRoutes";
 import fsTemplateRoutes from "./routes/fsTemplateRoutes";
+import dimensionRoutes from "./routes/dimensionRoutes";
 import { authenticateToken } from "./middleware/auth";
 import logger, { requestLogger } from "./utils/logger";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
@@ -124,6 +125,9 @@ app.use("/api/entities", devAuthBypass, entityRoutes);
 
 // Bulk Data Editor routes
 app.use("/api/admin/bulk-editor", devAuthBypass, bulkEditorRoutes);
+
+// Dimension Value Management routes
+app.use("/api/dimensions", devAuthBypass, dimensionRoutes);
 
 // Financial Statement Template Designer routes
 app.use("/api/fs-templates", devAuthBypass, fsTemplateRoutes);

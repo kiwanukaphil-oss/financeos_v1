@@ -1,0 +1,332 @@
+// FILE: packages/frontend/src/hooks/useDimensions.ts
+// React hooks for dimension value management
+
+import { useState, useEffect, useCallback } from "react";
+import axios from "axios";
+
+const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
+
+// ==============================================================================
+// TYPES
+// ==============================================================================
+
+export type DimensionType = "revenueType" | "department" | "projectCode";
+export type ExpenseFunction = "RD" | "SM" | "GA";
+
+export interface DimensionValue {
+  id: string;
+  companyId: string;
+  dimensionType: DimensionType;
+  value: string;
+  isActive: boolean;
+  usageCount: number;
+  lastUsedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string | null;
+}
+
+// ==============================================================================
+// EXPENSE FUNCTION OPTIONS (Hardcoded Enum)
+// ==============================================================================
+
+export const EXPENSE_FUNCTION_OPTIONS = [
+  { value: "RD", label: "R&D (Research & Development)" },
+  { value: "SM", label: "S&M (Sales & Marketing)" },
+  { value: "GA", label: "G&A (General & Administrative)" },
+] as const;
+
+// ==============================================================================
+// FETCH DIMENSION VALUES
+// ==============================================================================
+
+/**
+ * Hook to fetch dimension values for a company and type
+ */
+export function useDimensionValues(companyId: string, dimensionType: DimensionType) {
+  const [values, setValues] = useState<DimensionValue[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchValues = useCallback(async () => {
+    if (!companyId || !dimensionType) return;
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const response = await axios.get(
+        `${API_BASE_URL}/dimensions/${companyId}/${dimensionType}/values`,
+        {
+          headers: {
+            "X-Dev-Bypass-Auth": "true",
+            "X-Dev-Company-Id": companyId,
+          },
+        }
+      );
+
+      setValues(response.data.values || []);
+    } catch (err: any) {
+      console.error("Error fetching dimension values:", err);
+      setError(err.response?.data?.error || "Failed to fetch dimension values");
+      setValues([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [companyId, dimensionType]);
+
+  useEffect(() => {
+    fetchValues();
+  }, [fetchValues]);
+
+  return { values, loading, error, refetch: fetchValues };
+}
+
+// ==============================================================================
+// CREATE DIMENSION VALUE
+// ==============================================================================
+
+/**
+ * Hook to create a new dimension value
+ */
+export function useCreateDimensionValue() {
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const createValue = async (
+    companyId: string,
+    dimensionType: DimensionType,
+    value: string
+  ): Promise<DimensionValue | null> => {
+    setCreating(true);
+    setError(null);
+
+    try {
+      const response = await axios.post(
+        `${API_BASE_URL}/dimensions/${companyId}/${dimensionType}/values`,
+        { value },
+        {
+          headers: {
+            "X-Dev-Bypass-Auth": "true",
+            "X-Dev-Company-Id": companyId,
+          },
+        }
+      );
+
+      return response.data.dimensionValue;
+    } catch (err: any) {
+      console.error("Error creating dimension value:", err);
+      setError(err.response?.data?.error || "Failed to create dimension value");
+      return null;
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  return { createValue, creating, error };
+}
+
+// ==============================================================================
+// UPDATE DIMENSION VALUE
+// ==============================================================================
+
+/**
+ * Hook to update a dimension value
+ */
+export function useUpdateDimensionValue() {
+  const [updating, setUpdating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const updateValue = async (
+    companyId: string,
+    dimensionType: DimensionType,
+    valueId: string,
+    newValue: string
+  ): Promise<DimensionValue | null> => {
+    setUpdating(true);
+    setError(null);
+
+    try {
+      const response = await axios.put(
+        `${API_BASE_URL}/dimensions/${companyId}/${dimensionType}/values/${valueId}`,
+        { value: newValue },
+        {
+          headers: {
+            "X-Dev-Bypass-Auth": "true",
+            "X-Dev-Company-Id": companyId,
+          },
+        }
+      );
+
+      return response.data.dimensionValue;
+    } catch (err: any) {
+      console.error("Error updating dimension value:", err);
+      setError(err.response?.data?.error || "Failed to update dimension value");
+      return null;
+    } finally {
+      setUpdating(false);
+    }
+  };
+
+  return { updateValue, updating, error };
+}
+
+// ==============================================================================
+// DEACTIVATE/REACTIVATE DIMENSION VALUE
+// ==============================================================================
+
+/**
+ * Hook to deactivate a dimension value
+ */
+export function useDeactivateDimensionValue() {
+  const [deactivating, setDeactivating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const deactivateValue = async (
+    companyId: string,
+    dimensionType: DimensionType,
+    valueId: string
+  ): Promise<boolean> => {
+    setDeactivating(true);
+    setError(null);
+
+    try {
+      await axios.delete(
+        `${API_BASE_URL}/dimensions/${companyId}/${dimensionType}/values/${valueId}`,
+        {
+          headers: {
+            "X-Dev-Bypass-Auth": "true",
+            "X-Dev-Company-Id": companyId,
+          },
+        }
+      );
+
+      return true;
+    } catch (err: any) {
+      console.error("Error deactivating dimension value:", err);
+      setError(err.response?.data?.error || "Failed to deactivate dimension value");
+      return false;
+    } finally {
+      setDeactivating(false);
+    }
+  };
+
+  return { deactivateValue, deactivating, error };
+}
+
+// ==============================================================================
+// MERGE DIMENSION VALUES
+// ==============================================================================
+
+/**
+ * Hook to merge dimension values
+ */
+export function useMergeDimensionValues() {
+  const [merging, setMerging] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const mergeValues = async (
+    companyId: string,
+    dimensionType: DimensionType,
+    targetValueId: string,
+    sourceValueIds: string[]
+  ): Promise<boolean> => {
+    setMerging(true);
+    setError(null);
+
+    try {
+      await axios.post(
+        `${API_BASE_URL}/dimensions/${companyId}/${dimensionType}/merge`,
+        { targetValueId, sourceValueIds },
+        {
+          headers: {
+            "X-Dev-Bypass-Auth": "true",
+            "X-Dev-Company-Id": companyId,
+          },
+        }
+      );
+
+      return true;
+    } catch (err: any) {
+      console.error("Error merging dimension values:", err);
+      setError(err.response?.data?.error || "Failed to merge dimension values");
+      return false;
+    } finally {
+      setMerging(false);
+    }
+  };
+
+  return { mergeValues, merging, error };
+}
+
+// ==============================================================================
+// DIMENSION STATISTICS
+// ==============================================================================
+
+/**
+ * Hook to fetch dimension statistics
+ */
+export function useDimensionStats(companyId: string) {
+  const [stats, setStats] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchStats = useCallback(async () => {
+    if (!companyId) return;
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const response = await axios.get(`${API_BASE_URL}/dimensions/${companyId}/stats`, {
+        headers: {
+          "X-Dev-Bypass-Auth": "true",
+          "X-Dev-Company-Id": companyId,
+        },
+      });
+
+      setStats(response.data);
+    } catch (err: any) {
+      console.error("Error fetching dimension stats:", err);
+      setError(err.response?.data?.error || "Failed to fetch dimension statistics");
+      setStats(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [companyId]);
+
+  useEffect(() => {
+    fetchStats();
+  }, [fetchStats]);
+
+  return { stats, loading, error, refetch: fetchStats };
+}
+
+// ==============================================================================
+// HELPER FUNCTIONS
+// ==============================================================================
+
+/**
+ * Get dimension value label for display
+ */
+export function getDimensionLabel(dimensionType: DimensionType): string {
+  switch (dimensionType) {
+    case "revenueType":
+      return "Revenue Type";
+    case "department":
+      return "Department";
+    case "projectCode":
+      return "Project Code";
+    default:
+      return dimensionType;
+  }
+}
+
+/**
+ * Get expense function label from value
+ */
+export function getExpenseFunctionLabel(value: ExpenseFunction | null): string {
+  if (!value) return "";
+  const option = EXPENSE_FUNCTION_OPTIONS.find((opt) => opt.value === value);
+  return option?.label || value;
+}

@@ -2,6 +2,7 @@
 // Zod schemas for journal entry routes
 
 import { z } from "zod";
+import { expenseFunctionSchema } from "./dimensionSchemas";
 
 /**
  * Common schemas
@@ -53,10 +54,10 @@ export const journalEntryLineInputSchema = z.object({
   debit: z.coerce.number().min(0).optional().default(0),
   credit: z.coerce.number().min(0).optional().default(0),
   description: z.string().max(500).optional(),
-  expenseFunction: z.string().optional(),
-  revenueType: z.string().optional(),
-  department: z.string().optional(),
-  projectCode: z.string().optional(),
+  expenseFunction: expenseFunctionSchema.optional(),
+  revenueType: z.string().max(100).trim().optional(),
+  department: z.string().max(100).trim().optional(),
+  projectCode: z.string().max(100).trim().optional(),
   entityId: idSchema.optional().nullable(),
 }).refine(
   (data) => (data.debit > 0 && data.credit === 0) || (data.credit > 0 && data.debit === 0) || (data.debit === 0 && data.credit === 0),

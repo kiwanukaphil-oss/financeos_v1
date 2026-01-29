@@ -24,6 +24,7 @@ import {
 import { FilterBuilder, FilterCondition, FieldDefinition } from "./FilterBuilder";
 import { formatDate } from "../../../utils/dateUtils";
 import { API_URL, getAuthHeaders } from "../../../services/api";
+import { DimensionSelector } from "../../common/DimensionSelector";
 
 const API_BASE = `${API_URL}/api`;
 
@@ -659,6 +660,32 @@ const BulkDataEditor: React.FC = () => {
         );
       }
 
+      // Use DimensionSelector for dimension fields
+      const isDimensionField = ["department", "projectCode", "expenseFunction", "revenueType"].includes(field);
+
+      if (isDimensionField && selectedCompanyId) {
+        return (
+          <td className={`px-3 py-2 ${cellClassName}`}>
+            <DimensionSelector
+              companyId={selectedCompanyId}
+              dimension={field as "expenseFunction" | "department" | "projectCode" | "revenueType"}
+              value={editingValue}
+              onChange={(value) => {
+                setEditingValue(value || "");
+                // Auto-save on change for dimension selectors
+                if (editingId && editingField) {
+                  handleInlineUpdate(editingId, editingField, value || "");
+                  setEditingId(null);
+                  setEditingField(null);
+                  setEditingValue("");
+                }
+              }}
+              allowCreate={field !== "expenseFunction"}
+            />
+          </td>
+        );
+      }
+
       return (
         <td className={`px-3 py-2 ${cellClassName}`}>
           <input
@@ -1198,6 +1225,14 @@ const BulkDataEditor: React.FC = () => {
                         </option>
                       ))}
                     </select>
+                  ) : ["department", "projectCode", "expenseFunction", "revenueType"].includes(bulkUpdateField) ? (
+                    <DimensionSelector
+                      companyId={selectedCompanyId}
+                      dimension={bulkUpdateField as "expenseFunction" | "department" | "projectCode" | "revenueType"}
+                      value={bulkUpdateValue}
+                      onChange={(value) => setBulkUpdateValue(value || "")}
+                      allowCreate={bulkUpdateField !== "expenseFunction"}
+                    />
                   ) : (
                     <input
                       type="text"
