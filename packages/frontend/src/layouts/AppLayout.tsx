@@ -25,6 +25,7 @@ import {
   ChevronDown,
   ChevronRight,
   Database,
+  Layers,
 } from 'lucide-react';
 
 interface SubModule {
@@ -49,6 +50,7 @@ export default function AppLayout() {
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [payrollManagementOpen, setPayrollManagementOpen] = useState(true);
+  const [masterDataOpen, setMasterDataOpen] = useState(false);
 
   const modules: Module[] = [
     {
@@ -106,6 +108,21 @@ export default function AppLayout() {
       path: '/admin/bulk-editor',
       icon: Database,
       description: 'Query and bulk update GL data',
+    },
+    {
+      id: 'master-data',
+      name: 'Master Data',
+      icon: Layers,
+      description: 'Manage reference data and dimensions',
+      subModules: [
+        {
+          id: 'dimensions',
+          name: 'Dimension Values',
+          path: '/admin/dimensions',
+          icon: Layers,
+          description: 'Manage departments, revenue types, projects',
+        },
+      ],
     },
     {
       id: 'payroll-management',
@@ -223,7 +240,11 @@ export default function AppLayout() {
 
               if (hasSubModules) {
                 // Render collapsible group
-                const isOpen = module.id === 'payroll-management' ? payrollManagementOpen : false;
+                const isOpen = module.id === 'payroll-management'
+                  ? payrollManagementOpen
+                  : module.id === 'master-data'
+                  ? masterDataOpen
+                  : false;
                 const ChevronIcon = isOpen ? ChevronDown : ChevronRight;
 
                 return (
@@ -233,6 +254,8 @@ export default function AppLayout() {
                       onClick={() => {
                         if (module.id === 'payroll-management') {
                           setPayrollManagementOpen(!payrollManagementOpen);
+                        } else if (module.id === 'master-data') {
+                          setMasterDataOpen(!masterDataOpen);
                         }
                       }}
                       className={`w-full flex items-center px-3 py-3 text-sm font-medium rounded-lg transition-colors ${
