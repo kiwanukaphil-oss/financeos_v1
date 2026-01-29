@@ -249,9 +249,14 @@ model FinancialTransaction {
 // ============================================================================
 
 enum ExpenseFunction {
-  RD // R&D (Research & Development)
-  SM // S&M (Sales & Marketing)
-  GA // G&A (General & Administrative)
+  COGS  // Cost of Revenue / Cost of Goods Sold
+  RD    // R&D (Research & Development)
+  SM    // S&M (Sales & Marketing)
+  GA    // G&A (General & Administrative)
+  INT   // Interest / Finance Expenses
+  DEPR  // Depreciation & Amortization
+  TAX   // Income Tax
+  OTHER // Other / Miscellaneous
 }
 
 model TransactionLine {

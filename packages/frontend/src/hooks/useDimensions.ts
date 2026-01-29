@@ -11,7 +11,7 @@ const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:3001/api"
 // ==============================================================================
 
 export type DimensionType = "revenueType" | "department" | "projectCode";
-export type ExpenseFunction = "RD" | "SM" | "GA";
+export type ExpenseFunction = "COGS" | "RD" | "SM" | "GA" | "INT" | "DEPR" | "TAX" | "OTHER";
 
 export interface DimensionValue {
   id: string;
@@ -31,9 +31,14 @@ export interface DimensionValue {
 // ==============================================================================
 
 export const EXPENSE_FUNCTION_OPTIONS = [
+  { value: "COGS", label: "COGS (Cost of Revenue)" },
   { value: "RD", label: "R&D (Research & Development)" },
   { value: "SM", label: "S&M (Sales & Marketing)" },
   { value: "GA", label: "G&A (General & Administrative)" },
+  { value: "INT", label: "Interest / Finance Expenses" },
+  { value: "DEPR", label: "Depreciation & Amortization" },
+  { value: "TAX", label: "Income Tax" },
+  { value: "OTHER", label: "Other / Miscellaneous" },
 ] as const;
 
 // ==============================================================================

@@ -19,7 +19,16 @@ export type DimensionType = z.infer<typeof dimensionTypeSchema>;
 // EXPENSE FUNCTION ENUM (for transaction lines)
 // ==============================================================================
 
-export const expenseFunctionSchema = z.enum(["RD", "SM", "GA"]);
+export const expenseFunctionSchema = z.enum([
+  "COGS",  // Cost of Revenue
+  "RD",    // R&D
+  "SM",    // Sales & Marketing
+  "GA",    // General & Administrative
+  "INT",   // Interest / Finance
+  "DEPR",  // Depreciation & Amortization
+  "TAX",   // Income Tax
+  "OTHER", // Other / Miscellaneous
+]);
 
 export type ExpenseFunction = z.infer<typeof expenseFunctionSchema>;
 
