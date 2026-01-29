@@ -670,15 +670,11 @@ const BulkDataEditor: React.FC = () => {
               companyId={selectedCompanyId}
               dimension={field as "expenseFunction" | "department" | "projectCode" | "revenueType"}
               value={editingValue}
-              onChange={(value) => {
+              onChange={async (value) => {
                 setEditingValue(value || "");
-                // Auto-save on change for dimension selectors
-                if (editingId && editingField) {
-                  handleInlineUpdate(editingId, editingField, value || "");
-                  setEditingId(null);
-                  setEditingField(null);
-                  setEditingValue("");
-                }
+                // Auto-save when dimension is selected
+                // Wait a tick for state to update, then save
+                setTimeout(() => saveInlineEdit(), 0);
               }}
               allowCreate={field !== "expenseFunction"}
             />

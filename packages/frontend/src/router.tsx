@@ -33,6 +33,7 @@ import WithholdingTaxConfigurationForm from './pages/admin/WithholdingTaxConfigu
 import TaxCalculator from './pages/admin/TaxCalculator';
 import JurisdictionManagement from './components/admin/JurisdictionManagement';
 import BankConfigurationManager from './components/admin/BankConfigurationManager';
+import DimensionManagement from './pages/admin/DimensionManagement';
 
 export const router = createBrowserRouter([
   {
@@ -99,6 +100,10 @@ export const router = createBrowserRouter([
       {
         path: 'admin/bulk-editor',
         element: <BulkDataEditor />,
+      },
+      {
+        path: 'admin/dimensions',
+        element: <DimensionManagement />,
       },
       // Financial Statements Module
       {

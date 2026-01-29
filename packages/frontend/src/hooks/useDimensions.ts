@@ -214,6 +214,46 @@ export function useDeactivateDimensionValue() {
   return { deactivateValue, deactivating, error };
 }
 
+/**
+ * Hook to reactivate a dimension value
+ */
+export function useReactivateDimensionValue() {
+  const [reactivating, setReactivating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const reactivateValue = async (
+    companyId: string,
+    dimensionType: DimensionType,
+    valueId: string
+  ): Promise<boolean> => {
+    setReactivating(true);
+    setError(null);
+
+    try {
+      await axios.post(
+        `${API_BASE_URL}/dimensions/${companyId}/${dimensionType}/values/${valueId}/activate`,
+        {},
+        {
+          headers: {
+            "X-Dev-Bypass-Auth": "true",
+            "X-Dev-Company-Id": companyId,
+          },
+        }
+      );
+
+      return true;
+    } catch (err: any) {
+      console.error("Error reactivating dimension value:", err);
+      setError(err.response?.data?.error || "Failed to reactivate dimension value");
+      return false;
+    } finally {
+      setReactivating(false);
+    }
+  };
+
+  return { reactivateValue, reactivating, error };
+}
+
 // ==============================================================================
 // MERGE DIMENSION VALUES
 // ==============================================================================
