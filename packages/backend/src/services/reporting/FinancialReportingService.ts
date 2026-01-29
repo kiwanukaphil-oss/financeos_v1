@@ -215,6 +215,7 @@ export class FinancialReportingService {
     );
 
     // STEP 1: Get opening balance from Retained Earnings account itself
+    // Note: transactionDate is stored as TEXT in ISO format (YYYY-MM-DD), so we compare as strings
     const openingRetainedEarnings = await prisma.$queryRaw<
       Array<{
         totalDebits: string;
@@ -228,7 +229,7 @@ export class FinancialReportingService {
     JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
     JOIN "accounts" a ON tl."accountId" = a.id
     WHERE ft."companyId" = ${companyId}
-      AND ft."transactionDate" < ${new Date(periodStart)}
+      AND ft."transactionDate" < ${periodStart}
       AND a."accountCode" = '30400'
   `;
 
@@ -251,9 +252,9 @@ export class FinancialReportingService {
     JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
     JOIN "accounts" a ON tl."accountId" = a.id
     WHERE ft."companyId" = ${companyId}
-      AND ft."transactionDate" < ${new Date(periodStart)}
+      AND ft."transactionDate" < ${periodStart}
       AND (
-        LOWER(a."accountType") LIKE '%revenue%' 
+        LOWER(a."accountType") LIKE '%revenue%'
         OR LOWER(a."accountType") LIKE '%income%'
         OR LOWER(a."accountType") LIKE '%sales%'
         OR LOWER(a."financialStatementCategory") = 'revenue'
@@ -271,9 +272,9 @@ export class FinancialReportingService {
     JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
     JOIN "accounts" a ON tl."accountId" = a.id
     WHERE ft."companyId" = ${companyId}
-      AND ft."transactionDate" < ${new Date(periodStart)}
+      AND ft."transactionDate" < ${periodStart}
       AND (
-        LOWER(a."accountType") LIKE '%expense%' 
+        LOWER(a."accountType") LIKE '%expense%'
         OR LOWER(a."accountType") LIKE '%cost%'
         OR LOWER(a."financialStatementCategory") = 'expenses'
         OR a."accountCode" LIKE '5%'
@@ -292,9 +293,9 @@ export class FinancialReportingService {
     JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
     JOIN "accounts" a ON tl."accountId" = a.id
     WHERE ft."companyId" = ${companyId}
-      AND ft."transactionDate" < ${new Date(periodStart)}
+      AND ft."transactionDate" < ${periodStart}
       AND (
-        LOWER(a."accountType") LIKE '%expense%' 
+        LOWER(a."accountType") LIKE '%expense%'
         OR LOWER(a."accountType") LIKE '%cost%'
         OR LOWER(a."financialStatementCategory") = 'expenses'
         OR a."accountCode" LIKE '5%'
@@ -330,7 +331,8 @@ export class FinancialReportingService {
     // New postings-based RE calculation through prior year-end
     const endForRE = new Date(periodEnd);
     const rePriorYear = endForRE.getUTCFullYear() - 1;
-    const rePriorYearEnd = new Date(Date.UTC(rePriorYear, 11, 31));
+    // Format as ISO date string for TEXT column comparison
+    const rePriorYearEndStr = `${rePriorYear}-12-31`;
 
     const reRevenueNetResult = await prisma.$queryRaw<
       Array<{ netAmount: string }>
@@ -340,7 +342,7 @@ export class FinancialReportingService {
     JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
     JOIN "accounts" a ON tl."accountId" = a.id
     WHERE ft."companyId" = ${companyId}
-      AND ft."transactionDate" <= ${rePriorYearEnd}
+      AND ft."transactionDate" <= ${rePriorYearEndStr}
       AND a."isActive" = true
       AND a."accountType" != 'Retained Earnings'
       AND (
@@ -359,7 +361,7 @@ export class FinancialReportingService {
     JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
     JOIN "accounts" a ON tl."accountId" = a.id
     WHERE ft."companyId" = ${companyId}
-      AND ft."transactionDate" <= ${rePriorYearEnd}
+      AND ft."transactionDate" <= ${rePriorYearEndStr}
       AND a."isActive" = true
       AND a."accountType" != 'Retained Earnings'
       AND (
@@ -505,7 +507,7 @@ export class FinancialReportingService {
       JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
       WHERE ft."companyId" = ${companyId}
         AND tl."accountId" = ${account.id}
-        AND ft."transactionDate" <= ${new Date(periodEnd)}
+        AND ft."transactionDate" <= ${periodEnd}
     `;
 
       if (isDebugAccount) {
@@ -548,8 +550,8 @@ export class FinancialReportingService {
       JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
       WHERE ft."companyId" = ${companyId}
         AND tl."accountId" = ${account.id}
-        AND ft."transactionDate" >= ${new Date(periodStart)}
-        AND ft."transactionDate" <= ${new Date(periodEnd)}
+        AND ft."transactionDate" >= ${periodStart}
+        AND ft."transactionDate" <= ${periodEnd}
     `;
 
       if (isDebugAccount) {
@@ -828,8 +830,8 @@ export class FinancialReportingService {
         transaction: {
           companyId: companyId,
           transactionDate: {
-            gte: new Date(periodStart),
-            lte: new Date(periodEnd),
+            gte: periodStart, // Already ISO string
+            lte: periodEnd,   // Already ISO string
           },
         },
       },

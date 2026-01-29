@@ -8,6 +8,21 @@ import { FinancialReportingService } from "../services/reporting/FinancialReport
 import { PrismaClient } from "@prisma/client";
 import { glProcessingQueue } from "../services/queue"; // Import the job queue
 import { TemplateService } from "../services/TemplateService"; // NEW: Import the template service
+import { DateUtils } from "../services/gl-processor/utils/DateUtils";
+
+// Extend Express Request type to include user (matches AuthUser from middleware/auth)
+declare global {
+  namespace Express {
+    interface Request {
+      user?: {
+        id: string;
+        email: string;
+        role: string;
+        companyId?: string;
+      };
+    }
+  }
+}
 
 // Add these type definitions after your imports
 type TransactionWithLines = {
@@ -16,7 +31,7 @@ type TransactionWithLines = {
   period: string;
   uploadBatchId: string | null;
   transactionType: string;
-  transactionDate: Date;
+  transactionDate: string; // ISO format YYYY-MM-DD
   referenceNumber: string;
   description: string;
   totalAmountFunctional: any;
@@ -39,16 +54,6 @@ type TransactionWithLines = {
     };
   }>;
 };
-
-// Extend the Express Request type to include the 'user' property
-declare module "express" {
-  interface Request {
-    user?: {
-      id: string;
-      companyId: string;
-    };
-  }
-}
 
 const router = express.Router();
 const prisma = new PrismaClient();
@@ -1409,7 +1414,7 @@ router.get(
       if (transactions.length > 0) {
         const transactionsData = transactions.flatMap((txn) =>
           txn.lines.map((line) => ({
-            "Transaction Date": new Date(txn.transactionDate).toLocaleDateString(),
+            "Transaction Date": txn.transactionDate, // Already ISO string YYYY-MM-DD
             "Period": txn.period,
             "Reference": txn.referenceNumber,
             "Description": txn.description,
@@ -1850,7 +1855,7 @@ router.get(
               isArchived: false, // Exclude archived transactions
               status: "POSTED", // Only include posted transactions
               transactionDate: {
-                lt: new Date(startDate),
+                lt: startDate, // startDate is already ISO string
               },
             },
           },
@@ -1879,8 +1884,8 @@ router.get(
           isArchived: false, // Exclude archived transactions
           status: "POSTED", // Only include posted transactions
           transactionDate: {
-            gte: new Date(startDate),
-            lte: new Date(endDate),
+            gte: startDate, // Already ISO string from query params
+            lte: endDate,
           },
         },
       };
@@ -2085,7 +2090,7 @@ router.put(
         data: {
           description: description || existingTransaction.description,
           transactionDate: transactionDate
-            ? new Date(transactionDate)
+            ? DateUtils.parseTransactionDate(transactionDate)
             : existingTransaction.transactionDate,
           totalAmountFunctional: totalDebits, // Use debit total
           lastEditedAt: new Date(),
@@ -2350,9 +2355,10 @@ router.get(
       };
 
       if (startDate && endDate) {
+        // transactionDate is stored as ISO string (YYYY-MM-DD), so compare as strings
         whereClause.transactionDate = {
-          gte: new Date(startDate as string),
-          lte: new Date(endDate as string),
+          gte: startDate as string,
+          lte: endDate as string,
         };
       }
 

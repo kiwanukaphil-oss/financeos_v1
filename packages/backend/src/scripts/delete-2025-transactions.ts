@@ -66,8 +66,8 @@ async function delete2025Transactions() {
       where: {
         companyId: selectedCompany.id,
         transactionDate: {
-          gte: new Date('2025-01-01'),
-          lt: new Date('2026-01-01'),
+          gte: '2025-01-01',
+          lt: '2026-01-01',
         },
       },
     });
@@ -89,8 +89,8 @@ async function delete2025Transactions() {
         transaction: {
           companyId: selectedCompany.id,
           transactionDate: {
-            gte: new Date('2025-01-01'),
-            lt: new Date('2026-01-01'),
+            gte: '2025-01-01',
+            lt: '2026-01-01',
           },
         },
       },
@@ -105,8 +105,8 @@ async function delete2025Transactions() {
         transactions: {
           some: {
             transactionDate: {
-              gte: new Date('2025-01-01'),
-              lt: new Date('2026-01-01'),
+              gte: '2025-01-01',
+              lt: '2026-01-01',
             },
           },
         },
@@ -170,8 +170,8 @@ async function delete2025Transactions() {
           transaction: {
             companyId: selectedCompany.id,
             transactionDate: {
-              gte: new Date('2025-01-01'),
-              lt: new Date('2026-01-01'),
+              gte: '2025-01-01',
+              lt: '2026-01-01',
             },
           },
         },
@@ -186,8 +186,8 @@ async function delete2025Transactions() {
         where: {
           companyId: selectedCompany.id,
           transactionDate: {
-            gte: new Date('2025-01-01'),
-            lt: new Date('2026-01-01'),
+            gte: '2025-01-01',
+            lt: '2026-01-01',
           },
         },
       });
@@ -205,8 +205,8 @@ async function delete2025Transactions() {
       where: {
         companyId: selectedCompany.id,
         transactionDate: {
-          gte: new Date('2025-01-01'),
-          lt: new Date('2026-01-01'),
+          gte: '2025-01-01',
+          lt: '2026-01-01',
         },
       },
     });

@@ -184,7 +184,7 @@ model FinancialTransaction {
   companyId               String
   uploadBatchId           String?
   transactionType         String                    @default("journal_entry")
-  transactionDate         DateTime                  @db.Date
+  transactionDate         String                    // ISO format YYYY-MM-DD, stored as string to avoid timezone issues
   period                  String
   referenceNumber         String
   description             String
@@ -194,7 +194,7 @@ model FinancialTransaction {
   exchangeRate            Decimal                   @default(1) @db.Decimal(12, 6)
   sourceSystem            String                    @default("gl_upload")
   isPosted                Boolean                   @default(true)
-  postingDate             DateTime?                 @db.Date
+  postingDate             String?                   // ISO format YYYY-MM-DD
   businessSegment         String?
   department              String?
   projectCode             String?

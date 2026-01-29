@@ -1,5 +1,6 @@
 import prisma from "../config/database";
 import { loggers } from "../utils/logger";
+import { DateUtils } from "./gl-processor/utils/DateUtils";
 
 export interface ConsolidationResult {
   success: boolean;
@@ -352,12 +353,14 @@ export class ConsolidationEngine {
     for (const company of companies) {
       // Build date range for correct BS cumulative vs P&L period-only logic
       const { startDate, endDate } = this.parsePeriodDates(period);
+      // Convert endDate to ISO string for the where clause (transactionDate is now stored as string)
+      const endDateStr = `${endDate.getUTCFullYear()}-${String(endDate.getUTCMonth() + 1).padStart(2, "0")}-${String(endDate.getUTCDate()).padStart(2, "0")}`;
 
       // Get transactions up to period end (we'll filter P&L inside)
       const transactions = await prisma.financialTransaction.findMany({
         where: {
           companyId: company.id,
-          transactionDate: { lte: endDate },
+          transactionDate: { lte: endDateStr },
         },
         include: {
           lines: {
@@ -454,7 +457,7 @@ export class ConsolidationEngine {
         const debit = Number(line.debitAmountFunctional);
         const credit = Number(line.creditAmountFunctional);
         const netAmount = debit - credit;
-        const tDate = new Date(transaction.transactionDate);
+        const tDate = DateUtils.toDate(transaction.transactionDate);
 
         // Normalize category
         const rawType = (line.account.accountType || '').toLowerCase();

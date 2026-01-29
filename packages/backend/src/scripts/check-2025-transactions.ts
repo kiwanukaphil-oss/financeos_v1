@@ -18,13 +18,13 @@ async function checkTransactions() {
       console.log(`  - ${c.name} (ID: ${c.id}, Currency: ${c.functionalCurrency})`);
     });
 
-    // Get transaction counts for 2025
+    // Get transaction counts for 2025 (transactionDate is stored as ISO string)
     const txCount = await prisma.financialTransaction.groupBy({
       by: ['companyId'],
       where: {
         transactionDate: {
-          gte: new Date('2025-01-01'),
-          lt: new Date('2026-01-01'),
+          gte: '2025-01-01',
+          lt: '2026-01-01',
         },
       },
       _count: {
@@ -60,8 +60,8 @@ async function checkTransactions() {
             where: {
               uploadBatchId: batch.id,
               transactionDate: {
-                gte: new Date('2025-01-01'),
-                lt: new Date('2026-01-01'),
+                gte: '2025-01-01',
+                lt: '2026-01-01',
               },
             },
           });

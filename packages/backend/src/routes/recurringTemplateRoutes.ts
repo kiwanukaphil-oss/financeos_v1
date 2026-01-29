@@ -3,6 +3,7 @@
 
 import express, { Request, Response } from "express";
 import { PrismaClient } from "@prisma/client";
+import { DateUtils } from "../services/gl-processor/utils/DateUtils";
 
 const router = express.Router();
 const prisma = new PrismaClient();
@@ -629,8 +630,9 @@ async function generateEntryFromTemplate(
   transactionDate: Date,
   createdBy: string
 ) {
-  // Generate reference number with period
-  const period = transactionDate.toISOString().slice(0, 7); // YYYY-MM
+  // Convert Date to ISO string for storage (YYYY-MM-DD)
+  const isoTransactionDate = `${transactionDate.getFullYear()}-${String(transactionDate.getMonth() + 1).padStart(2, "0")}-${String(transactionDate.getDate()).padStart(2, "0")}`;
+  const period = isoTransactionDate.slice(0, 7); // YYYY-MM
   const referenceNumber = `${template.referencePrefix}-${period}`;
 
   // Parse template lines
@@ -646,7 +648,7 @@ async function generateEntryFromTemplate(
   const entry = await prisma.financialTransaction.create({
     data: {
       companyId: template.companyId,
-      transactionDate,
+      transactionDate: isoTransactionDate, // Store as ISO string
       period,
       referenceNumber,
       description: template.templateDescription,

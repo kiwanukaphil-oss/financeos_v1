@@ -4,18 +4,22 @@ import * as XLSX from "xlsx";
 export class ExcelParser {
   static async parseExcel(filePath: string): Promise<any[]> {
     try {
+      // Read Excel file - dates will be returned as formatted strings, not Date objects
       const workbook = XLSX.readFile(filePath);
-      const sheetName = workbook.SheetNames[0]; // Use first sheet
+      const sheetName = workbook.SheetNames[0];
 
       if (!sheetName) {
         throw new Error("Excel file contains no worksheets");
       }
 
       const worksheet = workbook.Sheets[sheetName];
+
+      // Use raw: false to get formatted string values (like CSV does)
+      // This avoids Date object timezone issues entirely
       const jsonData = XLSX.utils.sheet_to_json(worksheet, {
         header: 1,
         defval: "",
-        raw: false, // Get formatted values for dates
+        raw: false, // Get formatted strings, not raw values
       });
 
       if (jsonData.length < 2) {
@@ -24,7 +28,6 @@ export class ExcelParser {
         );
       }
 
-      // Convert to objects using first row as headers
       const headers = jsonData[0] as string[];
       const dataRows = jsonData.slice(1);
 
@@ -32,12 +35,12 @@ export class ExcelParser {
         .map((row: any) => {
           const obj: any = {};
           headers.forEach((header, index) => {
-            obj[header.trim()] = (row as any[])[index] || "";
+            const value = (row as any[])[index];
+            obj[header.trim()] = value !== undefined && value !== null ? value : "";
           });
           return obj;
         })
         .filter((row: any) => {
-          // Filter out empty rows - a row is empty if all values are empty strings
           return Object.values(row).some((val) => val !== "");
         });
     } catch (error) {

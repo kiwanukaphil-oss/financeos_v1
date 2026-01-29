@@ -30,7 +30,7 @@ async function fixTransactionDates() {
 
   console.log("Sample dates BEFORE fix:");
   sampleBefore.forEach((t) => {
-    console.log(`  ${t.referenceNumber}: ${t.transactionDate.toISOString()}`);
+    console.log(`  ${t.referenceNumber}: ${t.transactionDate}`); // transactionDate is now stored as ISO string
   });
   console.log("");
 
@@ -56,7 +56,7 @@ async function fixTransactionDates() {
 
   console.log("Sample dates AFTER fix:");
   sampleAfter.forEach((t) => {
-    console.log(`  ${t.referenceNumber}: ${t.transactionDate.toISOString()}`);
+    console.log(`  ${t.referenceNumber}: ${t.transactionDate}`); // transactionDate is now stored as ISO string
   });
   console.log("");
 

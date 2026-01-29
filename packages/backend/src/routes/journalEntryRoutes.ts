@@ -4,6 +4,7 @@
 import { Router, Request, Response } from "express";
 import { PrismaClient, JournalEntryStatus } from "@prisma/client";
 import { DocumentNumberingService } from "../services/DocumentNumberingService";
+import { DateUtils } from "../services/gl-processor/utils/DateUtils";
 import multer from "multer";
 import path from "path";
 import fs from "fs/promises";
@@ -117,18 +118,18 @@ router.get("/", authenticateUser, async (req: Request, res: Response) => {
       whereClause.status = status as JournalEntryStatus;
     }
 
-    // Filter by date range
+    // Filter by date range (transactionDate is stored as ISO string YYYY-MM-DD)
     if (startDate && typeof startDate === "string") {
       whereClause.transactionDate = {
         ...whereClause.transactionDate,
-        gte: new Date(startDate),
+        gte: startDate,
       };
     }
 
     if (endDate && typeof endDate === "string") {
       whereClause.transactionDate = {
         ...whereClause.transactionDate,
-        lte: new Date(endDate),
+        lte: endDate,
       };
     }
 
@@ -316,18 +317,20 @@ router.get("/next-number", authenticateUser, async (req: Request, res: Response)
       });
     }
 
-    const transactionDate = date ? new Date(date as string) : new Date();
+    // Convert date to ISO string, or use today's date
+    const isoDate = date ? DateUtils.parseTransactionDate(date as string) : DateUtils.today();
+    const dateObj = DateUtils.toDate(isoDate);
 
     const nextNumber = await DocumentNumberingService.previewNextNumber(
       companyId,
       "JOURNAL_ENTRY",
-      transactionDate
+      dateObj
     );
 
     res.json({
       success: true,
       nextNumber,
-      date: transactionDate.toISOString().split("T")[0],
+      date: isoDate,
     });
   } catch (error: any) {
     console.error("Error getting next number:", error);
@@ -355,13 +358,17 @@ router.post("/", authenticateUser, validateBody(createJournalEntrySchema), async
       status = "DRAFT",
     } = req.body;
 
+    // Normalize the transaction date to ISO format (YYYY-MM-DD)
+    const isoTransactionDate = DateUtils.parseTransactionDate(transactionDate);
+    const txDateObj = DateUtils.toDate(isoTransactionDate);
+
     // Auto-generate reference number if not provided
     let finalReferenceNumber = referenceNumber;
     if (!finalReferenceNumber) {
       finalReferenceNumber = await DocumentNumberingService.getNextNumber(
         companyId,
         "JOURNAL_ENTRY",
-        new Date(transactionDate)
+        txDateObj
       );
     }
 
@@ -376,16 +383,15 @@ router.post("/", authenticateUser, validateBody(createJournalEntrySchema), async
     );
 
     // Calculate period from transaction date
-    const txDate = new Date(transactionDate);
-    const period = `${txDate.getFullYear()}-${String(
-      txDate.getMonth() + 1
+    const period = `${txDateObj.getUTCFullYear()}-${String(
+      txDateObj.getUTCMonth() + 1
     ).padStart(2, "0")}`;
 
     // Create the journal entry with lines in a transaction
     const entry = await prisma.financialTransaction.create({
       data: {
         companyId,
-        transactionDate: txDate,
+        transactionDate: isoTransactionDate, // Store as ISO string
         period,
         referenceNumber: finalReferenceNumber,
         description,
@@ -396,7 +402,7 @@ router.post("/", authenticateUser, validateBody(createJournalEntrySchema), async
         sourceSystem: "manual_entry",
         transactionType: "journal_entry",
         isPosted: status === "POSTED",
-        postingDate: status === "POSTED" ? txDate : null,
+        postingDate: status === "POSTED" ? isoTransactionDate : null,
         createdBy: req.user?.id || "system",
         lines: {
           create: lines.map((line: any, index: number) => ({
@@ -506,10 +512,13 @@ router.put("/:id", authenticateUser, validateBody(updateJournalEntrySchema), asy
       0
     );
 
-    // Calculate period if date changed
-    const txDate = transactionDate ? new Date(transactionDate) : existingEntry.transactionDate;
-    const period = `${txDate.getFullYear()}-${String(
-      txDate.getMonth() + 1
+    // Calculate period if date changed - transactionDate is now stored as ISO string
+    const isoTxDate = transactionDate
+      ? DateUtils.parseTransactionDate(transactionDate)
+      : existingEntry.transactionDate;
+    const txDateObj = DateUtils.toDate(isoTxDate);
+    const period = `${txDateObj.getUTCFullYear()}-${String(
+      txDateObj.getUTCMonth() + 1
     ).padStart(2, "0")}`;
 
     // Update entry in a transaction
@@ -523,7 +532,7 @@ router.put("/:id", authenticateUser, validateBody(updateJournalEntrySchema), asy
       return await tx.financialTransaction.update({
         where: { id },
         data: {
-          transactionDate: txDate,
+          transactionDate: isoTxDate, // Store as ISO string
           period,
           referenceNumber: referenceNumber ?? existingEntry.referenceNumber,
           description, // Required field - always use the provided value
@@ -719,7 +728,7 @@ router.post("/:id/approve", authenticateUser, async (req: Request, res: Response
       data: {
         status: "POSTED",
         isPosted: true,
-        postingDate: new Date(),
+        postingDate: DateUtils.today(), // ISO string YYYY-MM-DD
         approvedBy: req.user?.id || "system",
         approvedAt: new Date(),
       },
@@ -821,7 +830,7 @@ router.post("/:id/post", authenticateUser, async (req: Request, res: Response) =
       data: {
         status: "POSTED",
         isPosted: true,
-        postingDate: new Date(),
+        postingDate: DateUtils.today(), // ISO string YYYY-MM-DD
       },
     });
 
@@ -882,10 +891,11 @@ router.post("/:id/reverse", authenticateUser, validateBody(reverseJournalEntrySc
       });
     }
 
-    // Create reversal entry in a transaction
-    const revDate = new Date(reversalDate);
-    const period = `${revDate.getFullYear()}-${String(
-      revDate.getMonth() + 1
+    // Create reversal entry in a transaction - use ISO string for dates
+    const isoRevDate = DateUtils.parseTransactionDate(reversalDate);
+    const revDateObj = DateUtils.toDate(isoRevDate);
+    const period = `${revDateObj.getUTCFullYear()}-${String(
+      revDateObj.getUTCMonth() + 1
     ).padStart(2, "0")}`;
 
     const result = await prisma.$transaction(async (tx) => {
@@ -893,7 +903,7 @@ router.post("/:id/reverse", authenticateUser, validateBody(reverseJournalEntrySc
       const reversalEntry = await tx.financialTransaction.create({
         data: {
           companyId: originalEntry.companyId,
-          transactionDate: revDate,
+          transactionDate: isoRevDate, // Store as ISO string
           period,
           referenceNumber: `REV-${originalEntry.referenceNumber}`,
           description: description || `Reversal of ${originalEntry.description}`,
@@ -904,7 +914,7 @@ router.post("/:id/reverse", authenticateUser, validateBody(reverseJournalEntrySc
           sourceSystem: "manual_entry",
           transactionType: "journal_entry",
           isPosted: true,
-          postingDate: revDate,
+          postingDate: isoRevDate, // Store as ISO string
           createdBy: req.user?.id || "system",
           reversedFromId: originalEntry.id,
           lines: {

@@ -83,6 +83,9 @@ export interface TrialBalanceState {
   error: string | null;
   expandedTypes: Set<string>;
   showEliminated: boolean;
+  hideZeroBalances: boolean;
+  compareFromIdx: number;
+  compareToIdx: number;
 }
 
 const FinancialStatementsPage: React.FC = () => {
@@ -104,6 +107,9 @@ const FinancialStatementsPage: React.FC = () => {
     error: null,
     expandedTypes: new Set(["Assets", "Liabilities", "Equity", "Revenue", "Expenses"]),
     showEliminated: false,
+    hideZeroBalances: false,
+    compareFromIdx: 0,
+    compareToIdx: 1,
   });
 
   // Load consolidation groups
@@ -201,6 +207,9 @@ const FinancialStatementsPage: React.FC = () => {
       error: null,
       expandedTypes: new Set(["Assets", "Liabilities", "Equity", "Revenue", "Expenses"]),
       showEliminated: false,
+      hideZeroBalances: false,
+      compareFromIdx: 0,
+      compareToIdx: 1,
     });
   };
 

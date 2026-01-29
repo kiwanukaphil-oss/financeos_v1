@@ -640,10 +640,14 @@ export class ConsolidatedTrialBalanceService {
     );
     const isBalanceSheet = ["assets", "liabilities", "equity"].includes(category);
 
-    // Build date-based filter using transactionDate
+    // Convert Date objects to ISO strings for transactionDate query
+    const periodStartStr = options.periodStart.toISOString().split('T')[0];
+    const periodEndStr = options.periodEnd.toISOString().split('T')[0];
+
+    // Build date-based filter using transactionDate (stored as string YYYY-MM-DD)
     const dateFilter = isBalanceSheet
-      ? { lte: options.periodEnd }
-      : { gte: options.periodStart, lte: options.periodEnd };
+      ? { lte: periodEndStr }
+      : { gte: periodStartStr, lte: periodEndStr };
 
     // Get all transactions for this account in this date range
     const transactionLines = await prisma.transactionLine.findMany({
@@ -822,7 +826,8 @@ export class ConsolidatedTrialBalanceService {
   ): Promise<ConsolidatedTBEntry | null> {
     try {
       const priorYear = periodEndDate.getUTCFullYear() - 1;
-      const priorYearEnd = new Date(Date.UTC(priorYear, 11, 31));
+      // Convert to ISO string format for transactionDate comparison (stored as String)
+      const priorYearEndStr = `${priorYear}-12-31`;
 
       let totalTranslatedDebit = 0;
       let totalTranslatedCredit = 0;
@@ -835,7 +840,7 @@ export class ConsolidatedTrialBalanceService {
           JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
           JOIN "accounts" a ON tl."accountId" = a.id
           WHERE ft."companyId" = ${company.id}
-            AND ft."transactionDate" <= ${priorYearEnd}
+            AND ft."transactionDate" <= ${priorYearEndStr}
             AND a."isActive" = true
             AND a."accountType" != 'Retained Earnings'
             AND (
@@ -852,7 +857,7 @@ export class ConsolidatedTrialBalanceService {
           JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
           JOIN "accounts" a ON tl."accountId" = a.id
           WHERE ft."companyId" = ${company.id}
-            AND ft."transactionDate" <= ${priorYearEnd}
+            AND ft."transactionDate" <= ${priorYearEndStr}
             AND a."isActive" = true
             AND a."accountType" != 'Retained Earnings'
             AND (
@@ -1240,8 +1245,11 @@ export class ConsolidatedTrialBalanceService {
       const [yearStr, monthStr] = month.split('-');
       const year = parseInt(yearStr, 10);
       const monthNum = parseInt(monthStr, 10) - 1;
-      const monthStart = new Date(Date.UTC(year, monthNum, 1));
-      const monthEnd = new Date(Date.UTC(year, monthNum + 1, 0));
+      const monthStartDate = new Date(Date.UTC(year, monthNum, 1));
+      const monthEndDate = new Date(Date.UTC(year, monthNum + 1, 0));
+      // Convert to ISO strings for the where clause (transactionDate is stored as string)
+      const monthStart = `${monthStartDate.getUTCFullYear()}-${String(monthStartDate.getUTCMonth() + 1).padStart(2, "0")}-${String(monthStartDate.getUTCDate()).padStart(2, "0")}`;
+      const monthEnd = `${monthEndDate.getUTCFullYear()}-${String(monthEndDate.getUTCMonth() + 1).padStart(2, "0")}-${String(monthEndDate.getUTCDate()).padStart(2, "0")}`;
 
       const transactionLines = await prisma.transactionLine.findMany({
         where: {

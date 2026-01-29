@@ -288,17 +288,18 @@ export class ValidationEngine {
     fiscalYearEndMonth: number,
     validationRules: any
   ): void {
-    const transactionDate = DateUtils.parseTransactionDate(transaction.date);
-    const currentYear = transactionDate.getFullYear();
-    const currentMonth = transactionDate.getMonth(); // 0-indexed
+    const isoDateStr = DateUtils.parseTransactionDate(transaction.date);
+    const transactionDate = DateUtils.toDate(isoDateStr);
+    const currentYear = transactionDate.getUTCFullYear();
+    const currentMonth = transactionDate.getUTCMonth(); // 0-indexed
 
     // Example: Check if date is within a reasonable range (e.g., not too far in past/future)
     const maxFutureYears =
       validationRules.date_validation?.max_future_years || 1;
     const minPastYears = validationRules.date_validation?.min_past_years || 2;
 
-    const minDate = new Date(currentYear - minPastYears, 0, 1); // Start of X years ago
-    const maxDate = new Date(currentYear + maxFutureYears, 11, 31); // End of X years in future
+    const minDate = new Date(Date.UTC(currentYear - minPastYears, 0, 1)); // Start of X years ago
+    const maxDate = new Date(Date.UTC(currentYear + maxFutureYears, 11, 31)); // End of X years in future
 
     if (transactionDate < minDate || transactionDate > maxDate) {
       errors.push(

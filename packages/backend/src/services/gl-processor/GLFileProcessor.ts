@@ -11,6 +11,7 @@ import {
   ValidationError,
 } from "./types/interfaces";
 import { InputJsonValue } from "@prisma/client/runtime/library"; // Needed for JSON casting
+import { DateUtils } from "./utils/DateUtils";
 import { loggers } from "../../utils/logger";
 
 const prisma = new PrismaClient();
@@ -489,7 +490,7 @@ export class GLFileProcessor {
             data: {
               companyId,
               uploadBatchId,
-              transactionDate: new Date(firstLine.date!),
+              transactionDate: DateUtils.parseTransactionDate(firstLine.date!),
               period: firstLine.period!,
               referenceNumber: reference,
               description: firstLine.description,

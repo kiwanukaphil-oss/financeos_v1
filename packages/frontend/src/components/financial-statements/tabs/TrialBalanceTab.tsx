@@ -71,14 +71,19 @@ const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
   const [newPeriod, setNewPeriod] = useState("");
   const [editingPeriod, setEditingPeriod] = useState<string | null>(null);
   const [editPeriodValue, setEditPeriodValue] = useState("");
+  const [showCompareSelector, setShowCompareSelector] = useState(false);
 
-  // Extract state from props
-  const { periods, trialBalances, loading, error, expandedTypes, showEliminated } = trialBalanceState;
+  // Extract state from props (including compare indices which persist across tab switches)
+  const { periods, trialBalances, loading, error, expandedTypes, showEliminated, hideZeroBalances, compareFromIdx, compareToIdx } = trialBalanceState;
 
   // Helper to update state
   const updateState = useCallback((updates: Partial<TrialBalanceState>) => {
     onStateChange({ ...trialBalanceState, ...updates });
   }, [trialBalanceState, onStateChange]);
+
+  // Setters for compare indices that update parent state
+  const setCompareFromIdx = (idx: number) => updateState({ compareFromIdx: idx });
+  const setCompareToIdx = (idx: number) => updateState({ compareToIdx: idx });
 
   // Get current period in YYYY-MM format
   function getCurrentPeriod(): string {
@@ -169,6 +174,19 @@ const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
     updateState({ showEliminated: !showEliminated });
   };
 
+  // Toggle hide zero balances
+  const handleToggleZeroBalances = () => {
+    updateState({ hideZeroBalances: !hideZeroBalances });
+  };
+
+  // Check if account has zero balance across all periods
+  const hasZeroBalanceAllPeriods = (accountCode: string): boolean => {
+    return trialBalances.every((tb) => {
+      const row = tb.rows.find((r) => r.accountCode === accountCode);
+      return !row || Math.abs(row.balance) < 0.01;
+    });
+  };
+
   // Manual refresh
   const handleRefresh = () => {
     loadTrialBalance(periods);
@@ -201,6 +219,28 @@ const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
     setEditPeriodValue("");
   };
 
+  // Reset compare indices when periods change (only if current indices would be out of bounds)
+  useEffect(() => {
+    if (periods.length >= 2) {
+      const maxIdx = periods.length - 1;
+      if (compareFromIdx > maxIdx || compareToIdx > maxIdx || compareFromIdx === compareToIdx) {
+        updateState({ compareFromIdx: 0, compareToIdx: 1 });
+      }
+    }
+  }, [periods.length]);
+
+  // Get the change between two periods for an account
+  const getCompareChange = (accountCode: string): number => {
+    const fromBalance = getBalanceForPeriod(accountCode, compareFromIdx) || 0;
+    const toBalance = getBalanceForPeriod(accountCode, compareToIdx) || 0;
+    return fromBalance - toBalance;
+  };
+
+  // Get the change between two periods for an account type subtotal
+  const getTypeCompareChange = (type: string): number => {
+    return getTypeSubtotal(type, compareFromIdx) - getTypeSubtotal(type, compareToIdx);
+  };
+
   // Group rows by account type
   const groupRowsByType = (rows: TrialBalanceRow[]) => {
     const grouped: Record<string, TrialBalanceRow[]> = {};
@@ -209,13 +249,16 @@ const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
     });
 
     rows.forEach((row) => {
-      if (showEliminated || !row.isEliminated) {
-        const type = row.accountType || "Assets";
-        if (grouped[type]) {
-          grouped[type].push(row);
-        } else {
-          grouped["Assets"].push(row);
-        }
+      // Filter by elimination status
+      if (!showEliminated && row.isEliminated) return;
+      // Filter by zero balance
+      if (hideZeroBalances && hasZeroBalanceAllPeriods(row.accountCode)) return;
+
+      const type = row.accountType || "Assets";
+      if (grouped[type]) {
+        grouped[type].push(row);
+      } else {
+        grouped["Assets"].push(row);
       }
     });
 
@@ -250,10 +293,108 @@ const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
       .reduce((sum, r) => sum + r.balance, 0);
   };
 
-  // Export to Excel (placeholder)
+  // Export to CSV
   const handleExport = () => {
-    // TODO: Implement export functionality
-    alert("Export functionality coming soon!");
+    if (trialBalances.length === 0) {
+      alert("No data to export");
+      return;
+    }
+
+    // Build CSV content
+    const rows: string[][] = [];
+
+    // Header row
+    const headerRow = ["Account Code", "Account Name", "Account Type"];
+    periods.forEach(period => headerRow.push(formatPeriodLabel(period)));
+    if (periods.length > 1) {
+      headerRow.push(`Change (${formatPeriodLabel(periods[compareFromIdx])} vs ${formatPeriodLabel(periods[compareToIdx])})`);
+    }
+    rows.push(headerRow);
+
+    // Data rows grouped by account type
+    ACCOUNT_TYPE_ORDER.forEach(type => {
+      const typeRows = groupedAccounts[type] || [];
+      if (typeRows.length === 0) return;
+
+      // Account type subtotal row
+      const subtotalRow = ["", `*** ${type} ***`, ""];
+      periods.forEach((_, idx) => {
+        subtotalRow.push(getTypeSubtotal(type, idx).toFixed(2));
+      });
+      if (periods.length > 1) {
+        subtotalRow.push(getTypeCompareChange(type).toFixed(2));
+      }
+      rows.push(subtotalRow);
+
+      // Individual account rows
+      typeRows.forEach(account => {
+        const row = [account.accountCode, account.accountName, account.accountType];
+        periods.forEach((_, idx) => {
+          const balance = getBalanceForPeriod(account.accountCode, idx);
+          row.push(balance !== null ? balance.toFixed(2) : "0.00");
+        });
+        if (periods.length > 1) {
+          row.push(getCompareChange(account.accountCode).toFixed(2));
+        }
+        rows.push(row);
+      });
+    });
+
+    // Empty row before totals
+    rows.push([]);
+
+    // Grand total row
+    const totalRow = ["", "GRAND TOTAL", ""];
+    trialBalances.forEach(tb => {
+      const total = tb.rows
+        .filter(r => showEliminated || !r.isEliminated)
+        .reduce((sum, r) => sum + r.balance, 0);
+      totalRow.push(total.toFixed(2));
+    });
+    if (periods.length > 1) {
+      totalRow.push("");
+    }
+    rows.push(totalRow);
+
+    // Empty row before summary
+    rows.push([]);
+    rows.push(["SUMMARY"]);
+
+    // Summary rows for each period
+    trialBalances.forEach((tb, idx) => {
+      rows.push([`Period: ${formatPeriodLabel(periods[idx])}`]);
+      rows.push(["Total Accounts", tb.summary.totalAccounts.toString()]);
+      rows.push(["Total Debits", tb.summary.totalDebits.toFixed(2)]);
+      rows.push(["Total Credits", tb.summary.totalCredits.toFixed(2)]);
+      rows.push(["Balanced", tb.summary.isBalanced ? "Yes" : "No"]);
+      if (tb.summary.companiesConsolidated) {
+        rows.push(["Companies Consolidated", tb.summary.companiesConsolidated.toString()]);
+      }
+      rows.push([]);
+    });
+
+    // Convert to CSV string
+    const csvContent = rows
+      .map(row => row.map(cell => {
+        // Escape quotes and wrap in quotes if contains comma or quote
+        const escaped = String(cell).replace(/"/g, '""');
+        return escaped.includes(",") || escaped.includes('"') || escaped.includes("\n")
+          ? `"${escaped}"`
+          : escaped;
+      }).join(","))
+      .join("\n");
+
+    // Create and download file
+    const blob = new Blob(["\ufeff" + csvContent], { type: "text/csv;charset=utf-8;" });
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    link.setAttribute("href", url);
+    link.setAttribute("download", `trial_balance_${entityType}_${periods[0]}.csv`);
+    link.style.visibility = "hidden";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const allAccounts = getAllAccounts();
@@ -275,6 +416,16 @@ const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
 
         <div className="flex items-center gap-2">
           <button
+            onClick={handleToggleZeroBalances}
+            className={`px-3 py-1.5 text-sm rounded-lg border ${
+              hideZeroBalances
+                ? "bg-blue-50 border-blue-200 text-blue-700"
+                : "bg-gray-50 border-gray-200 text-gray-600"
+            }`}
+          >
+            {hideZeroBalances ? "Show" : "Hide"} Zero Balances
+          </button>
+          <button
             onClick={handleToggleEliminated}
             className={`px-3 py-1.5 text-sm rounded-lg border ${
               showEliminated
@@ -294,10 +445,11 @@ const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
           </button>
           <button
             onClick={handleExport}
-            className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 flex items-center gap-1"
+            disabled={trialBalances.length === 0}
+            className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Download className="h-4 w-4" />
-            Export
+            Export CSV
           </button>
         </div>
       </div>
@@ -432,8 +584,63 @@ const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
                     </th>
                   ))}
                   {periods.length > 1 && (
-                    <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider w-32">
-                      Change
+                    <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider w-40 relative">
+                      {periods.length === 2 ? (
+                        <span>Change</span>
+                      ) : (
+                        <div className="relative inline-block">
+                          <button
+                            onClick={() => setShowCompareSelector(!showCompareSelector)}
+                            className="flex items-center gap-1 hover:text-blue-600 transition-colors"
+                          >
+                            <span className="text-xs normal-case">
+                              {formatPeriodLabel(periods[compareFromIdx])} vs {formatPeriodLabel(periods[compareToIdx])}
+                            </span>
+                            <ChevronDown className="h-3 w-3" />
+                          </button>
+                          {showCompareSelector && (
+                            <div className="absolute right-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg p-3 z-50 min-w-[200px]">
+                              <div className="text-xs text-gray-500 mb-2 font-normal normal-case">Compare periods:</div>
+                              <div className="space-y-2">
+                                <div>
+                                  <label className="text-xs text-gray-600 font-normal normal-case">From:</label>
+                                  <select
+                                    value={compareFromIdx}
+                                    onChange={(e) => setCompareFromIdx(Number(e.target.value))}
+                                    className="w-full mt-1 px-2 py-1 text-sm border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                  >
+                                    {periods.map((p, idx) => (
+                                      <option key={idx} value={idx} disabled={idx === compareToIdx}>
+                                        {formatPeriodLabel(p)}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="text-xs text-gray-600 font-normal normal-case">To:</label>
+                                  <select
+                                    value={compareToIdx}
+                                    onChange={(e) => setCompareToIdx(Number(e.target.value))}
+                                    className="w-full mt-1 px-2 py-1 text-sm border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                  >
+                                    {periods.map((p, idx) => (
+                                      <option key={idx} value={idx} disabled={idx === compareFromIdx}>
+                                        {formatPeriodLabel(p)}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+                              <button
+                                onClick={() => setShowCompareSelector(false)}
+                                className="mt-3 w-full px-2 py-1 text-xs bg-gray-100 hover:bg-gray-200 rounded transition-colors"
+                              >
+                                Done
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </th>
                   )}
                 </tr>
@@ -470,10 +677,7 @@ const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
                         ))}
                         {periods.length > 1 && (
                           <td className="px-4 py-2 text-right font-semibold">
-                            {formatChange(
-                              getTypeSubtotal(type, 0) - getTypeSubtotal(type, 1),
-                              currency
-                            )}
+                            {formatChange(getTypeCompareChange(type), currency)}
                           </td>
                         )}
                       </tr>
@@ -508,11 +712,7 @@ const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
                             })}
                             {periods.length > 1 && (
                               <td className="px-4 py-2 text-sm text-right">
-                                {formatChange(
-                                  (getBalanceForPeriod(row.accountCode, 0) || 0) -
-                                    (getBalanceForPeriod(row.accountCode, 1) || 0),
-                                  currency
-                                )}
+                                {formatChange(getCompareChange(row.accountCode), currency)}
                               </td>
                             )}
                           </tr>
@@ -557,6 +757,20 @@ const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-600">Total Accounts:</span>
                   <span className="font-medium">{tb.summary.totalAccounts}</span>
+                </div>
+
+                <div className="flex justify-between text-sm">
+                  <span className="text-gray-600">Total Debits:</span>
+                  <span className="font-medium text-blue-600">
+                    {formatCurrency(tb.summary.totalDebits, currency)}
+                  </span>
+                </div>
+
+                <div className="flex justify-between text-sm">
+                  <span className="text-gray-600">Total Credits:</span>
+                  <span className="font-medium text-red-600">
+                    {formatCurrency(tb.summary.totalCredits, currency)}
+                  </span>
                 </div>
 
                 {tb.summary.companiesConsolidated && (

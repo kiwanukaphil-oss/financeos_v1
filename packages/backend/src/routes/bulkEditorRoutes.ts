@@ -693,9 +693,7 @@ router.get("/export", async (req: Request, res: Response) => {
       // ID column (for matching on import) - first column
       "Line ID": line.id,
       // Reference columns (read-only)
-      "Date": line.transaction.transactionDate
-        ? new Date(line.transaction.transactionDate).toISOString().split("T")[0]
-        : "",
+      "Date": line.transaction.transactionDate || "", // Already ISO string YYYY-MM-DD
       "Reference": line.transaction.referenceNumber || "",
       "Account Code": line.account?.accountCode || "",
       "Account Name": line.account?.accountName || "",
