@@ -63,6 +63,9 @@ interface BulkUpdateField {
 const buildWhereClause = (filters: FilterCondition[]): any => {
   const conditions: any[] = [];
 
+  // Define enum fields that should only check null (not empty string) for is_blank/is_not_blank
+  const enumFields = ['expenseFunction'];
+
   for (const filter of filters) {
     const { field, operator, value, value2 } = filter;
 
@@ -220,11 +223,21 @@ const buildWhereClause = (filters: FilterCondition[]): any => {
         break;
 
       case "is_blank":
-        condition.OR = [{ [dbField]: null }, { [dbField]: "" }];
+        // For enum fields, only check null (not empty string)
+        if (enumFields.includes(field)) {
+          condition[dbField] = null;
+        } else {
+          condition.OR = [{ [dbField]: null }, { [dbField]: "" }];
+        }
         break;
 
       case "is_not_blank":
-        condition.AND = [{ [dbField]: { not: null } }, { [dbField]: { not: "" } }];
+        // For enum fields, only check not null (not empty string)
+        if (enumFields.includes(field)) {
+          condition[dbField] = { not: null };
+        } else {
+          condition.AND = [{ [dbField]: { not: null } }, { [dbField]: { not: "" } }];
+        }
         break;
 
       case "in_list":
