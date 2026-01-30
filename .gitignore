@@ -25,6 +25,7 @@ logs/
 # IDE
 .vscode/
 .idea/
+.claude/
 
 # OS
 .DS_Store
@@ -44,3 +45,8 @@ Reference docs/Payroll_Report_XENO_Uganda_Investment_Management_2025-06 (5).pdf
 Reference docs/Screenshot 2025-11-15 144725.png
 Reference docs/Screenshot 2025-11-15 155521.png
 Reference docs/Transactions Report.xlsx
+
+# Database backups and temp scripts
+*.dump
+*.ps1
+check_accounts.*
