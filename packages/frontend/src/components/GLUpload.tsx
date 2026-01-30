@@ -113,6 +113,23 @@ const GLUpload = () => {
     recordCount: number;
   } | null>(null);
 
+  // Upload confirmation dialog state
+  const [uploadConfirmation, setUploadConfirmation] = useState<{
+    isOpen: boolean;
+    file: File | null;
+    companyId: string;
+    companyName: string;
+    companyCurrency: string;
+    fileName: string;
+    fileSize: number;
+  } | null>(null);
+
+  // Checkbox state for upload confirmation
+  const [uploadCompanyConfirmed, setUploadCompanyConfirmed] = useState(false);
+
+  // Error display for upload failures
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
   useEffect(() => {
     fetchCompanies();
     fetchUploads();
@@ -306,15 +323,38 @@ const GLUpload = () => {
       return;
     }
 
+    // Show confirmation dialog instead of uploading immediately
+    const selectedCompanyDetails = companies.find(c => c.id === selectedCompany);
+
+    setUploadConfirmation({
+      isOpen: true,
+      file: file,
+      companyId: selectedCompany,
+      companyName: selectedCompanyDetails?.name || 'Unknown Company',
+      companyCurrency: selectedCompanyDetails?.functionalCurrency || 'USD',
+      fileName: file.name,
+      fileSize: file.size,
+    });
+
+    // Reset states
+    setUploadCompanyConfirmed(false);
+    setUploadError(null);
+  };
+
+  const executeUpload = async () => {
+    if (!uploadConfirmation?.file) return;
+
     setUploading(true);
+    setUploadError(null);
 
     try {
       const formData = new FormData();
-      formData.append("glFile", file);
-      formData.append("companyId", selectedCompany); // ← This is the key change
+      formData.append("glFile", uploadConfirmation.file);
+      formData.append("companyId", uploadConfirmation.companyId);
 
       const headers = getAuthHeaders();
-      delete (headers as any)["Content-Type"]; // Let browser set Content-Type for FormData
+      delete (headers as any)["Content-Type"];
+
       const response = await fetch(`${API_BASE}/gl-upload/upload`, {
         method: "POST",
         headers,
@@ -322,27 +362,43 @@ const GLUpload = () => {
       });
 
       if (response.status === 202) {
-        // Asynchronous processing started
         const result = await response.json();
         setProcessingBatchId(result.uploadBatchId);
-        fetchUploads(); // Refresh history to show the 'queued' file
+        fetchUploads();
+
+        // Close dialog on success
+        setUploadConfirmation(null);
+        setUploadCompanyConfirmed(false);
       } else if (response.ok) {
-        // Synchronous processing on success (for small files)
         const result = await response.json();
         alert("File processed successfully!");
         fetchUploads();
+
+        setUploadConfirmation(null);
+        setUploadCompanyConfirmed(false);
       } else {
-        // Handle errors from the API
         const errorResult = await response.json();
-        alert(`Error: ${errorResult.message}`);
-        fetchUploads(); // Refresh history to show the 'failed' file
+        setUploadError(`Upload failed: ${errorResult.message}`);
+        fetchUploads();
       }
     } catch (error) {
       console.error("Error uploading file:", error);
-      alert("Error uploading file. Please try again.");
+      setUploadError("Network error. Please try again.");
     } finally {
       setUploading(false);
     }
+  };
+
+  const handleCancelUpload = () => {
+    setUploadConfirmation(null);
+    setUploadCompanyConfirmed(false);
+    setUploadError(null);
+
+    // Clear file input to allow re-selection
+    const fileInputs = document.querySelectorAll('input[type="file"]');
+    fileInputs.forEach(input => {
+      (input as HTMLInputElement).value = '';
+    });
   };
 
   const handleNewAccountDecision = async (status: "approved" | "rejected") => {
@@ -880,6 +936,146 @@ const GLUpload = () => {
     );
   };
 
+  const UploadConfirmationModal = () => {
+    if (!uploadConfirmation) return null;
+
+    const { isOpen, companyName, companyCurrency, fileName, fileSize } = uploadConfirmation;
+
+    return (
+      <Dialog open={isOpen} onOpenChange={handleCancelUpload}>
+        <DialogContent className="sm:max-w-[600px] w-full">
+          <DialogHeader>
+            <DialogTitle>Confirm GL Upload</DialogTitle>
+            <DialogDescription>
+              Please verify you are uploading to the correct company before proceeding.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="py-4 space-y-4">
+            {/* Orange Warning Banner - matches NewAccountApprovalModal style */}
+            <div className="bg-gradient-to-r from-orange-50 to-red-50 border-2 border-orange-400 rounded-lg p-4">
+              <div className="flex items-start space-x-3">
+                <AlertCircle className="h-6 w-6 text-orange-600 flex-shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <p className="text-sm font-semibold text-orange-900 mb-2">
+                    Verify Upload Target Company
+                  </p>
+
+                  {/* Company Display - PROMINENT */}
+                  <div className="bg-white rounded-md p-4 mb-3 border border-orange-200">
+                    <div className="flex items-center space-x-3">
+                      <Building2 className="h-6 w-6 text-orange-600" />
+                      <div>
+                        <p className="text-xs text-gray-600">Uploading to:</p>
+                        <p className="text-xl font-bold text-gray-900">
+                          {companyName}
+                        </p>
+                        <p className="text-sm text-gray-600">
+                          Currency: {companyCurrency}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* File Details */}
+                  <div className="bg-gray-50 rounded-md p-3 mb-3 border border-gray-200">
+                    <div className="flex items-center space-x-2">
+                      <FileText className="h-5 w-5 text-gray-600" />
+                      <div>
+                        <p className="text-xs text-gray-600">File:</p>
+                        <p className="text-sm font-medium text-gray-900">{fileName}</p>
+                        <p className="text-xs text-gray-600">
+                          Size: {(fileSize / 1024).toFixed(2)} KB
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Confirmation Checkbox */}
+                  <label className="flex items-start cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={uploadCompanyConfirmed}
+                      onChange={(e) => setUploadCompanyConfirmed(e.target.checked)}
+                      className="mt-1 h-4 w-4 text-orange-600 border-gray-300 rounded focus:ring-orange-500"
+                    />
+                    <span className="ml-3 text-sm text-orange-900">
+                      <strong>I confirm</strong> that I am uploading{" "}
+                      <strong>{fileName}</strong> to{" "}
+                      <strong>{companyName}</strong>. I have verified this is the
+                      correct company.
+                    </span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {/* Error Display */}
+            {uploadError && (
+              <div className="bg-red-50 border border-red-200 rounded-md p-3">
+                <p className="text-sm text-red-800 flex items-center">
+                  <XCircle className="h-4 w-4 mr-2" />
+                  {uploadError}
+                </p>
+              </div>
+            )}
+
+            {/* Help Text */}
+            <div className="bg-blue-50 border border-blue-200 rounded-md p-3">
+              <p className="text-xs text-blue-800">
+                <strong>Important:</strong> Once confirmed, the file will be uploaded
+                and processed. If you need to change the company, cancel and select a
+                different one from the dropdown.
+              </p>
+            </div>
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex justify-between items-center pt-4 border-t">
+            <div className="text-sm text-gray-600">
+              {!uploadCompanyConfirmed && (
+                <p className="flex items-center text-orange-600">
+                  <AlertCircle className="h-4 w-4 mr-1" />
+                  Please confirm before uploading
+                </p>
+              )}
+            </div>
+            <div className="flex gap-3">
+              <button
+                onClick={handleCancelUpload}
+                disabled={uploading}
+                className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={executeUpload}
+                disabled={!uploadCompanyConfirmed || uploading}
+                className={`px-4 py-2 text-sm font-medium text-white rounded-lg transition-colors flex items-center ${
+                  uploadCompanyConfirmed && !uploading
+                    ? 'bg-orange-600 hover:bg-orange-700'
+                    : 'bg-gray-400 cursor-not-allowed'
+                }`}
+              >
+                {uploading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    Uploading...
+                  </>
+                ) : (
+                  <>
+                    <Upload className="h-4 w-4 mr-2" />
+                    Confirm & Upload
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    );
+  };
+
   const RollbackConfirmModal = () => {
     if (!rollbackConfirm) return null;
 
@@ -1378,6 +1574,7 @@ const GLUpload = () => {
       <NewAccountApprovalModal />
       <ErrorsAndWarningsModal />
       <RollbackConfirmModal />
+      <UploadConfirmationModal />
     </div>
   );
 };
