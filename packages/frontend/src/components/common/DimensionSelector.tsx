@@ -34,8 +34,10 @@ export const DimensionSelector: React.FC<DimensionSelectorProps> = ({
   const [searchTerm, setSearchTerm] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [showCreateOption, setShowCreateOption] = useState(false);
+  const [dropdownPosition, setDropdownPosition] = useState<{ top?: number; bottom?: number; left: number; width: number }>({ left: 0, width: 0 });
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
   // For expense function, use hardcoded options
   const isExpenseFunction = dimension === "expenseFunction";
@@ -110,6 +112,47 @@ export const DimensionSelector: React.FC<DimensionSelectorProps> = ({
   useEffect(() => {
     setHighlightedIndex(0);
   }, [searchTerm]);
+
+  // Calculate dropdown position when opened
+  useEffect(() => {
+    const calculatePosition = () => {
+      if (isOpen && containerRef.current) {
+        const rect = containerRef.current.getBoundingClientRect();
+        const viewportHeight = window.innerHeight;
+        const spaceBelow = viewportHeight - rect.bottom;
+        const spaceAbove = rect.top;
+        const dropdownHeight = 240; // max-h-60 = 240px
+        const gap = 4; // 4px gap (mt-1 = 0.25rem = 4px)
+
+        // Calculate position
+        const position: { top?: number; bottom?: number; left: number; width: number } = {
+          left: rect.left,
+          width: rect.width,
+        };
+
+        // Open upwards if not enough space below and more space above
+        if (spaceBelow < dropdownHeight && spaceAbove > spaceBelow) {
+          position.bottom = viewportHeight - rect.top + gap;
+        } else {
+          position.top = rect.bottom + gap;
+        }
+
+        setDropdownPosition(position);
+      }
+    };
+
+    calculatePosition();
+
+    // Update position on scroll or resize
+    if (isOpen) {
+      window.addEventListener('scroll', calculatePosition, true);
+      window.addEventListener('resize', calculatePosition);
+      return () => {
+        window.removeEventListener('scroll', calculatePosition, true);
+        window.removeEventListener('resize', calculatePosition);
+      };
+    }
+  }, [isOpen]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (!isOpen) {
@@ -246,7 +289,16 @@ export const DimensionSelector: React.FC<DimensionSelectorProps> = ({
 
       {/* Dropdown */}
       {isOpen && !disabled && (
-        <div className="absolute z-50 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-60 overflow-y-auto">
+        <div
+          ref={dropdownRef}
+          className="fixed z-50 bg-white border border-gray-200 rounded-lg shadow-lg max-h-60 overflow-y-auto"
+          style={{
+            top: dropdownPosition.top,
+            bottom: dropdownPosition.bottom,
+            left: dropdownPosition.left,
+            width: dropdownPosition.width,
+          }}
+        >
           {loading ? (
             <div className="px-3 py-2 text-sm text-gray-500">Loading...</div>
           ) : filteredOptions.length === 0 && !showCreateOption ? (

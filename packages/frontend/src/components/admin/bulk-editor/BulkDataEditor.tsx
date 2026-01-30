@@ -432,11 +432,12 @@ const BulkDataEditor: React.FC = () => {
     setEditingValue("");
   };
 
-  const saveInlineEdit = async () => {
+  const saveInlineEdit = async (valueToSave?: string) => {
     if (!editingCell) return;
 
     const { lineId, field } = editingCell;
     const dbField = field === "description" ? "lineDescription" : field;
+    const finalValue = valueToSave !== undefined ? valueToSave : editingValue;
 
     try {
       const response = await fetch(`${API_BASE}/admin/bulk-editor/transaction-lines/bulk`, {
@@ -444,7 +445,7 @@ const BulkDataEditor: React.FC = () => {
         headers: getAuthHeaders(),
         body: JSON.stringify({
           lineIds: [lineId],
-          updates: [{ field: dbField, value: editingValue || null }],
+          updates: [{ field: dbField, value: finalValue || null }],
           reason: "Inline edit",
         }),
       });
@@ -463,12 +464,12 @@ const BulkDataEditor: React.FC = () => {
             line.id === lineId
               ? {
                   ...line,
-                  [field]: editingValue || null,
+                  [field]: finalValue || null,
                   // Also update entityName if we changed entityId
                   ...(field === "entityId"
                     ? {
-                        entityName: entities.find((e) => e.id === editingValue)?.entityName || "",
-                        entityCode: entities.find((e) => e.id === editingValue)?.entityCode || "",
+                        entityName: entities.find((e) => e.id === finalValue)?.entityName || "",
+                        entityCode: entities.find((e) => e.id === finalValue)?.entityCode || "",
                       }
                     : {}),
                 }
@@ -672,9 +673,8 @@ const BulkDataEditor: React.FC = () => {
               value={editingValue}
               onChange={async (value) => {
                 setEditingValue(value || "");
-                // Auto-save when dimension is selected
-                // Wait a tick for state to update, then save
-                setTimeout(() => saveInlineEdit(), 0);
+                // Auto-save when dimension is selected, pass value directly
+                saveInlineEdit(value || "");
               }}
               allowCreate={field !== "expenseFunction"}
             />

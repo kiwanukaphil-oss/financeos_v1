@@ -49,7 +49,7 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [payrollManagementOpen, setPayrollManagementOpen] = useState(true);
+  const [payrollManagementOpen, setPayrollManagementOpen] = useState(false);
   const [masterDataOpen, setMasterDataOpen] = useState(false);
 
   const modules: Module[] = [
