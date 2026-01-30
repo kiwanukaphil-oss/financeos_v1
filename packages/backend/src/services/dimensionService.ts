@@ -583,3 +583,79 @@ export async function bulkRemapDimensionValues(
 
   return results;
 }
+
+// ==============================================================================
+// COPY FROM ANOTHER COMPANY
+// ==============================================================================
+
+/**
+ * Copy dimension values from source company to target company
+ * Only copies active values, skips duplicates
+ */
+export async function copyDimensionValuesFromCompany(
+  targetCompanyId: string,
+  sourceCompanyId: string,
+  dimensionType: DimensionType,
+  userId?: string
+) {
+  // Get all active dimension values from source company
+  const sourceValues = await prisma.dimensionValue.findMany({
+    where: {
+      companyId: sourceCompanyId,
+      dimensionType,
+      isActive: true,
+    },
+    orderBy: { value: "asc" },
+  });
+
+  const results = {
+    total: sourceValues.length,
+    copied: 0,
+    skipped: 0,
+    skippedValues: [] as string[],
+  };
+
+  for (const sourceValue of sourceValues) {
+    // Check if value already exists in target company
+    const existing = await prisma.dimensionValue.findUnique({
+      where: {
+        companyId_dimensionType_value: {
+          companyId: targetCompanyId,
+          dimensionType,
+          value: sourceValue.value,
+        },
+      },
+    });
+
+    if (existing) {
+      // If it exists but is inactive, reactivate it
+      if (!existing.isActive) {
+        await prisma.dimensionValue.update({
+          where: { id: existing.id },
+          data: {
+            isActive: true,
+            updatedAt: new Date(),
+          },
+        });
+        results.copied++;
+      } else {
+        // If already active, skip
+        results.skipped++;
+        results.skippedValues.push(sourceValue.value);
+      }
+    } else {
+      // Create new dimension value in target company
+      await prisma.dimensionValue.create({
+        data: {
+          companyId: targetCompanyId,
+          dimensionType,
+          value: sourceValue.value,
+          createdBy: userId,
+        },
+      });
+      results.copied++;
+    }
+  }
+
+  return results;
+}

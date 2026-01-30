@@ -458,4 +458,58 @@ router.post(
   }
 );
 
+// ==============================================================================
+// COPY FROM ANOTHER COMPANY
+// ==============================================================================
+
+/**
+ * POST /api/dimensions/:companyId/:type/copy-from
+ * Copy dimension values from another company
+ */
+router.post(
+  "/:companyId/:type/copy-from",
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { companyId, type } = req.params;
+      const { sourceCompanyId } = req.body;
+
+      // Validate dimension type
+      const validationType = dimensionTypeSchema.safeParse(type);
+      if (!validationType.success) {
+        res.status(400).json({
+          error: "Invalid dimension type",
+          details: validationType.error.errors,
+        });
+        return;
+      }
+
+      if (!sourceCompanyId) {
+        res.status(400).json({
+          error: "sourceCompanyId is required",
+        });
+        return;
+      }
+
+      // Copy dimension values
+      const results = await dimensionService.copyDimensionValuesFromCompany(
+        companyId,
+        sourceCompanyId,
+        validationType.data,
+        req.body.userId
+      );
+
+      res.json({
+        message: "Dimension values copied successfully",
+        results,
+      });
+    } catch (error: any) {
+      console.error("Error copying dimension values:", error);
+      res.status(500).json({
+        error: "Failed to copy dimension values",
+        details: error.message,
+      });
+    }
+  }
+);
+
 export default router;

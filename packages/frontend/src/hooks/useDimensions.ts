@@ -305,6 +305,55 @@ export function useMergeDimensionValues() {
 }
 
 // ==============================================================================
+// COPY FROM ANOTHER COMPANY
+// ==============================================================================
+
+/**
+ * Hook to copy dimension values from another company
+ */
+export function useCopyDimensionValues() {
+  const [copying, setCopying] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const copyValues = async (
+    targetCompanyId: string,
+    sourceCompanyId: string,
+    dimensionType: DimensionType
+  ): Promise<{
+    total: number;
+    copied: number;
+    skipped: number;
+    skippedValues: string[];
+  } | null> => {
+    setCopying(true);
+    setError(null);
+
+    try {
+      const response = await axios.post(
+        `${API_BASE_URL}/dimensions/${targetCompanyId}/${dimensionType}/copy-from`,
+        { sourceCompanyId },
+        {
+          headers: {
+            "X-Dev-Bypass-Auth": "true",
+            "X-Dev-Company-Id": targetCompanyId,
+          },
+        }
+      );
+
+      return response.data.results;
+    } catch (err: any) {
+      console.error("Error copying dimension values:", err);
+      setError(err.response?.data?.error || "Failed to copy dimension values");
+      return null;
+    } finally {
+      setCopying(false);
+    }
+  };
+
+  return { copyValues, copying, error };
+}
+
+// ==============================================================================
 // DIMENSION STATISTICS
 // ==============================================================================
 

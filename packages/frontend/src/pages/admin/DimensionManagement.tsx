@@ -14,7 +14,9 @@ import {
   X,
   AlertCircle,
   ArrowUpDown,
+  Copy,
 } from "lucide-react";
+import axios from "axios";
 import {
   useDimensionValues,
   useCreateDimensionValue,
@@ -22,13 +24,26 @@ import {
   useDeactivateDimensionValue,
   useReactivateDimensionValue,
   useMergeDimensionValues,
+  useCopyDimensionValues,
   getDimensionLabel,
   DimensionType,
 } from "../../hooks/useDimensions";
 
+const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
+
+interface Company {
+  id: string;
+  name: string;
+  currency: string;
+}
+
 const DIMENSION_TYPES: DimensionType[] = ["department", "revenueType", "projectCode"];
 
 export const DimensionManagement: React.FC = () => {
+  // Company selection state
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>("");
+
   // State for selected dimension type
   const [selectedType, setSelectedType] = useState<DimensionType>("department");
   const [showInactive, setShowInactive] = useState(false);
@@ -47,20 +62,28 @@ export const DimensionManagement: React.FC = () => {
   const [selectedForMerge, setSelectedForMerge] = useState<string[]>([]);
   const [mergeTargetId, setMergeTargetId] = useState<string | null>(null);
 
+  // State for copy from company
+  const [showCopyModal, setShowCopyModal] = useState(false);
+  const [copySourceCompanyId, setCopySourceCompanyId] = useState<string>("");
+  const [copyResult, setCopyResult] = useState<{
+    total: number;
+    copied: number;
+    skipped: number;
+    skippedValues: string[];
+  } | null>(null);
+
   // Sort state
   const [sortBy, setSortBy] = useState<"value" | "usageCount" | "createdAt">("value");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
 
-  // Hardcoded company ID (should come from auth context in production)
-  const companyId = "cmholra0c000208xwz9xllg9r";
-
   // Fetch dimension values
-  const { values, loading, error, refetch } = useDimensionValues(companyId, selectedType);
+  const { values, loading, error, refetch } = useDimensionValues(selectedCompanyId, selectedType);
   const { createValue, creating } = useCreateDimensionValue();
   const { updateValue, updating } = useUpdateDimensionValue();
   const { deactivateValue, deactivating } = useDeactivateDimensionValue();
   const { reactivateValue, reactivating } = useReactivateDimensionValue();
   const { mergeValues, merging } = useMergeDimensionValues();
+  const { copyValues, copying } = useCopyDimensionValues();
 
   // Filter and sort values
   const filteredValues = values
@@ -84,6 +107,30 @@ export const DimensionManagement: React.FC = () => {
 
   const activeValues = filteredValues.filter((v) => v.isActive);
   const inactiveValues = filteredValues.filter((v) => !v.isActive);
+
+  // Fetch companies on mount
+  useEffect(() => {
+    const fetchCompanies = async () => {
+      try {
+        const response = await axios.get(`${API_BASE_URL}/companies`, {
+          headers: {
+            "X-Dev-Bypass-Auth": "true",
+          },
+        });
+        const companiesList = response.data.companies || [];
+        setCompanies(companiesList);
+
+        // Set default to first company if available
+        if (companiesList.length > 0 && !selectedCompanyId) {
+          setSelectedCompanyId(companiesList[0].id);
+        }
+      } catch (error) {
+        console.error("Error fetching companies:", error);
+      }
+    };
+
+    fetchCompanies();
+  }, []);
 
   // Reset state when dimension type changes
   useEffect(() => {
@@ -111,7 +158,7 @@ export const DimensionManagement: React.FC = () => {
       return;
     }
 
-    const result = await createValue(companyId, selectedType, newValue.trim());
+    const result = await createValue(selectedCompanyId, selectedType, newValue.trim());
     if (result) {
       setNewValue("");
       refetch();
@@ -124,7 +171,7 @@ export const DimensionManagement: React.FC = () => {
       return;
     }
 
-    const result = await updateValue(companyId, selectedType, id, editingValue.trim());
+    const result = await updateValue(selectedCompanyId, selectedType, id, editingValue.trim());
     if (result) {
       setEditingId(null);
       refetch();
@@ -134,14 +181,14 @@ export const DimensionManagement: React.FC = () => {
   const handleDeactivate = async (id: string) => {
     if (!confirm("Are you sure you want to deactivate this dimension value?")) return;
 
-    const result = await deactivateValue(companyId, selectedType, id);
+    const result = await deactivateValue(selectedCompanyId, selectedType, id);
     if (result) {
       refetch();
     }
   };
 
   const handleReactivate = async (id: string) => {
-    const result = await reactivateValue(companyId, selectedType, id);
+    const result = await reactivateValue(selectedCompanyId, selectedType, id);
     if (result) {
       refetch();
     }
@@ -158,7 +205,7 @@ export const DimensionManagement: React.FC = () => {
       return;
     }
 
-    const result = await mergeValues(companyId, selectedType, mergeTargetId, selectedForMerge);
+    const result = await mergeValues(selectedCompanyId, selectedType, mergeTargetId, selectedForMerge);
     if (result) {
       setMergeMode(false);
       setSelectedForMerge([]);
@@ -182,6 +229,27 @@ export const DimensionManagement: React.FC = () => {
     );
   };
 
+  const handleCopyFromCompany = async () => {
+    if (!copySourceCompanyId || copySourceCompanyId === selectedCompanyId) {
+      return;
+    }
+
+    const result = await copyValues(selectedCompanyId, copySourceCompanyId, selectedType);
+    if (result) {
+      setCopyResult(result);
+      refetch();
+    }
+  };
+
+  const handleCloseCopyModal = () => {
+    setShowCopyModal(false);
+    setCopySourceCompanyId("");
+    setCopyResult(null);
+  };
+
+  // Get available companies for copy (exclude current company)
+  const availableCompanies = companies.filter((c) => c.id !== selectedCompanyId);
+
   return (
     <div className="max-w-7xl mx-auto p-6 space-y-6">
       {/* Header */}
@@ -191,6 +259,24 @@ export const DimensionManagement: React.FC = () => {
           <p className="text-gray-600 mt-1">
             Manage dimension values for departments, revenue types, and project codes
           </p>
+        </div>
+        <div className="w-64">
+          <label className="block text-sm font-medium text-gray-700 mb-1">Company</label>
+          <select
+            value={selectedCompanyId}
+            onChange={(e) => setSelectedCompanyId(e.target.value)}
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+          >
+            {companies.length === 0 ? (
+              <option value="">Loading companies...</option>
+            ) : (
+              companies.map((company) => (
+                <option key={company.id} value={company.id}>
+                  {company.name}
+                </option>
+              ))
+            )}
+          </select>
         </div>
       </div>
 
@@ -284,6 +370,15 @@ export const DimensionManagement: React.FC = () => {
             >
               <GitMerge className="w-4 h-4" />
               {mergeMode ? "Cancel Merge" : "Merge Tool"}
+            </button>
+
+            <button
+              onClick={() => setShowCopyModal(true)}
+              disabled={!selectedCompanyId || availableCompanies.length === 0}
+              className="px-4 py-2 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Copy className="w-4 h-4" />
+              Copy from Company
             </button>
           </div>
 
@@ -531,6 +626,118 @@ export const DimensionManagement: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Copy from Company Modal */}
+      {showCopyModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg shadow-xl max-w-md w-full mx-4">
+            <div className="p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-lg font-semibold text-gray-900">
+                  Copy {getDimensionLabel(selectedType)} Values
+                </h3>
+                <button
+                  onClick={handleCloseCopyModal}
+                  className="text-gray-400 hover:text-gray-600"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {!copyResult ? (
+                <>
+                  <p className="text-sm text-gray-600 mb-4">
+                    Copy all active {getDimensionLabel(selectedType).toLowerCase()} values from
+                    another company to{" "}
+                    <strong>{companies.find((c) => c.id === selectedCompanyId)?.name}</strong>.
+                    Duplicate values will be skipped.
+                  </p>
+
+                  <div className="mb-4">
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Source Company
+                    </label>
+                    <select
+                      value={copySourceCompanyId}
+                      onChange={(e) => setCopySourceCompanyId(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                      disabled={copying}
+                    >
+                      <option value="">Select a company...</option>
+                      {availableCompanies.map((company) => (
+                        <option key={company.id} value={company.id}>
+                          {company.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex gap-3 justify-end">
+                    <button
+                      onClick={handleCloseCopyModal}
+                      disabled={copying}
+                      className="px-4 py-2 text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      onClick={handleCopyFromCompany}
+                      disabled={!copySourceCompanyId || copying}
+                      className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                    >
+                      <Copy className="w-4 h-4" />
+                      {copying ? "Copying..." : "Copy Values"}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="mb-4">
+                    <div className="bg-green-50 border border-green-200 rounded-lg p-4 mb-3">
+                      <h4 className="font-semibold text-green-900 mb-2">Copy Completed!</h4>
+                      <div className="text-sm text-green-700 space-y-1">
+                        <p>
+                          <strong>{copyResult.copied}</strong> value(s) copied successfully
+                        </p>
+                        <p>
+                          <strong>{copyResult.skipped}</strong> value(s) skipped (already exist)
+                        </p>
+                        <p>
+                          <strong>{copyResult.total}</strong> total value(s) in source company
+                        </p>
+                      </div>
+                    </div>
+
+                    {copyResult.skippedValues.length > 0 && (
+                      <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
+                        <h5 className="text-xs font-semibold text-gray-700 mb-2">
+                          Skipped Values (already exist):
+                        </h5>
+                        <div className="text-xs text-gray-600 max-h-32 overflow-y-auto">
+                          {copyResult.skippedValues.map((value, idx) => (
+                            <div key={idx} className="py-0.5">
+                              • {value}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      onClick={handleCloseCopyModal}
+                      className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
