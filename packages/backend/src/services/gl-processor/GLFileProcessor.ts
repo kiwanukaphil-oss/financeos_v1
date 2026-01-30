@@ -201,17 +201,32 @@ export class GLFileProcessor {
         startTime
       );
     } catch (error) {
+      let errorMessage = error instanceof Error ? error.message : "Unknown error";
       glLogger.error({ error, uploadBatchId }, "GL file processing failed");
-      // Update the batch to failed status
+
+      // Make error messages more user-friendly
+      if (errorMessage.includes("No active GL upload template found")) {
+        errorMessage = "System configuration error: GL upload template is missing. Please contact your administrator.";
+      } else if (errorMessage.includes("File not found")) {
+        errorMessage = "The uploaded file could not be found on the server. Please try uploading again.";
+      } else if (errorMessage.includes("Unsupported file type")) {
+        errorMessage = "Invalid file format. Please upload an Excel (.xlsx, .xls) or CSV file.";
+      } else if (errorMessage.includes("Invalid `tx.transactionLine.create()`")) {
+        errorMessage = "Data validation error: Some transaction data fields have invalid values. Please check your file format and data types.";
+      } else if (errorMessage.includes("Account code") && errorMessage.includes("not found")) {
+        errorMessage = errorMessage; // Keep account-specific errors as they are informative
+      } else if (errorMessage.length > 200) {
+        // Truncate very long technical errors
+        errorMessage = "File processing error: " + errorMessage.substring(0, 200) + "... Please check the file format and try again.";
+      }
+
+      // Update the batch to failed status with error details
       await this.uploadBatchManager.updateUploadBatchStatus(
         uploadBatchId,
-        "failed"
+        "failed",
+        errorMessage
       );
-      throw new Error(
-        `GL file processing failed: ${
-          error instanceof Error ? error.message : "Unknown error"
-        }`
-      );
+      throw new Error(`GL file processing failed: ${errorMessage}`);
     }
   }
 
@@ -224,80 +239,106 @@ export class GLFileProcessor {
     const startTime = Date.now();
     glLogger.info({ uploadBatchId }, "Resuming processing for upload batch");
 
-    // Fetch batch details
-    const batch = await this.uploadBatchManager.getUploadBatchDetails(
-      uploadBatchId
-    );
-    if (!batch) {
-      throw new Error("Upload batch not found");
-    }
-    // Cancellation check prior to any work
-    const st = ((batch as any).processingStatus || '').toLowerCase();
-    if (st === 'canceled' || st === 'cancelled') {
-      glLogger.warn({ uploadBatchId }, "Batch is canceled. Skipping resume");
-      return {
-        success: false,
-        uploadBatchId,
-        fileName: (batch as any).fileName || "",
-        totalRows: 0,
-        validRows: 0,
-        invalidRows: 0,
-        totalDebits: 0,
-        totalCredits: 0,
-        trialBalanceVariance: 0,
-        isBalanced: false,
-        newAccountsDetected: 0,
-        newAccountsReport: [],
-        errors: [],
-        warnings: [],
-        period: ((batch as any).metadata as any)?.period || "N/A",
-        processingTimeMs: Date.now() - startTime,
+    try {
+      // Fetch batch details
+      const batch = await this.uploadBatchManager.getUploadBatchDetails(
+        uploadBatchId
+      );
+      if (!batch) {
+        throw new Error("Upload batch not found");
+      }
+      // Cancellation check prior to any work
+      const st = ((batch as any).processingStatus || '').toLowerCase();
+      if (st === 'canceled' || st === 'cancelled') {
+        glLogger.warn({ uploadBatchId }, "Batch is canceled. Skipping resume");
+        return {
+          success: false,
+          uploadBatchId,
+          fileName: (batch as any).fileName || "",
+          totalRows: 0,
+          validRows: 0,
+          invalidRows: 0,
+          totalDebits: 0,
+          totalCredits: 0,
+          trialBalanceVariance: 0,
+          isBalanced: false,
+          newAccountsDetected: 0,
+          newAccountsReport: [],
+          errors: [],
+          warnings: [],
+          period: ((batch as any).metadata as any)?.period || "N/A",
+          processingTimeMs: Date.now() - startTime,
+        };
+      }
+
+      if (batch.newAccountsStatus !== "approved") {
+        throw new Error("New accounts are not yet approved for this batch.");
+      }
+
+      glLogger.info({ uploadBatchId, fileName: batch.fileName, filePath: batch.filePath }, "Resuming batch");
+
+      // Step 1: Create new accounts from the report
+      const newAccountsInfo =
+        batch.newAccountsReport as unknown as NewAccountInfo[];
+      await this.accountDetector.createApprovedAccounts(
+        newAccountsInfo,
+        batch.companyId,
+        uploadBatchId
+      );
+
+      // Step 2: Re-parse and validate the file to get the latest data
+      glLogger.debug({ filePath: batch.filePath }, "Re-parsing file");
+      const transactions = await this.fileParser.parseFile(
+        batch.filePath!,
+        batch.fileName!
+      );
+      glLogger.info({ transactionCount: transactions.length }, "Parsed transactions from file");
+      const validationResult = await this.validationEngine.validateTransactions(
+        transactions,
+        batch.companyId
+      );
+
+      // Step 3: Finalize processing
+      const metadata = batch.metadata as unknown as {
+        period: string;
+        fileName: string;
       };
+      return await this.finalizeProcessing(
+        uploadBatchId,
+        batch.companyId,
+        metadata.fileName,
+        validationResult.validTransactions,
+        validationResult.invalidTransactions, // Pass invalid transactions
+        validationResult.warnings,
+        metadata.period,
+        transactions.length,
+        startTime
+      );
+    } catch (error) {
+      let errorMessage = error instanceof Error ? error.message : "Unknown error";
+      glLogger.error({ error, uploadBatchId }, "GL file resume processing failed");
+
+      // Make error messages more user-friendly
+      if (errorMessage.includes("No active GL upload template found")) {
+        errorMessage = "System configuration error: GL upload template is missing. Please contact your administrator.";
+      } else if (errorMessage.includes("File not found")) {
+        errorMessage = "The uploaded file could not be found on the server. Please try uploading again.";
+      } else if (errorMessage.includes("Invalid `tx.transactionLine.create()`")) {
+        errorMessage = "Data validation error: Some transaction data fields have invalid values. Please check your file format and data types.";
+      } else if (errorMessage.includes("Account code") && errorMessage.includes("not found")) {
+        errorMessage = errorMessage; // Keep account-specific errors as they are informative
+      } else if (errorMessage.length > 200) {
+        errorMessage = "File processing error: " + errorMessage.substring(0, 200) + "... Please check the file format and try again.";
+      }
+
+      // Update the batch to failed status with error details
+      await this.uploadBatchManager.updateUploadBatchStatus(
+        uploadBatchId,
+        "failed",
+        errorMessage
+      );
+      throw new Error(`GL file resume processing failed: ${errorMessage}`);
     }
-
-    if (batch.newAccountsStatus !== "approved") {
-      throw new Error("New accounts are not yet approved for this batch.");
-    }
-
-    glLogger.info({ uploadBatchId, fileName: batch.fileName, filePath: batch.filePath }, "Resuming batch");
-
-    // Step 1: Create new accounts from the report
-    const newAccountsInfo =
-      batch.newAccountsReport as unknown as NewAccountInfo[];
-    await this.accountDetector.createApprovedAccounts(
-      newAccountsInfo,
-      batch.companyId,
-      uploadBatchId
-    );
-
-    // Step 2: Re-parse and validate the file to get the latest data
-    glLogger.debug({ filePath: batch.filePath }, "Re-parsing file");
-    const transactions = await this.fileParser.parseFile(
-      batch.filePath!,
-      batch.fileName!
-    );
-    glLogger.info({ transactionCount: transactions.length }, "Parsed transactions from file");
-    const validationResult = await this.validationEngine.validateTransactions(
-      transactions,
-      batch.companyId
-    );
-
-    // Step 3: Finalize processing
-    const metadata = batch.metadata as unknown as {
-      period: string;
-      fileName: string;
-    };
-    return await this.finalizeProcessing(
-      uploadBatchId,
-      batch.companyId,
-      metadata.fileName,
-      validationResult.validTransactions,
-      validationResult.invalidTransactions, // Pass invalid transactions
-      validationResult.warnings,
-      metadata.period,
-      transactions.length,
-      startTime
-    );
   }
 
   /**
@@ -511,26 +552,69 @@ export class GLFileProcessor {
                 `Account code ${line.accountCode} not found for company ${companyId}`
               );
             }
-            return tx.transactionLine.create({
-              data: {
-                transactionId: financialTransaction.id,
-                accountId: account.id,
-                debitAmountFunctional: line.debitAmount || 0,
-                creditAmountFunctional: line.creditAmount || 0,
-                lineDescription: line.description,
-                lineNumber: index + 1,
-                // Apply override logic: use transaction line value if present, otherwise use account default
-                expenseFunction:
-                  line.expenseFunction || account.defaultExpenseFunction,
-                revenueType: line.revenueType || account.defaultRevenueType,
-                businessSegment:
-                  line.businessSegment || account.defaultBusinessSegment,
-                department: line.department || account.defaultDepartment,
-                projectCode: line.projectCode || undefined,
-                costCenter: line.costCenter || undefined,
-                notes: line.notes || undefined,
-              },
-            });
+
+            // Build data object conditionally - only include optional fields if they have values
+            const lineData: any = {
+              transactionId: financialTransaction.id,
+              accountId: account.id,
+              debitAmountFunctional: line.debitAmount || 0,
+              creditAmountFunctional: line.creditAmount || 0,
+              lineDescription: line.description,
+              lineNumber: index + 1,
+            };
+
+            // Apply override logic: use transaction line value if present, otherwise use account default
+            // Map string values to enum values for expenseFunction
+            const expenseFunctionRaw = line.expenseFunction || account.defaultExpenseFunction;
+            if (expenseFunctionRaw) {
+              // Map common string formats to enum values
+              const expenseFunctionMap: Record<string, string> = {
+                'G&A': 'GA',
+                'GA': 'GA',
+                'R&D': 'RD',
+                'RD': 'RD',
+                'S&M': 'SM',
+                'SM': 'SM',
+                'COGS': 'COGS',
+                'INT': 'INT',
+                'DEPR': 'DEPR',
+                'TAX': 'TAX',
+                'OTHER': 'OTHER',
+              };
+              const mappedValue = expenseFunctionMap[expenseFunctionRaw.toUpperCase().trim()];
+              if (mappedValue) {
+                lineData.expenseFunction = mappedValue;
+              }
+            }
+
+            const revenueType = line.revenueType || account.defaultRevenueType;
+            if (revenueType) {
+              lineData.revenueType = revenueType;
+            }
+
+            const businessSegment = line.businessSegment || account.defaultBusinessSegment;
+            if (businessSegment) {
+              lineData.businessSegment = businessSegment;
+            }
+
+            const department = line.department || account.defaultDepartment;
+            if (department) {
+              lineData.department = department;
+            }
+
+            if (line.projectCode) {
+              lineData.projectCode = line.projectCode;
+            }
+
+            if (line.costCenter) {
+              lineData.costCenter = line.costCenter;
+            }
+
+            if (line.notes) {
+              lineData.notes = line.notes;
+            }
+
+            return tx.transactionLine.create({ data: lineData });
           });
 
           await Promise.all(transactionLineCreations);

@@ -169,11 +169,25 @@ const GLUpload = () => {
             }
           } else if (batchStatus === "failed") {
             // Show a failure message with errors
-            setShowErrorsModal({
-              errors: result.summary.validationErrors || [],
-              warnings: result.summary.validationWarnings || [],
-              fileName: result.summary.fileName,
-            });
+            // Handle cases where validationErrors/validationWarnings might be in different formats
+            const errors = Array.isArray(result.summary.validationErrors)
+              ? result.summary.validationErrors
+              : [];
+            const warnings = Array.isArray(result.summary.validationWarnings)
+              ? result.summary.validationWarnings
+              : [];
+
+            // Only show modal if there are actual errors or warnings to display
+            if (errors.length > 0 || warnings.length > 0) {
+              setShowErrorsModal({
+                errors,
+                warnings,
+                fileName: result.summary.fileName,
+              });
+            } else {
+              // If no errors/warnings are recorded, just log it
+              console.error("File processing failed but no error details were recorded. Check backend logs.");
+            }
           }
         } else if (batchStatus === "waiting_for_approval") {
           clearInterval(intervalId);
@@ -789,6 +803,17 @@ const GLUpload = () => {
             </DialogDescription>
           </DialogHeader>
           <div className="py-4 space-y-6">
+            {!hasErrors && !hasWarnings && (
+              <div className="text-center py-8">
+                <AlertCircle className="h-12 w-12 text-gray-400 mx-auto mb-3" />
+                <p className="text-gray-600">
+                  Processing failed but no specific error details were recorded.
+                </p>
+                <p className="text-sm text-gray-500 mt-2">
+                  Please check the backend logs for more information or try uploading the file again.
+                </p>
+              </div>
+            )}
             {hasErrors && (
               <div>
                 <h4 className="text-lg font-semibold text-red-600 mb-2">

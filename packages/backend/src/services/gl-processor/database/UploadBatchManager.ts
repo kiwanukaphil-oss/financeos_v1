@@ -48,17 +48,16 @@ export class UploadBatchManager {
     };
 
     if (errorMessage) {
-      data.validationErrors = {
-        errors: [
-          {
-            rowNumber: 0,
-            field: "system",
-            errorCode: "PROCESSING_FAILED",
-            message: errorMessage,
-            severity: "critical",
-          },
-        ],
-      };
+      // Store as array to match the format from updateUploadBatchResults
+      data.validationErrors = [
+        {
+          rowNumber: 0,
+          field: "system",
+          errorCode: "PROCESSING_FAILED",
+          message: errorMessage,
+          severity: "critical",
+        },
+      ] as unknown as Prisma.InputJsonValue;
     }
 
     await this.prisma.uploadBatch.update({
