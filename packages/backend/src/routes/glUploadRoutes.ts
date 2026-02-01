@@ -1840,11 +1840,11 @@ router.get(
       }
 
       // Calculate opening balance (all transactions before start date, excluding archived)
-      // Income and Expense accounts should not have opening balance (they reset each period)
+      // Revenue and Expense accounts should not have opening balance (they reset each period)
       let openingBalance = 0;
 
       if (
-        account.accountType !== "Income" &&
+        account.accountType !== "Revenue" &&
         account.accountType !== "Expense"
       ) {
         const openingBalanceLines = await prisma.transactionLine.findMany({

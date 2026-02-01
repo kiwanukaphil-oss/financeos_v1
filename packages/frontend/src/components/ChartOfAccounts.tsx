@@ -105,7 +105,7 @@ const ChartOfAccounts = () => {
   const [newAccountData, setNewAccountData] = useState<NewAccountData>({
     accountCode: "",
     accountName: "",
-    accountType: "Asset",
+    accountType: "Assets",
     normalBalance: "",
     defaultExpenseFunction: "",
     defaultRevenueType: "",
@@ -118,7 +118,7 @@ const ChartOfAccounts = () => {
   const [deleteLoading, setDeleteLoading] = useState(false);
 
   // Constants
-  const accountTypes = ["Asset", "Liability", "Equity", "Revenue", "Expense", "COGS", "Retained Earnings"];
+  const accountTypes = ["Assets", "Liabilities", "Equity", "Revenue", "Expense", "Retained Earnings"];
   const expenseFunctions = ["R&D", "S&M", "G&A", "COGS", "Other"];
   const revenueTypes = ["Product Sales", "Service Revenue", "Other Revenue", "Interest Income"];
   const intercompanyTypes = [
@@ -292,7 +292,7 @@ const ChartOfAccounts = () => {
     setNewAccountData({
       accountCode: "",
       accountName: "",
-      accountType: "Asset",
+      accountType: "Assets",
       normalBalance: "",
       defaultExpenseFunction: "",
       defaultRevenueType: "",
@@ -306,7 +306,7 @@ const ChartOfAccounts = () => {
     setNewAccountData({
       accountCode: "",
       accountName: "",
-      accountType: "Asset",
+      accountType: "Assets",
       normalBalance: "",
       defaultExpenseFunction: "",
       defaultRevenueType: "",

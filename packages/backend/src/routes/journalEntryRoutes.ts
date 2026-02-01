@@ -421,10 +421,10 @@ router.post("/", authenticateUser, validateBody(createJournalEntrySchema), async
               creditAmountFunctional: Number(line.credit) || 0,
               lineDescription: line.description || "",
               lineNumber: index + 1,
-              // Only apply expenseFunction if account type is EXPENSE
-              expenseFunction: accountType === "EXPENSE" ? line.expenseFunction : undefined,
-              // Only apply revenueType if account type is REVENUE
-              revenueType: accountType === "REVENUE" ? line.revenueType : undefined,
+              // Only apply expenseFunction if account type is Expense
+              expenseFunction: accountType === "Expense" ? line.expenseFunction : undefined,
+              // Only apply revenueType if account type is Revenue
+              revenueType: accountType === "Revenue" ? line.revenueType : undefined,
               department: line.department,
               projectCode: line.projectCode,
               entityId: line.entityId || null,
@@ -1318,10 +1318,10 @@ router.post("/bulk", authenticateUser, async (req: Request, res: Response) => {
                   lineNumber: 1,
                   department: entry.department,
                   projectCode: entry.projectCode,
-                  // Only apply expenseFunction if debit account is EXPENSE type
-                  expenseFunction: debitAccount.accountType === "EXPENSE" ? entry.expenseFunction : undefined,
-                  // Only apply revenueType if debit account is REVENUE type
-                  revenueType: debitAccount.accountType === "REVENUE" ? entry.revenueType : undefined,
+                  // Only apply expenseFunction if debit account is Expense type
+                  expenseFunction: debitAccount.accountType === "Expense" ? entry.expenseFunction : undefined,
+                  // Only apply revenueType if debit account is Revenue type
+                  revenueType: debitAccount.accountType === "Revenue" ? entry.revenueType : undefined,
                   entityId: entry.entityId || null,
                 },
                 {
@@ -1332,10 +1332,10 @@ router.post("/bulk", authenticateUser, async (req: Request, res: Response) => {
                   lineNumber: 2,
                   department: entry.department,
                   projectCode: entry.projectCode,
-                  // Only apply expenseFunction if credit account is EXPENSE type
-                  expenseFunction: creditAccount.accountType === "EXPENSE" ? entry.expenseFunction : undefined,
-                  // Only apply revenueType if credit account is REVENUE type
-                  revenueType: creditAccount.accountType === "REVENUE" ? entry.revenueType : undefined,
+                  // Only apply expenseFunction if credit account is Expense type
+                  expenseFunction: creditAccount.accountType === "Expense" ? entry.expenseFunction : undefined,
+                  // Only apply revenueType if credit account is Revenue type
+                  revenueType: creditAccount.accountType === "Revenue" ? entry.revenueType : undefined,
                   entityId: entry.entityId || null,
                 },
               ],
