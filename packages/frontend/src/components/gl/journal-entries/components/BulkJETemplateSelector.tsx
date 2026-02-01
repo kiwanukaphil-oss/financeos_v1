@@ -92,6 +92,13 @@ export const BulkJETemplateSelector: React.FC<BulkJETemplateSelectorProps> = ({
     return new Date(year, month + 1, 0);
   };
 
+  const formatLocalDate = (date: Date): string => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
   const handleGenerateRows = () => {
     // Use custom description if provided, otherwise use template pattern
     const descriptionPattern = customDescription.trim() || template?.descriptionPattern || "";
@@ -111,7 +118,7 @@ export const BulkJETemplateSelector: React.FC<BulkJETemplateSelectorProps> = ({
 
       rows.push({
         rowId: `row-${Date.now()}-${i}`,
-        date: monthEnd.toISOString().split("T")[0],
+        date: formatLocalDate(monthEnd),
         description: formatDescription(descriptionPattern, entryDate),
         amount: "",
         department: template?.defaultDepartment || "",
