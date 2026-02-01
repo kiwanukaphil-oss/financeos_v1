@@ -52,6 +52,8 @@ export const BulkJETemplateSelector: React.FC<BulkJETemplateSelectorProps> = ({
   const [showGenerateDialog, setShowGenerateDialog] = useState(false);
   const [startDate, setStartDate] = useState(new Date().toISOString().split("T")[0]);
   const [monthCount, setMonthCount] = useState(12);
+  const [customDescription, setCustomDescription] = useState("");
+  const [expenseFunction, setExpenseFunction] = useState("");
 
   const template = QUICK_TEMPLATES.find((t) => t.id === selectedTemplate);
 
@@ -64,7 +66,13 @@ export const BulkJETemplateSelector: React.FC<BulkJETemplateSelectorProps> = ({
     const month = monthNames[date.getMonth()];
     const year = date.getFullYear();
 
-    return pattern
+    // If pattern doesn't contain {MONTH} or {YEAR}, auto-append "for {MONTH} {YEAR}"
+    let finalPattern = pattern;
+    if (!pattern.includes("{MONTH}") && !pattern.includes("{YEAR}")) {
+      finalPattern = `${pattern} for {MONTH} {YEAR}`;
+    }
+
+    return finalPattern
       .replace("{MONTH}", month)
       .replace("{YEAR}", year.toString());
   };
@@ -81,8 +89,11 @@ export const BulkJETemplateSelector: React.FC<BulkJETemplateSelectorProps> = ({
   };
 
   const handleGenerateRows = () => {
-    if (!template || !template.descriptionPattern) {
-      alert("Please select a template first");
+    // Use custom description if provided, otherwise use template pattern
+    const descriptionPattern = customDescription.trim() || template?.descriptionPattern || "";
+
+    if (!descriptionPattern) {
+      alert("Please enter a description or select a template");
       return;
     }
 
@@ -97,11 +108,11 @@ export const BulkJETemplateSelector: React.FC<BulkJETemplateSelectorProps> = ({
       rows.push({
         rowId: `row-${Date.now()}-${i}`,
         date: monthEnd.toISOString().split("T")[0],
-        description: formatDescription(template.descriptionPattern, entryDate),
+        description: formatDescription(descriptionPattern, entryDate),
         amount: "",
-        department: template.defaultDepartment || "",
-        projectCode: template.defaultProjectCode || "",
-        expenseFunction: "",
+        department: template?.defaultDepartment || "",
+        projectCode: template?.defaultProjectCode || "",
+        expenseFunction: expenseFunction.trim() || "",
         revenueType: "",
         entityId: "",
         isValid: false,
@@ -111,6 +122,9 @@ export const BulkJETemplateSelector: React.FC<BulkJETemplateSelectorProps> = ({
 
     onGenerateRows(rows);
     setShowGenerateDialog(false);
+    // Reset custom fields
+    setCustomDescription("");
+    setExpenseFunction("");
   };
 
   return (
@@ -148,7 +162,7 @@ export const BulkJETemplateSelector: React.FC<BulkJETemplateSelectorProps> = ({
         <div className="flex items-end">
           <button
             onClick={() => setShowGenerateDialog(true)}
-            disabled={!selectedTemplate || selectedTemplate === "custom"}
+            disabled={!selectedTemplate}
             className="w-full px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
             <Calendar className="w-4 h-4" />
@@ -176,6 +190,40 @@ export const BulkJETemplateSelector: React.FC<BulkJETemplateSelectorProps> = ({
             </h3>
 
             <div className="space-y-4">
+              {/* Custom Description (optional) */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Custom Description (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={customDescription}
+                  onChange={(e) => setCustomDescription(e.target.value)}
+                  placeholder="e.g., Electricity expense"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
+                />
+                <p className="text-xs text-gray-500 mt-1">
+                  Will auto-add "for {"{MONTH}"} {"{YEAR}"}" if not included
+                </p>
+              </div>
+
+              {/* Expense Function (optional) */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Expense Function (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={expenseFunction}
+                  onChange={(e) => setExpenseFunction(e.target.value)}
+                  placeholder="e.g., ELEC, UTIL, INT"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
+                />
+                <p className="text-xs text-gray-500 mt-1">
+                  Will be applied to all generated rows
+                </p>
+              </div>
+
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Start Date
@@ -215,6 +263,23 @@ export const BulkJETemplateSelector: React.FC<BulkJETemplateSelectorProps> = ({
                   {monthCount > 1 && ` to ${addMonths(new Date(startDate), monthCount - 1).toLocaleDateString()}`}.
                   Each entry will be dated at the end of its month.
                 </p>
+                {(customDescription || expenseFunction) && (
+                  <div className="mt-2 pt-2 border-t border-green-300">
+                    <p className="text-xs text-green-700">
+                      {customDescription && (
+                        <span className="block">
+                          <span className="font-medium">Description example:</span>{" "}
+                          {formatDescription(customDescription, new Date(startDate))}
+                        </span>
+                      )}
+                      {expenseFunction && (
+                        <span className="block mt-1">
+                          <span className="font-medium">Expense Function:</span> {expenseFunction}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
 
