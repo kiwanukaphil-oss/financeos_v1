@@ -645,7 +645,7 @@ const BulkDataEditor: React.FC = () => {
             <select
               value={editingValue}
               onChange={(e) => setEditingValue(e.target.value)}
-              onBlur={saveInlineEdit}
+              onBlur={() => saveInlineEdit()}
               onKeyDown={handleKeyDown}
               autoFocus
               className="w-full px-2 py-1 text-sm border border-blue-500 rounded focus:ring-2 focus:ring-blue-500"
@@ -688,7 +688,7 @@ const BulkDataEditor: React.FC = () => {
             type="text"
             value={editingValue}
             onChange={(e) => setEditingValue(e.target.value)}
-            onBlur={saveInlineEdit}
+            onBlur={() => saveInlineEdit()}
             onKeyDown={handleKeyDown}
             autoFocus
             className="w-full px-2 py-1 text-sm border border-blue-500 rounded focus:ring-2 focus:ring-blue-500"
