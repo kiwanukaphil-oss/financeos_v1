@@ -1181,4 +1181,155 @@ router.delete(
   }
 );
 
+/**
+ * POST /bulk
+ * Create multiple journal entries at once
+ */
+router.post("/bulk", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    console.log("[BULK] Received bulk journal entry request");
+    const { companyId, entries, template } = req.body;
+    console.log(`[BULK] Company: ${companyId}, Entries: ${entries?.length}, Template:`, template);
+
+    if (!companyId || !entries || !Array.isArray(entries) || entries.length === 0) {
+      console.log("[BULK] Validation failed: missing companyId or entries");
+      return res.status(400).json({
+        success: false,
+        error: "Invalid request: companyId and entries array required",
+      });
+    }
+
+    if (!template || !template.debitAccountId || !template.creditAccountId) {
+      return res.status(400).json({
+        success: false,
+        error: "Invalid request: template with debitAccountId and creditAccountId required",
+      });
+    }
+
+    // Validate all entries upfront
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      if (!entry.transactionDate) {
+        return res.status(400).json({
+          success: false,
+          error: `Entry ${i + 1}: transactionDate is required`,
+        });
+      }
+      if (!entry.description) {
+        return res.status(400).json({
+          success: false,
+          error: `Entry ${i + 1}: description is required`,
+        });
+      }
+      if (!entry.amount || entry.amount <= 0) {
+        return res.status(400).json({
+          success: false,
+          error: `Entry ${i + 1}: amount must be greater than 0`,
+        });
+      }
+    }
+
+    // Reserve reference numbers for all entries
+    const dates = entries.map((entry) => entry.transactionDate);
+    console.log(`[BULK] Reserving reference numbers for ${dates.length} dates:`, dates);
+    const referenceNumbers = await DocumentNumberingService.reserveBulkNumbers(
+      companyId,
+      dates,
+      "JOURNAL_ENTRY"
+    );
+    console.log("[BULK] Reserved reference numbers:", referenceNumbers);
+
+    // Create all entries in a single transaction
+    console.log("[BULK] Starting transaction to create entries");
+    const results = await prisma.$transaction(async (tx) => {
+      const createdEntries = [];
+
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        const referenceNumber = referenceNumbers[i];
+
+        // Parse transaction date
+        const isoTransactionDate = DateUtils.parseTransactionDate(entry.transactionDate);
+        const txDateObj = DateUtils.toDate(isoTransactionDate);
+
+        // Calculate period
+        const period = `${txDateObj.getUTCFullYear()}-${String(
+          txDateObj.getUTCMonth() + 1
+        ).padStart(2, "0")}`;
+
+        // Create the journal entry with two lines
+        const created = await tx.financialTransaction.create({
+          data: {
+            companyId,
+            transactionDate: isoTransactionDate,
+            period,
+            referenceNumber,
+            description: entry.description,
+            department: entry.department,
+            projectCode: entry.projectCode,
+            totalAmountFunctional: entry.amount,
+            status: "DRAFT" as JournalEntryStatus,
+            sourceSystem: "bulk_entry",
+            transactionType: "journal_entry",
+            isPosted: false,
+            createdBy: req.user?.id || "system",
+            lines: {
+              create: [
+                {
+                  accountId: template.debitAccountId,
+                  debitAmountFunctional: entry.amount,
+                  creditAmountFunctional: 0,
+                  lineDescription: entry.description,
+                  lineNumber: 1,
+                  department: entry.department,
+                  projectCode: entry.projectCode,
+                  expenseFunction: entry.expenseFunction,
+                  revenueType: entry.revenueType,
+                  entityId: entry.entityId || null,
+                },
+                {
+                  accountId: template.creditAccountId,
+                  debitAmountFunctional: 0,
+                  creditAmountFunctional: entry.amount,
+                  lineDescription: entry.description,
+                  lineNumber: 2,
+                  department: entry.department,
+                  projectCode: entry.projectCode,
+                  expenseFunction: entry.expenseFunction,
+                  revenueType: entry.revenueType,
+                  entityId: entry.entityId || null,
+                },
+              ],
+            },
+          },
+        });
+
+        createdEntries.push({
+          index: i,
+          success: true,
+          entryId: created.id,
+          referenceNumber,
+        });
+      }
+
+      return createdEntries;
+    });
+
+    console.log(`[BULK] Transaction completed successfully. Created ${results.length} entries`);
+
+    res.json({
+      success: true,
+      created: results.length,
+      failed: 0,
+      results,
+    });
+  } catch (error: any) {
+    console.error("[BULK] Error creating bulk journal entries:", error);
+    res.status(500).json({
+      success: false,
+      error: error.message || "Failed to create bulk journal entries",
+    });
+  }
+});
+
 export default router;

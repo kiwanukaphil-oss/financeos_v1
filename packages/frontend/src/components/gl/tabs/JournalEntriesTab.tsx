@@ -14,6 +14,7 @@ import {
   CheckCircle,
   XCircle,
   RotateCcw,
+  FileSpreadsheet,
 } from "lucide-react";
 import { API_URL, getAuthHeaders } from "../../../services/api";
 import { formatCurrency } from "../../../utils/currencyUtils";
@@ -26,6 +27,7 @@ import { EditJournalEntryModal } from "../journal-entries/modals/EditJournalEntr
 import { ViewJournalEntryModal } from "../journal-entries/modals/ViewJournalEntryModal";
 import { ApprovalRejectModal } from "../journal-entries/modals/ApprovalRejectModal";
 import { ReverseEntryModal } from "../journal-entries/modals/ReverseEntryModal";
+import { BulkJournalEntryCreator } from "../journal-entries/modals/BulkJournalEntryCreator";
 
 interface JournalEntriesTabProps {
   selectedCompanyId: string;
@@ -49,6 +51,7 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
 
   // Modal states
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showBulkCreateModal, setShowBulkCreateModal] = useState(false);
   const [showViewModal, setShowViewModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showApprovalModal, setShowApprovalModal] = useState(false);
@@ -504,13 +507,22 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
           <BookOpen className="h-6 w-6 text-blue-600" />
           <h2 className="text-2xl font-bold text-gray-900">Journal Entries</h2>
         </div>
-        <button
-          onClick={() => setShowCreateModal(true)}
-          className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-        >
-          <Plus className="h-5 w-5 mr-2" />
-          New Entry
-        </button>
+        <div className="flex gap-3">
+          <button
+            onClick={() => setShowBulkCreateModal(true)}
+            className="flex items-center px-4 py-2 border border-blue-600 text-blue-600 rounded-lg hover:bg-blue-50 transition-colors"
+          >
+            <FileSpreadsheet className="h-5 w-5 mr-2" />
+            Bulk Create
+          </button>
+          <button
+            onClick={() => setShowCreateModal(true)}
+            className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+          >
+            <Plus className="h-5 w-5 mr-2" />
+            New Entry
+          </button>
+        </div>
       </div>
 
       {/* Filters */}
@@ -951,6 +963,20 @@ const JournalEntriesTab: React.FC<JournalEntriesTabProps> = ({
           onSuccess={() => {
             setShowReverseModal(false);
             setSelectedEntry(null);
+            fetchEntries();
+          }}
+        />
+      )}
+
+      {showBulkCreateModal && (
+        <BulkJournalEntryCreator
+          companyId={selectedCompanyId}
+          companyCurrency={companyCurrency}
+          accounts={accounts}
+          entities={entities}
+          onClose={() => setShowBulkCreateModal(false)}
+          onSuccess={() => {
+            setShowBulkCreateModal(false);
             fetchEntries();
           }}
         />

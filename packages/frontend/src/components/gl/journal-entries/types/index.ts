@@ -92,3 +92,60 @@ export interface Entity {
   entityName: string;
   entityType: string;
 }
+
+// Bulk Journal Entry Types
+export interface BulkJournalEntryRow {
+  rowId: string;              // Temporary UI ID
+  date: string;               // YYYY-MM-DD format
+  description: string;        // Entry description
+  amount: number | string;    // Variable amount
+  department?: string;        // Optional dimension
+  projectCode?: string;       // Optional dimension
+  expenseFunction?: string;   // Optional dimension
+  revenueType?: string;       // Optional dimension
+  entityId?: string;          // Optional entity
+  referenceNumber?: string;   // Preview only (auto-generated)
+  isValid: boolean;           // Validation state
+  validationErrors: string[]; // Error messages
+}
+
+export interface BulkJournalEntryTemplate {
+  id: string;
+  name: string;              // e.g., "Monthly Interest"
+  debitAccountId: string;    // Fixed DR account
+  creditAccountId: string;   // Fixed CR account
+  descriptionTemplate?: string; // e.g., "Interest for {MONTH}"
+}
+
+export interface BulkCreateRequest {
+  companyId: string;
+  entries: Array<{
+    transactionDate: string;
+    description: string;
+    amount: number;
+    debitAccountId: string;
+    creditAccountId: string;
+    department?: string;
+    projectCode?: string;
+    expenseFunction?: string;
+    revenueType?: string;
+    entityId?: string;
+  }>;
+  template: {
+    debitAccountId: string;
+    creditAccountId: string;
+  };
+}
+
+export interface BulkCreateResponse {
+  success: boolean;
+  created: number;
+  failed: number;
+  results: Array<{
+    index: number;
+    success: boolean;
+    entryId?: string;
+    referenceNumber?: string;
+    error?: string;
+  }>;
+}

@@ -384,4 +384,131 @@ export class DocumentNumberingService {
       currentPeriod
     );
   }
+
+  /**
+   * Reserve bulk document numbers for multiple dates
+   * Returns an array of formatted document numbers in the same order as the input dates
+   */
+  static async reserveBulkNumbers(
+    companyId: string,
+    dates: string[],
+    sequenceType: string
+  ): Promise<string[]> {
+    if (!dates || dates.length === 0) {
+      return [];
+    }
+
+    // Parse dates and group by period
+    const dateObjects = dates.map((dateStr) => new Date(dateStr));
+    const datesByPeriod = new Map<string, Array<{ date: Date; originalIndex: number }>>();
+
+    // Get or create sequence configuration
+    let sequenceConfig = await prisma.documentSequence.findFirst({
+      where: {
+        companyId,
+        sequenceType,
+      },
+      orderBy: {
+        createdAt: "desc",
+      },
+    });
+
+    if (!sequenceConfig) {
+      sequenceConfig = await this.createDefaultSequence(companyId, sequenceType);
+    }
+
+    // Group dates by period
+    dateObjects.forEach((date, index) => {
+      const period = this.getCurrentPeriod(sequenceConfig!.periodType, date) || "CONTINUOUS";
+      if (!datesByPeriod.has(period)) {
+        datesByPeriod.set(period, []);
+      }
+      datesByPeriod.get(period)!.push({ date, originalIndex: index });
+    });
+
+    // Reserve numbers for each period and track results
+    const referenceNumbers: string[] = new Array(dates.length);
+
+    for (const [period, periodDates] of datesByPeriod.entries()) {
+      const count = periodDates.length;
+
+      // Ensure sequence exists for this period
+      const currentPeriod = period === "CONTINUOUS" ? null : period;
+      let periodSequence = await prisma.documentSequence.findUnique({
+        where: {
+          companyId_sequenceType_currentPeriod: {
+            companyId,
+            sequenceType,
+            currentPeriod: currentPeriod || "",
+          },
+        },
+      });
+
+      if (!periodSequence) {
+        // Create sequence for this period
+        periodSequence = await prisma.documentSequence.create({
+          data: {
+            companyId,
+            sequenceType,
+            prefix: sequenceConfig.prefix,
+            nextNumber: 1,
+            periodType: sequenceConfig.periodType,
+            currentPeriod,
+            numberLength: sequenceConfig.numberLength,
+            format: sequenceConfig.format,
+          },
+        });
+      }
+
+      // Reserve a range of numbers atomically
+      const reservedNumbers = await prisma.$transaction(async (tx) => {
+        const current = await tx.documentSequence.findUnique({
+          where: {
+            companyId_sequenceType_currentPeriod: {
+              companyId,
+              sequenceType,
+              currentPeriod: currentPeriod || "",
+            },
+          },
+        });
+
+        if (!current) {
+          throw new Error("Sequence not found during bulk reservation");
+        }
+
+        const startNumber = current.nextNumber;
+        const endNumber = startNumber + count;
+
+        // Update sequence to reserve the range
+        await tx.documentSequence.update({
+          where: { id: current.id },
+          data: { nextNumber: endNumber },
+        });
+
+        // Generate all reference numbers for this period
+        return Array.from({ length: count }, (_, i) => ({
+          number: startNumber + i,
+          format: current.format,
+          prefix: current.prefix,
+          numberLength: current.numberLength,
+        }));
+      });
+
+      // Format and assign reference numbers to correct positions
+      periodDates.forEach((dateInfo, index) => {
+        const numberInfo = reservedNumbers[index];
+        const formattedNumber = this.formatDocumentNumber(
+          numberInfo.format,
+          numberInfo.prefix,
+          numberInfo.number,
+          numberInfo.numberLength,
+          dateInfo.date,
+          currentPeriod
+        );
+        referenceNumbers[dateInfo.originalIndex] = formattedNumber;
+      });
+    }
+
+    return referenceNumbers;
+  }
 }
