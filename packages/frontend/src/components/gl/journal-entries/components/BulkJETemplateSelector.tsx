@@ -4,6 +4,7 @@
 import React, { useState } from "react";
 import { Calendar, Hash, Wand2 } from "lucide-react";
 import { BulkJournalEntryRow } from "../types";
+import { DimensionSelector } from "../../../common/DimensionSelector";
 
 interface QuickTemplate {
   id: string;
@@ -42,10 +43,12 @@ const QUICK_TEMPLATES: QuickTemplate[] = [
 ];
 
 interface BulkJETemplateSelectorProps {
+  companyId: string;
   onGenerateRows: (rows: BulkJournalEntryRow[]) => void;
 }
 
 export const BulkJETemplateSelector: React.FC<BulkJETemplateSelectorProps> = ({
+  companyId,
   onGenerateRows,
 }) => {
   const [selectedTemplate, setSelectedTemplate] = useState<string>("");
@@ -212,12 +215,12 @@ export const BulkJETemplateSelector: React.FC<BulkJETemplateSelectorProps> = ({
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Expense Function (Optional)
                 </label>
-                <input
-                  type="text"
+                <DimensionSelector
+                  companyId={companyId}
+                  dimension="expenseFunction"
                   value={expenseFunction}
-                  onChange={(e) => setExpenseFunction(e.target.value)}
-                  placeholder="e.g., ELEC, UTIL, INT"
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
+                  onChange={setExpenseFunction}
+                  allowCreate={false}
                 />
                 <p className="text-xs text-gray-500 mt-1">
                   Will be applied to all generated rows

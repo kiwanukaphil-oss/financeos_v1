@@ -144,7 +144,7 @@ export const BulkJournalEntryCreator: React.FC<BulkJournalEntryCreatorProps> = (
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {/* Quick Start Template */}
-          <BulkJETemplateSelector onGenerateRows={setRows} />
+          <BulkJETemplateSelector companyId={companyId} onGenerateRows={setRows} />
 
           {/* Template Setup */}
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 space-y-4">
