@@ -6,6 +6,8 @@ import { X, FileSpreadsheet, Check, AlertTriangle } from "lucide-react";
 import { BulkJournalEntryRow, Account } from "../types";
 import { BulkJEDataGrid } from "../components/BulkJEDataGrid";
 import { BulkJEPreviewPanel } from "../components/BulkJEPreviewPanel";
+import { BulkJETemplateSelector } from "../components/BulkJETemplateSelector";
+import { BulkJEImportExport } from "../components/BulkJEImportExport";
 import { AccountSelector } from "../components/AccountSelector";
 import { API_URL, getAuthHeaders } from "../../../../services/api";
 
@@ -141,6 +143,9 @@ export const BulkJournalEntryCreator: React.FC<BulkJournalEntryCreatorProps> = (
 
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {/* Quick Start Template */}
+          <BulkJETemplateSelector onGenerateRows={setRows} />
+
           {/* Template Setup */}
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 space-y-4">
             <h3 className="text-sm font-semibold text-blue-900">Entry Template</h3>
@@ -180,6 +185,16 @@ export const BulkJournalEntryCreator: React.FC<BulkJournalEntryCreatorProps> = (
               </div>
             )}
           </div>
+
+          {/* Excel/CSV Import & Export */}
+          <BulkJEImportExport
+            rows={rows}
+            accounts={accounts}
+            entities={entities}
+            debitAccountId={debitAccountId}
+            creditAccountId={creditAccountId}
+            onImport={setRows}
+          />
 
           {/* Data Grid */}
           <BulkJEDataGrid

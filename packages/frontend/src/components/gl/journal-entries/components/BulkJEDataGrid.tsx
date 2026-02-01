@@ -221,12 +221,13 @@ export const BulkJEDataGrid: React.FC<BulkJEDataGridProps> = ({
                     {/* Status */}
                     <td className="px-3 py-2">
                       {validation.isValid ? (
-                        <Check className="w-5 h-5 text-green-600" title="Valid" />
+                        <div title="Valid">
+                          <Check className="w-5 h-5 text-green-600" />
+                        </div>
                       ) : (
-                        <AlertCircle
-                          className="w-5 h-5 text-red-600"
-                          title={validation.errors.join(", ")}
-                        />
+                        <div title={validation.errors.join(", ")}>
+                          <AlertCircle className="w-5 h-5 text-red-600" />
+                        </div>
                       )}
                     </td>
 
