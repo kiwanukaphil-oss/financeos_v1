@@ -387,6 +387,14 @@ router.post("/", authenticateUser, validateBody(createJournalEntrySchema), async
       txDateObj.getUTCMonth() + 1
     ).padStart(2, "0")}`;
 
+    // Fetch account types for all accounts in the lines to apply dimensions correctly
+    const uniqueAccountIds = [...new Set(lines.map((line: any) => line.accountId))] as string[];
+    const accounts = await prisma.account.findMany({
+      where: { id: { in: uniqueAccountIds } },
+      select: { id: true, accountType: true },
+    });
+    const accountTypeMap = new Map(accounts.map(acc => [acc.id, acc.accountType]));
+
     // Create the journal entry with lines in a transaction
     const entry = await prisma.financialTransaction.create({
       data: {
@@ -405,18 +413,23 @@ router.post("/", authenticateUser, validateBody(createJournalEntrySchema), async
         postingDate: status === "POSTED" ? isoTransactionDate : null,
         createdBy: req.user?.id || "system",
         lines: {
-          create: lines.map((line: any, index: number) => ({
-            accountId: line.accountId,
-            debitAmountFunctional: Number(line.debit) || 0,
-            creditAmountFunctional: Number(line.credit) || 0,
-            lineDescription: line.description || "",
-            lineNumber: index + 1,
-            expenseFunction: line.expenseFunction,
-            revenueType: line.revenueType,
-            department: line.department,
-            projectCode: line.projectCode,
-            entityId: line.entityId || null,
-          })),
+          create: lines.map((line: any, index: number) => {
+            const accountType = accountTypeMap.get(line.accountId);
+            return {
+              accountId: line.accountId,
+              debitAmountFunctional: Number(line.debit) || 0,
+              creditAmountFunctional: Number(line.credit) || 0,
+              lineDescription: line.description || "",
+              lineNumber: index + 1,
+              // Only apply expenseFunction if account type is EXPENSE
+              expenseFunction: accountType === "EXPENSE" ? line.expenseFunction : undefined,
+              // Only apply revenueType if account type is REVENUE
+              revenueType: accountType === "REVENUE" ? line.revenueType : undefined,
+              department: line.department,
+              projectCode: line.projectCode,
+              entityId: line.entityId || null,
+            };
+          }),
         },
       },
       include: {
@@ -1229,6 +1242,28 @@ router.post("/bulk", authenticateUser, async (req: Request, res: Response) => {
       }
     }
 
+    // Fetch account information to determine account types
+    const [debitAccount, creditAccount] = await Promise.all([
+      prisma.account.findUnique({
+        where: { id: template.debitAccountId },
+        select: { id: true, accountType: true, accountCode: true, accountName: true },
+      }),
+      prisma.account.findUnique({
+        where: { id: template.creditAccountId },
+        select: { id: true, accountType: true, accountCode: true, accountName: true },
+      }),
+    ]);
+
+    if (!debitAccount || !creditAccount) {
+      return res.status(400).json({
+        success: false,
+        error: "Invalid debit or credit account in template",
+      });
+    }
+
+    console.log(`[BULK] Debit account: ${debitAccount.accountCode} (${debitAccount.accountType})`);
+    console.log(`[BULK] Credit account: ${creditAccount.accountCode} (${creditAccount.accountType})`);
+
     // Reserve reference numbers for all entries
     const dates = entries.map((entry) => entry.transactionDate);
     console.log(`[BULK] Reserving reference numbers for ${dates.length} dates:`, dates);
@@ -1283,8 +1318,10 @@ router.post("/bulk", authenticateUser, async (req: Request, res: Response) => {
                   lineNumber: 1,
                   department: entry.department,
                   projectCode: entry.projectCode,
-                  expenseFunction: entry.expenseFunction,
-                  revenueType: entry.revenueType,
+                  // Only apply expenseFunction if debit account is EXPENSE type
+                  expenseFunction: debitAccount.accountType === "EXPENSE" ? entry.expenseFunction : undefined,
+                  // Only apply revenueType if debit account is REVENUE type
+                  revenueType: debitAccount.accountType === "REVENUE" ? entry.revenueType : undefined,
                   entityId: entry.entityId || null,
                 },
                 {
@@ -1295,8 +1332,10 @@ router.post("/bulk", authenticateUser, async (req: Request, res: Response) => {
                   lineNumber: 2,
                   department: entry.department,
                   projectCode: entry.projectCode,
-                  expenseFunction: entry.expenseFunction,
-                  revenueType: entry.revenueType,
+                  // Only apply expenseFunction if credit account is EXPENSE type
+                  expenseFunction: creditAccount.accountType === "EXPENSE" ? entry.expenseFunction : undefined,
+                  // Only apply revenueType if credit account is REVENUE type
+                  revenueType: creditAccount.accountType === "REVENUE" ? entry.revenueType : undefined,
                   entityId: entry.entityId || null,
                 },
               ],
