@@ -81,7 +81,8 @@ export const BulkJETemplateSelector: React.FC<BulkJETemplateSelectorProps> = ({
   };
 
   const addMonths = (date: Date, months: number): Date => {
-    const result = new Date(date);
+    // Normalize to 1st of month to avoid date overflow issues
+    const result = new Date(date.getFullYear(), date.getMonth(), 1);
     result.setMonth(result.getMonth() + months);
     return result;
   };
