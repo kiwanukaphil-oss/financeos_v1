@@ -672,6 +672,7 @@ model ConsolidatedChartOfAccounts {
   accountType                String
   normalBalance              String
   financialStatementCategory String?
+  balanceSheetCategory       String?
   reportingLineItem          String?
   parentAccountCode          String?
   accountLevel               Int                @default(0)

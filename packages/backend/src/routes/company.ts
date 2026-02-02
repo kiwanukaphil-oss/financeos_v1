@@ -1332,6 +1332,30 @@ router.delete("/consolidation-groups/:groupId/chart-of-accounts/:accountId", asy
   }
 });
 
+// Propagate balance sheet tags from Group COA to member companies
+router.post("/consolidation-groups/:groupId/chart-of-accounts/propagate-tags", async (req, res) => {
+  console.log("🔄 POST /consolidation-groups/:groupId/chart-of-accounts/propagate-tags called");
+  try {
+    const { groupId } = req.params;
+
+    const { GroupCOAService } = await import("../services/GroupCOAService");
+    const coaService = new GroupCOAService();
+    const result = await coaService.propagateTagsToMembers(groupId);
+
+    res.json({
+      success: true,
+      message: `Successfully propagated tags to ${result.totalCompanies} companies`,
+      propagationResult: result,
+    });
+  } catch (error) {
+    console.error("❌ Propagate tags error:", error);
+    res.status(500).json({
+      error: "Failed to propagate tags",
+      details: error instanceof Error ? error.message : "Unknown error"
+    });
+  }
+});
+
 // ===================================================================
 // GENERAL ROUTES (after specific routes)
 // ===================================================================

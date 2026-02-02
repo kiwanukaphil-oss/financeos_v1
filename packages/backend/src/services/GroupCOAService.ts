@@ -8,6 +8,7 @@ export interface GroupCOAAccount {
   accountType: string;
   normalBalance: string;
   financialStatementCategory?: string;
+  balanceSheetCategory?: string;
   reportingLineItem?: string;
   parentAccountCode?: string;
   accountLevel: number;
@@ -28,6 +29,19 @@ export interface SyncCOAResult {
   newAccounts: number;
   updatedAccounts: number;
   errors: string[];
+}
+
+export interface PropagationResult {
+  totalAccounts: number;
+  totalCompanies: number;
+  accountsUpdated: number;
+  accountsSkipped: number;
+  errors: Array<{
+    accountCode: string;
+    companyId: string;
+    companyName: string;
+    error: string;
+  }>;
 }
 
 export class GroupCOAService {
@@ -52,6 +66,7 @@ export class GroupCOAService {
         accountType: account.accountType,
         normalBalance: account.normalBalance,
         financialStatementCategory: account.financialStatementCategory || undefined,
+        balanceSheetCategory: account.balanceSheetCategory || undefined,
         reportingLineItem: account.reportingLineItem || undefined,
         parentAccountCode: account.parentAccountCode || undefined,
         accountLevel: account.accountLevel,
@@ -304,6 +319,7 @@ export class GroupCOAService {
       accountType?: string;
       normalBalance?: string;
       financialStatementCategory?: string;
+      balanceSheetCategory?: string;
       reportingLineItem?: string;
       description?: string;
       eliminateIntercompany?: boolean;
@@ -430,6 +446,7 @@ export class GroupCOAService {
       accountType: account.accountType,
       normalBalance: account.normalBalance,
       financialStatementCategory: account.financialStatementCategory || undefined,
+      balanceSheetCategory: account.balanceSheetCategory || undefined,
       reportingLineItem: account.reportingLineItem || undefined,
       parentAccountCode: account.parentAccountCode || undefined,
       accountLevel: account.accountLevel,
@@ -443,5 +460,96 @@ export class GroupCOAService {
       updatedAt: account.updatedAt,
       createdBy: account.createdBy || undefined,
     };
+  }
+
+  /**
+   * Propagate balance sheet tags from Group COA to all member company accounts
+   * Matches accounts by accountCode and overwrites tags
+   */
+  async propagateTagsToMembers(consolidationGroupId: string): Promise<PropagationResult> {
+    console.log(`🔄 Propagating tags from Group COA ${consolidationGroupId} to member companies...`);
+
+    try {
+      // 1. Get the consolidation group with members
+      const group = await prisma.consolidationGroup.findUnique({
+        where: { id: consolidationGroupId },
+        include: {
+          parentCompany: true,
+          members: {
+            where: { memberStatus: "active" },
+            include: { company: true }
+          }
+        }
+      });
+
+      if (!group) {
+        throw new Error(`Consolidation group ${consolidationGroupId} not found`);
+      }
+
+      // 2. Build list of all companies (parent + members)
+      const companies = [group.parentCompany, ...group.members.map(m => m.company)];
+      console.log(`   📋 Found ${companies.length} companies (1 parent + ${group.members.length} members)`);
+
+      // 3. Get all Group COA accounts
+      const groupAccounts = await prisma.consolidatedChartOfAccounts.findMany({
+        where: {
+          consolidationGroupId,
+          isActive: true
+        }
+      });
+      console.log(`   📋 Found ${groupAccounts.length} Group COA accounts to propagate`);
+
+      const results: PropagationResult = {
+        totalAccounts: groupAccounts.length,
+        totalCompanies: companies.length,
+        accountsUpdated: 0,
+        accountsSkipped: 0,
+        errors: []
+      };
+
+      // 4. For each Group COA account, propagate tags to matching company accounts
+      for (const groupAccount of groupAccounts) {
+        for (const company of companies) {
+          try {
+            // Find matching company account by accountCode
+            const companyAccount = await prisma.account.findFirst({
+              where: {
+                companyId: company.id,
+                accountCode: groupAccount.accountCode
+              }
+            });
+
+            if (companyAccount) {
+              // Update with Group COA tags (always overwrite)
+              await prisma.account.update({
+                where: { id: companyAccount.id },
+                data: {
+                  balanceSheetCategory: groupAccount.balanceSheetCategory,
+                  financialStatementCategory: groupAccount.financialStatementCategory,
+                  updatedAt: new Date()
+                }
+              });
+              results.accountsUpdated++;
+            } else {
+              results.accountsSkipped++;
+            }
+          } catch (error: any) {
+            results.errors.push({
+              accountCode: groupAccount.accountCode,
+              companyId: company.id,
+              companyName: company.name,
+              error: error.message || "Unknown error"
+            });
+          }
+        }
+      }
+
+      console.log(`   ✅ Propagation complete: ${results.accountsUpdated} accounts updated, ${results.accountsSkipped} skipped, ${results.errors.length} errors`);
+
+      return results;
+    } catch (error) {
+      console.error("❌ Error propagating tags:", error);
+      throw error;
+    }
   }
 }

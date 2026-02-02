@@ -2,9 +2,7 @@ import React, { useState, useEffect } from "react";
 import {
   FileSpreadsheet,
   RefreshCw,
-  Plus,
   Edit,
-  Trash2,
   Download,
   Search,
   Filter,
@@ -13,6 +11,8 @@ import {
   AlertCircle,
   Tag,
   Info,
+  Tags,
+  X,
 } from "lucide-react";
 import { API_URL, getAuthHeaders } from "../../../services/api";
 
@@ -24,6 +24,7 @@ interface GroupCOAAccount {
   accountType: string;
   normalBalance: string;
   financialStatementCategory?: string;
+  balanceSheetCategory?: string;
   reportingLineItem?: string;
   parentAccountCode?: string;
   accountLevel: number;
@@ -36,6 +37,19 @@ interface GroupCOAAccount {
   createdAt: string;
   updatedAt: string;
   createdBy?: string;
+}
+
+interface PropagationResult {
+  totalAccounts: number;
+  totalCompanies: number;
+  accountsUpdated: number;
+  accountsSkipped: number;
+  errors: Array<{
+    accountCode: string;
+    companyId: string;
+    companyName: string;
+    error: string;
+  }>;
 }
 
 interface GroupCOAStats {
@@ -60,10 +74,30 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
   const [stats, setStats] = useState<GroupCOAStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [propagating, setPropagating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedAccountType, setSelectedAccountType] = useState<string>("all");
   const [showRulesOnly, setShowRulesOnly] = useState(false);
+
+  // Edit modal state
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editingAccount, setEditingAccount] = useState<GroupCOAAccount | null>(null);
+  const [editFormData, setEditFormData] = useState<Partial<GroupCOAAccount>>({});
+  const [saving, setSaving] = useState(false);
+
+  // Propagation result modal state
+  const [showPropagationModal, setShowPropagationModal] = useState(false);
+  const [propagationResult, setPropagationResult] = useState<PropagationResult | null>(null);
+
+  // Bulk edit state
+  const [selectedAccountIds, setSelectedAccountIds] = useState<Set<string>>(new Set());
+  const [showBulkEditModal, setShowBulkEditModal] = useState(false);
+  const [bulkEditFormData, setBulkEditFormData] = useState<{
+    financialStatementCategory?: string;
+    balanceSheetCategory?: string;
+  }>({});
+  const [bulkSaving, setBulkSaving] = useState(false);
 
   useEffect(() => {
     fetchGroupCOA();
@@ -184,12 +218,282 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
     }
   };
 
+  const handleEditClick = (account: GroupCOAAccount) => {
+    setEditingAccount(account);
+    setEditFormData({
+      financialStatementCategory: account.financialStatementCategory || "",
+      balanceSheetCategory: account.balanceSheetCategory || "",
+      description: account.description || "",
+    });
+    setShowEditModal(true);
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingAccount) return;
+
+    setSaving(true);
+    setError(null);
+
+    try {
+      const response = await fetch(
+        `${API_URL}/api/companies/consolidation-groups/${groupId}/chart-of-accounts/${editingAccount.id}`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            ...getAuthHeaders(),
+          },
+          body: JSON.stringify({
+            financialStatementCategory: editFormData.financialStatementCategory || null,
+            balanceSheetCategory: editFormData.balanceSheetCategory || null,
+            description: editFormData.description || null,
+          }),
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("Failed to update account");
+      }
+
+      // Update local state
+      setAccounts(prev =>
+        prev.map(a =>
+          a.id === editingAccount.id
+            ? {
+                ...a,
+                financialStatementCategory: editFormData.financialStatementCategory || undefined,
+                balanceSheetCategory: editFormData.balanceSheetCategory || undefined,
+                description: editFormData.description || undefined,
+              }
+            : a
+        )
+      );
+
+      // Close modal
+      setShowEditModal(false);
+      setEditingAccount(null);
+      setEditFormData({});
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update account");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handlePropagateTagsClick = async () => {
+    if (!confirm(
+      "This will overwrite balance sheet tags in all member company accounts with Group COA values.\n\n" +
+      "Group COA is the master source of truth and will always overwrite company-level tags.\n\n" +
+      "Continue?"
+    )) {
+      return;
+    }
+
+    setPropagating(true);
+    setError(null);
+
+    try {
+      const response = await fetch(
+        `${API_URL}/api/companies/consolidation-groups/${groupId}/chart-of-accounts/propagate-tags`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...getAuthHeaders(),
+          },
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("Failed to propagate tags");
+      }
+
+      const data = await response.json();
+
+      if (data.success) {
+        setPropagationResult(data.propagationResult);
+        setShowPropagationModal(true);
+        // Refresh Group COA data
+        await fetchGroupCOA();
+      } else {
+        throw new Error(data.error || "Failed to propagate tags");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to propagate tags");
+      alert("Failed to propagate tags: " + (err instanceof Error ? err.message : "Unknown error"));
+    } finally {
+      setPropagating(false);
+    }
+  };
+
+  const handleSelectAccount = (accountId: string) => {
+    setSelectedAccountIds(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(accountId)) {
+        newSet.delete(accountId);
+      } else {
+        newSet.add(accountId);
+      }
+      return newSet;
+    });
+  };
+
+  const handleSelectAll = () => {
+    if (selectedAccountIds.size === filteredAccounts.length) {
+      setSelectedAccountIds(new Set());
+    } else {
+      setSelectedAccountIds(new Set(filteredAccounts.map(a => a.id)));
+    }
+  };
+
+  const handleBulkEditClick = () => {
+    if (selectedAccountIds.size === 0) {
+      alert("Please select at least one account to edit");
+      return;
+    }
+    setBulkEditFormData({});
+    setShowBulkEditModal(true);
+  };
+
+  const handleBulkSave = async () => {
+    if (selectedAccountIds.size === 0) return;
+
+    // Check if at least one field is being updated
+    if (!bulkEditFormData.financialStatementCategory && !bulkEditFormData.balanceSheetCategory) {
+      alert("Please select at least one field to update");
+      return;
+    }
+
+    setBulkSaving(true);
+    setError(null);
+
+    try {
+      let successCount = 0;
+      let errorCount = 0;
+
+      for (const accountId of selectedAccountIds) {
+        try {
+          const response = await fetch(
+            `${API_URL}/api/companies/consolidation-groups/${groupId}/chart-of-accounts/${accountId}`,
+            {
+              method: "PUT",
+              headers: {
+                "Content-Type": "application/json",
+                ...getAuthHeaders(),
+              },
+              body: JSON.stringify({
+                ...(bulkEditFormData.financialStatementCategory && {
+                  financialStatementCategory: bulkEditFormData.financialStatementCategory,
+                }),
+                ...(bulkEditFormData.balanceSheetCategory && {
+                  balanceSheetCategory: bulkEditFormData.balanceSheetCategory,
+                }),
+              }),
+            }
+          );
+
+          if (response.ok) {
+            successCount++;
+          } else {
+            errorCount++;
+          }
+        } catch (err) {
+          errorCount++;
+        }
+      }
+
+      // Refresh data
+      await fetchGroupCOA();
+
+      // Update local state for selected accounts
+      setAccounts(prev =>
+        prev.map(a =>
+          selectedAccountIds.has(a.id)
+            ? {
+                ...a,
+                ...(bulkEditFormData.financialStatementCategory && {
+                  financialStatementCategory: bulkEditFormData.financialStatementCategory,
+                }),
+                ...(bulkEditFormData.balanceSheetCategory && {
+                  balanceSheetCategory: bulkEditFormData.balanceSheetCategory,
+                }),
+              }
+            : a
+        )
+      );
+
+      // Close modal and clear selection
+      setShowBulkEditModal(false);
+      setSelectedAccountIds(new Set());
+      setBulkEditFormData({});
+
+      // Show result
+      alert(
+        `Bulk update complete!\n${successCount} accounts updated successfully` +
+        (errorCount > 0 ? `\n${errorCount} accounts failed to update` : "")
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to bulk update accounts");
+      alert("Failed to bulk update accounts: " + (err instanceof Error ? err.message : "Unknown error"));
+    } finally {
+      setBulkSaving(false);
+    }
+  };
+
+  // Standard IFRS Balance Sheet Categories
+  const assetCategories = [
+    "Cash and Cash Equivalents",
+    "Trade Receivables",
+    "Other Receivables",
+    "Inventory",
+    "Prepaid Expenses",
+    "Other Current Assets",
+    "Property Plant and Equipment",
+    "Intangible Assets",
+    "Goodwill",
+    "Investment in Associate",
+    "Long-term Investments",
+    "Deferred Tax Assets",
+    "Other Non-Current Assets",
+  ];
+  const liabilityCategories = [
+    "Trade Payables",
+    "Accrued Liabilities",
+    "Short-term Borrowings",
+    "Current Portion of Long-term Debt",
+    "Deferred Revenue",
+    "Tax Payable",
+    "Other Current Liabilities",
+    "Long-term Debt",
+    "Long-term Provisions",
+    "Deferred Tax Liabilities",
+    "Other Non-Current Liabilities",
+  ];
+  const equityCategories = [
+    "Share Capital",
+    "Share Premium",
+    "Other Reserves",
+    "Accumulated Other Comprehensive Income",
+    "Treasury Stock",
+    "Non-Controlling Interest",
+  ];
+
+  const BALANCE_SHEET_CATEGORIES = {
+    Assets: assetCategories,
+    Asset: assetCategories, // Support singular form
+    Liabilities: liabilityCategories,
+    Liability: liabilityCategories, // Support singular form
+    Equity: equityCategories,
+  };
+
   const exportToCSV = () => {
     const headers = [
       "Account Code",
       "Account Name",
       "Account Type",
       "Normal Balance",
+      "FS Classification",
+      "BS Category",
       "Eliminate Intercompany",
       "Parent Only",
       "Description",
@@ -199,6 +503,8 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
       acc.accountName,
       acc.accountType,
       acc.normalBalance,
+      acc.financialStatementCategory || "",
+      acc.balanceSheetCategory || "",
       acc.eliminateIntercompany ? "Yes" : "No",
       acc.parentOnlyAccount ? "Yes" : "No",
       acc.description || "",
@@ -318,6 +624,15 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
             <p className="text-gray-600 mt-1">{groupName}</p>
           </div>
           <div className="flex gap-2">
+            {selectedAccountIds.size > 0 && (
+              <button
+                onClick={handleBulkEditClick}
+                className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium transition-colors"
+              >
+                <Edit className="w-4 h-4" />
+                <span>Bulk Edit ({selectedAccountIds.size})</span>
+              </button>
+            )}
             <button
               onClick={handleSync}
               disabled={syncing}
@@ -325,6 +640,23 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
             >
               <RefreshCw className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`} />
               {syncing ? "Syncing..." : "Sync from Companies"}
+            </button>
+            <button
+              onClick={handlePropagateTagsClick}
+              disabled={propagating}
+              className="flex items-center gap-2 px-4 py-2 bg-purple-600 hover:bg-purple-700 disabled:bg-purple-300 text-white rounded-lg font-medium transition-colors"
+            >
+              {propagating ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span>Propagating...</span>
+                </>
+              ) : (
+                <>
+                  <Tags className="w-4 h-4" />
+                  <span>Propagate Tags to Members</span>
+                </>
+              )}
             </button>
             <button
               onClick={exportToCSV}
@@ -445,6 +777,14 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
           <table className="w-full">
             <thead className="bg-gray-50 border-b border-gray-200">
               <tr>
+                <th className="px-4 py-3 text-center">
+                  <input
+                    type="checkbox"
+                    checked={selectedAccountIds.size === filteredAccounts.length && filteredAccounts.length > 0}
+                    onChange={handleSelectAll}
+                    className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                  />
+                </th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
                   Account Code
                 </th>
@@ -457,11 +797,17 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                 <th className="px-4 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
                   Normal Balance
                 </th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                  FS Classification
+                </th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                  BS Category
+                </th>
                 <th className="px-4 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
                   Consolidation Rules
                 </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                  Description
+                <th className="px-4 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                  Actions
                 </th>
               </tr>
             </thead>
@@ -470,7 +816,7 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                 <React.Fragment key={accountType}>
                   {/* Account Type Header */}
                   <tr className="bg-gray-100">
-                    <td colSpan={6} className="px-4 py-2">
+                    <td colSpan={9} className="px-4 py-2">
                       <h3 className="font-bold text-gray-800 text-sm uppercase">
                         {accountType}
                       </h3>
@@ -480,6 +826,15 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                   {/* Account Rows */}
                   {groupedAccounts[accountType].map((account) => (
                     <tr key={account.id} className="hover:bg-gray-50 transition-colors">
+                      <td className="px-4 py-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={selectedAccountIds.has(account.id)}
+                          onChange={() => handleSelectAccount(account.id)}
+                          onClick={(e) => e.stopPropagation()}
+                          className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                        />
+                      </td>
                       <td className="px-4 py-3 text-sm font-mono text-gray-900 font-medium">
                         {account.accountCode}
                       </td>
@@ -501,9 +856,30 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                         </span>
                       </td>
                       <td className="px-4 py-3">
+                        {account.financialStatementCategory ? (
+                          <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-indigo-100 text-indigo-800">
+                            {account.financialStatementCategory}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-gray-400">Not set</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        {account.balanceSheetCategory ? (
+                          <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-teal-100 text-teal-800">
+                            {account.balanceSheetCategory}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-gray-400">Not set</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
                         <div className="flex items-center justify-center gap-1">
                           <button
-                            onClick={() => toggleEliminateIntercompany(account)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleEliminateIntercompany(account);
+                            }}
                             className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                               account.eliminateIntercompany
                                 ? "bg-red-100 text-red-800 hover:bg-red-200"
@@ -526,8 +902,15 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                           )}
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-600">
-                        {account.description || "-"}
+                      <td className="px-4 py-3 text-center">
+                        <button
+                          onClick={() => handleEditClick(account)}
+                          className="inline-flex items-center px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-medium transition-colors"
+                          title="Edit balance sheet tags"
+                        >
+                          <Edit className="w-3 h-3 mr-1" />
+                          Edit Tags
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -570,6 +953,466 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
               Clear All Filters
             </button>
           )}
+        </div>
+      )}
+
+      {/* Edit Modal */}
+      {showEditModal && editingAccount && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg shadow-xl max-w-2xl w-full mx-4 max-h-[90vh] overflow-y-auto">
+            <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between">
+              <div>
+                <h3 className="text-xl font-bold text-gray-900">
+                  Edit Balance Sheet Tags
+                </h3>
+                <p className="text-sm text-gray-600 mt-1">
+                  {editingAccount.accountCode} - {editingAccount.accountName}
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setShowEditModal(false);
+                  setEditingAccount(null);
+                  setEditFormData({});
+                }}
+                className="text-gray-400 hover:text-gray-600"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-6">
+              {/* Financial Statement Category */}
+              {(editingAccount.accountType === "Assets" ||
+                editingAccount.accountType === "Asset" ||
+                editingAccount.accountType === "Liabilities" ||
+                editingAccount.accountType === "Liability" ||
+                editingAccount.accountType === "Equity") && (
+                <>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Financial Statement Classification
+                    </label>
+                    <select
+                      value={editFormData.financialStatementCategory || ""}
+                      onChange={(e) =>
+                        setEditFormData({
+                          ...editFormData,
+                          financialStatementCategory: e.target.value,
+                        })
+                      }
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    >
+                      <option value="">-- Select Classification --</option>
+                      {(editingAccount.accountType === "Assets" || editingAccount.accountType === "Asset") && (
+                        <>
+                          <option value="Current Assets">Current Assets</option>
+                          <option value="Non-Current Assets">Non-Current Assets</option>
+                        </>
+                      )}
+                      {(editingAccount.accountType === "Liabilities" || editingAccount.accountType === "Liability") && (
+                        <>
+                          <option value="Current Liabilities">Current Liabilities</option>
+                          <option value="Non-Current Liabilities">Non-Current Liabilities</option>
+                        </>
+                      )}
+                      {editingAccount.accountType === "Equity" && (
+                        <option value="Equity">Equity</option>
+                      )}
+                    </select>
+                  </div>
+
+                  {/* Balance Sheet Category */}
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Balance Sheet Category
+                    </label>
+                    <select
+                      value={editFormData.balanceSheetCategory || ""}
+                      onChange={(e) =>
+                        setEditFormData({
+                          ...editFormData,
+                          balanceSheetCategory: e.target.value,
+                        })
+                      }
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    >
+                      <option value="">-- Select Category --</option>
+                      {BALANCE_SHEET_CATEGORIES[editingAccount.accountType as keyof typeof BALANCE_SHEET_CATEGORIES]?.map(
+                        (category) => (
+                          <option key={category} value={category}>
+                            {category}
+                          </option>
+                        )
+                      )}
+                    </select>
+                    <p className="mt-2 text-xs text-gray-500">
+                      These are standard IFRS balance sheet categories
+                    </p>
+                  </div>
+
+                  {/* Description */}
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Description (Optional)
+                    </label>
+                    <textarea
+                      value={editFormData.description || ""}
+                      onChange={(e) =>
+                        setEditFormData({
+                          ...editFormData,
+                          description: e.target.value,
+                        })
+                      }
+                      rows={3}
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                      placeholder="Enter account description..."
+                    />
+                  </div>
+                </>
+              )}
+
+              {/* Info Banner */}
+              <div className="flex items-start gap-3 p-4 rounded-lg bg-purple-50 border border-purple-200">
+                <Info className="w-5 h-5 text-purple-600 flex-shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <h4 className="font-semibold text-purple-800 mb-1">
+                    Tag Propagation
+                  </h4>
+                  <p className="text-purple-700 text-sm">
+                    After updating tags here, click "Propagate Tags to Members" to apply these
+                    changes to all member company accounts with the same account code.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="sticky bottom-0 bg-gray-50 border-t border-gray-200 px-6 py-4 flex items-center justify-end gap-3">
+              <button
+                onClick={() => {
+                  setShowEditModal(false);
+                  setEditingAccount(null);
+                  setEditFormData({});
+                }}
+                className="px-4 py-2 text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 font-medium transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleSaveEdit}
+                disabled={saving}
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white rounded-lg font-medium transition-colors"
+              >
+                {saving ? "Saving..." : "Save Changes"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Propagation Result Modal */}
+      {showPropagationModal && propagationResult && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg shadow-xl max-w-3xl w-full mx-4 max-h-[90vh] overflow-y-auto">
+            <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between">
+              <h3 className="text-xl font-bold text-gray-900">
+                Tag Propagation Results
+              </h3>
+              <button
+                onClick={() => {
+                  setShowPropagationModal(false);
+                  setPropagationResult(null);
+                }}
+                className="text-gray-400 hover:text-gray-600"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-6">
+              {/* Summary Cards */}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div className="bg-blue-50 rounded-lg p-4 border border-blue-100">
+                  <p className="text-blue-700 text-sm font-medium mb-1">Total Accounts</p>
+                  <p className="text-blue-900 text-2xl font-bold">
+                    {propagationResult.totalAccounts}
+                  </p>
+                </div>
+                <div className="bg-purple-50 rounded-lg p-4 border border-purple-100">
+                  <p className="text-purple-700 text-sm font-medium mb-1">Total Companies</p>
+                  <p className="text-purple-900 text-2xl font-bold">
+                    {propagationResult.totalCompanies}
+                  </p>
+                </div>
+                <div className="bg-green-50 rounded-lg p-4 border border-green-100">
+                  <p className="text-green-700 text-sm font-medium mb-1">Accounts Updated</p>
+                  <p className="text-green-900 text-2xl font-bold">
+                    {propagationResult.accountsUpdated}
+                  </p>
+                </div>
+                <div className="bg-gray-50 rounded-lg p-4 border border-gray-100">
+                  <p className="text-gray-700 text-sm font-medium mb-1">Accounts Skipped</p>
+                  <p className="text-gray-900 text-2xl font-bold">
+                    {propagationResult.accountsSkipped}
+                  </p>
+                </div>
+              </div>
+
+              {/* Success Message */}
+              {propagationResult.errors.length === 0 && (
+                <div className="flex items-start gap-3 p-4 rounded-lg bg-green-50 border border-green-200">
+                  <CheckCircle className="w-6 h-6 text-green-600 flex-shrink-0 mt-0.5" />
+                  <div className="flex-1">
+                    <h4 className="font-semibold text-green-800 mb-1">
+                      Propagation Successful
+                    </h4>
+                    <p className="text-green-700 text-sm">
+                      Successfully propagated balance sheet tags from Group COA to{" "}
+                      {propagationResult.totalCompanies} member companies. {propagationResult.accountsUpdated}{" "}
+                      company accounts were updated.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Errors */}
+              {propagationResult.errors.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex items-start gap-3 p-4 rounded-lg bg-amber-50 border border-amber-200">
+                    <AlertCircle className="w-6 h-6 text-amber-600 flex-shrink-0 mt-0.5" />
+                    <div className="flex-1">
+                      <h4 className="font-semibold text-amber-800 mb-1">
+                        Errors Encountered ({propagationResult.errors.length})
+                      </h4>
+                      <p className="text-amber-700 text-sm mb-3">
+                        Some accounts could not be updated. See details below:
+                      </p>
+                      <div className="bg-white rounded-lg border border-amber-200 overflow-hidden">
+                        <table className="w-full text-sm">
+                          <thead className="bg-amber-100">
+                            <tr>
+                              <th className="px-3 py-2 text-left text-xs font-semibold text-amber-900">
+                                Account Code
+                              </th>
+                              <th className="px-3 py-2 text-left text-xs font-semibold text-amber-900">
+                                Company
+                              </th>
+                              <th className="px-3 py-2 text-left text-xs font-semibold text-amber-900">
+                                Error
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-amber-100">
+                            {propagationResult.errors.map((err, idx) => (
+                              <tr key={idx} className="hover:bg-amber-50">
+                                <td className="px-3 py-2 font-mono text-amber-900">
+                                  {err.accountCode}
+                                </td>
+                                <td className="px-3 py-2 text-amber-900">
+                                  {err.companyName}
+                                </td>
+                                <td className="px-3 py-2 text-amber-700">
+                                  {err.error}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Skipped Accounts Info */}
+              {propagationResult.accountsSkipped > 0 && (
+                <div className="flex items-start gap-3 p-4 rounded-lg bg-gray-50 border border-gray-200">
+                  <Info className="w-5 h-5 text-gray-600 flex-shrink-0 mt-0.5" />
+                  <div className="flex-1">
+                    <h4 className="font-semibold text-gray-800 mb-1">
+                      Skipped Accounts
+                    </h4>
+                    <p className="text-gray-700 text-sm">
+                      {propagationResult.accountsSkipped} company accounts were skipped because they
+                      don't exist in the member companies. This is normal if companies have different
+                      account structures.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="sticky bottom-0 bg-gray-50 border-t border-gray-200 px-6 py-4 flex items-center justify-end">
+              <button
+                onClick={() => {
+                  setShowPropagationModal(false);
+                  setPropagationResult(null);
+                }}
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Edit Modal */}
+      {showBulkEditModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg shadow-xl max-w-2xl w-full mx-4 max-h-[90vh] overflow-y-auto">
+            <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between">
+              <div>
+                <h3 className="text-xl font-bold text-gray-900">
+                  Bulk Edit Balance Sheet Tags
+                </h3>
+                <p className="text-sm text-gray-600 mt-1">
+                  {selectedAccountIds.size} account{selectedAccountIds.size !== 1 ? 's' : ''} selected
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setShowBulkEditModal(false);
+                  setBulkEditFormData({});
+                }}
+                className="text-gray-400 hover:text-gray-600"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-6">
+              {/* Info Banner */}
+              <div className="flex items-start gap-3 p-4 rounded-lg bg-blue-50 border border-blue-200">
+                <Info className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <p className="text-blue-700 text-sm">
+                    Select the tags you want to apply to all {selectedAccountIds.size} selected accounts.
+                    Only the fields you fill in will be updated. Leave fields empty to keep existing values.
+                  </p>
+                </div>
+              </div>
+
+              {/* Financial Statement Category */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Financial Statement Classification
+                </label>
+                <select
+                  value={bulkEditFormData.financialStatementCategory || ""}
+                  onChange={(e) =>
+                    setBulkEditFormData({
+                      ...bulkEditFormData,
+                      financialStatementCategory: e.target.value,
+                    })
+                  }
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                >
+                  <option value="">-- Leave Unchanged --</option>
+                  <option value="Current Assets">Current Assets</option>
+                  <option value="Non-Current Assets">Non-Current Assets</option>
+                  <option value="Current Liabilities">Current Liabilities</option>
+                  <option value="Non-Current Liabilities">Non-Current Liabilities</option>
+                  <option value="Equity">Equity</option>
+                </select>
+                <p className="mt-2 text-xs text-gray-500">
+                  This will be applied to all selected accounts, regardless of account type
+                </p>
+              </div>
+
+              {/* Balance Sheet Category */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Balance Sheet Category
+                </label>
+                <select
+                  value={bulkEditFormData.balanceSheetCategory || ""}
+                  onChange={(e) =>
+                    setBulkEditFormData({
+                      ...bulkEditFormData,
+                      balanceSheetCategory: e.target.value,
+                    })
+                  }
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                >
+                  <option value="">-- Leave Unchanged --</option>
+                  <optgroup label="Current Assets">
+                    <option value="Cash and Cash Equivalents">Cash and Cash Equivalents</option>
+                    <option value="Trade Receivables">Trade Receivables</option>
+                    <option value="Other Receivables">Other Receivables</option>
+                    <option value="Inventory">Inventory</option>
+                    <option value="Prepaid Expenses">Prepaid Expenses</option>
+                    <option value="Other Current Assets">Other Current Assets</option>
+                  </optgroup>
+                  <optgroup label="Non-Current Assets">
+                    <option value="Property Plant and Equipment">Property Plant and Equipment</option>
+                    <option value="Intangible Assets">Intangible Assets</option>
+                    <option value="Goodwill">Goodwill</option>
+                    <option value="Investment in Associate">Investment in Associate</option>
+                    <option value="Long-term Investments">Long-term Investments</option>
+                    <option value="Deferred Tax Assets">Deferred Tax Assets</option>
+                    <option value="Other Non-Current Assets">Other Non-Current Assets</option>
+                  </optgroup>
+                  <optgroup label="Current Liabilities">
+                    <option value="Trade Payables">Trade Payables</option>
+                    <option value="Accrued Liabilities">Accrued Liabilities</option>
+                    <option value="Short-term Borrowings">Short-term Borrowings</option>
+                    <option value="Current Portion of Long-term Debt">Current Portion of Long-term Debt</option>
+                    <option value="Deferred Revenue">Deferred Revenue</option>
+                    <option value="Tax Payable">Tax Payable</option>
+                    <option value="Other Current Liabilities">Other Current Liabilities</option>
+                  </optgroup>
+                  <optgroup label="Non-Current Liabilities">
+                    <option value="Long-term Debt">Long-term Debt</option>
+                    <option value="Long-term Provisions">Long-term Provisions</option>
+                    <option value="Deferred Tax Liabilities">Deferred Tax Liabilities</option>
+                    <option value="Other Non-Current Liabilities">Other Non-Current Liabilities</option>
+                  </optgroup>
+                  <optgroup label="Equity">
+                    <option value="Share Capital">Share Capital</option>
+                    <option value="Share Premium">Share Premium</option>
+                    <option value="Other Reserves">Other Reserves</option>
+                    <option value="Accumulated Other Comprehensive Income">Accumulated Other Comprehensive Income</option>
+                    <option value="Treasury Stock">Treasury Stock</option>
+                    <option value="Non-Controlling Interest">Non-Controlling Interest</option>
+                  </optgroup>
+                </select>
+                <p className="mt-2 text-xs text-gray-500">
+                  These are standard IFRS balance sheet categories
+                </p>
+              </div>
+
+              {/* Warning Banner */}
+              <div className="flex items-start gap-3 p-4 rounded-lg bg-amber-50 border border-amber-200">
+                <AlertCircle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <p className="text-amber-700 text-sm">
+                    <strong>Warning:</strong> This will overwrite the selected tags on all {selectedAccountIds.size} accounts.
+                    After bulk updating, use "Propagate Tags to Members" to apply changes to member companies.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="sticky bottom-0 bg-gray-50 border-t border-gray-200 px-6 py-4 flex items-center justify-end gap-3">
+              <button
+                onClick={() => {
+                  setShowBulkEditModal(false);
+                  setBulkEditFormData({});
+                }}
+                className="px-4 py-2 text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 font-medium transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleBulkSave}
+                disabled={bulkSaving || (!bulkEditFormData.financialStatementCategory && !bulkEditFormData.balanceSheetCategory)}
+                className="px-4 py-2 bg-green-600 hover:bg-green-700 disabled:bg-gray-300 text-white rounded-lg font-medium transition-colors"
+              >
+                {bulkSaving ? "Updating..." : `Update ${selectedAccountIds.size} Accounts`}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

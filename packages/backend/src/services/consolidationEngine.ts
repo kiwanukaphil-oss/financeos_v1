@@ -209,20 +209,36 @@ export class ConsolidationEngine {
       );
 
       // 10. Generate Dimensional Balance Sheet
+      console.log("🏦 === STEP 10: GENERATING DIMENSIONAL BALANCE SHEET ===");
+      console.log("   Group ID:", consolidationGroupId);
+      console.log("   Period:", period);
+
       let dimensionalBS;
       try {
+        console.log("   → Instantiating DimensionalBSService...");
         const dimensionalBSService = new DimensionalBSService();
+        console.log("   → Service instantiated, calling generateDimensionalBS...");
+
         const bsResult = await dimensionalBSService.generateDimensionalBS({
           consolidationGroupId,
           periodEnd: period,
         });
+
+        console.log("   → ✅ BS generation completed successfully");
         dimensionalBS = bsResult;
         loggers.consolidation.info({ consolidationGroupId, period }, "Dimensional BS generated successfully");
       } catch (error) {
+        console.error("   → ❌ Failed to generate Dimensional BS:", error);
+        console.error("      Group ID:", consolidationGroupId);
+        console.error("      Period:", period);
+        console.error("      Error details:", error instanceof Error ? error.message : error);
+        console.error("      Stack trace:", error instanceof Error ? error.stack : "No stack trace");
         loggers.consolidation.warn({ error, consolidationGroupId, period }, "Failed to generate Dimensional BS");
         // Don't fail the entire consolidation if BS generation fails
         dimensionalBS = undefined;
       }
+
+      console.log("🏦 === END STEP 10 ===");
 
       const processingTime = Date.now() - startTime;
 
