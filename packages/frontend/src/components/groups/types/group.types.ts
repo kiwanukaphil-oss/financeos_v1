@@ -117,6 +117,7 @@ export interface ConsolidationResult {
   eliminationEntries?: any[];
   currencyTranslations?: any[];
   dimensionalPL?: any; // Dimensional P&L report data
+  dimensionalBS?: any; // Dimensional Balance Sheet report data
   warnings?: string[];
   errors?: string[];
 }
