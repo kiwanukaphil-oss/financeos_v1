@@ -1,10 +1,12 @@
 import prisma from "../config/database";
 import { loggers } from "../utils/logger";
 import { DateUtils } from "./gl-processor/utils/DateUtils";
+import { DimensionalBSService } from "./reporting/DimensionalBSService";
 
 export interface ConsolidationResult {
   success: boolean;
   consolidationGroupId: string;
+  groupId: string; // Alias for frontend compatibility
   period: string;
   consolidatedFinancials: {
     totalRevenue: number;
@@ -17,6 +19,7 @@ export interface ConsolidationResult {
   companyBreakdown: CompanyFinancials[];
   eliminationEntries: EliminationEntry[];
   exchangeRateUsed: ExchangeRateInfo[];
+  dimensionalBS?: any; // Dimensional Balance Sheet data
   summary: {
     companiesConsolidated: number;
     eliminationsCount: number;
@@ -205,16 +208,34 @@ export class ConsolidationEngine {
         consolidatedTotals
       );
 
+      // 10. Generate Dimensional Balance Sheet
+      let dimensionalBS;
+      try {
+        const dimensionalBSService = new DimensionalBSService();
+        const bsResult = await dimensionalBSService.generateDimensionalBS({
+          consolidationGroupId,
+          periodEnd: period,
+        });
+        dimensionalBS = bsResult;
+        loggers.consolidation.info({ consolidationGroupId, period }, "Dimensional BS generated successfully");
+      } catch (error) {
+        loggers.consolidation.warn({ error, consolidationGroupId, period }, "Failed to generate Dimensional BS");
+        // Don't fail the entire consolidation if BS generation fails
+        dimensionalBS = undefined;
+      }
+
       const processingTime = Date.now() - startTime;
 
       return {
         success: true,
         consolidationGroupId,
+        groupId: consolidationGroupId, // Alias for frontend compatibility
         period,
         consolidatedFinancials: consolidatedTotals,
         companyBreakdown: translatedFinancials,
         eliminationEntries,
         exchangeRateUsed: exchangeRates,
+        dimensionalBS,
         summary: {
           companiesConsolidated: groupCompanies.length,
           eliminationsCount: eliminationEntries.length,

@@ -34,6 +34,8 @@ interface Account {
   defaultRevenueType: string | null;
   defaultBusinessSegment: string | null;
   defaultDepartment: string | null;
+  balanceSheetCategory: string | null;
+  financialStatementCategory: string | null;
   isIntercompany: boolean;
   intercompanyType: string | null;
   intercompanyCounterparty: string | null;
@@ -49,6 +51,8 @@ interface EditAccountData {
   defaultRevenueType: string;
   defaultBusinessSegment: string;
   defaultDepartment: string;
+  balanceSheetCategory: string;
+  financialStatementCategory: string;
   isActive: boolean;
   isIntercompany: boolean;
   intercompanyType: string;
@@ -65,6 +69,8 @@ interface NewAccountData {
   defaultRevenueType?: string;
   defaultBusinessSegment?: string;
   defaultDepartment?: string;
+  balanceSheetCategory?: string;
+  financialStatementCategory?: string;
 }
 
 const ChartOfAccounts = () => {
@@ -93,6 +99,8 @@ const ChartOfAccounts = () => {
     defaultRevenueType: "",
     defaultBusinessSegment: "",
     defaultDepartment: "",
+    balanceSheetCategory: "",
+    financialStatementCategory: "",
     isActive: true,
     isIntercompany: false,
     intercompanyType: "",
@@ -111,6 +119,8 @@ const ChartOfAccounts = () => {
     defaultRevenueType: "",
     defaultBusinessSegment: "",
     defaultDepartment: "",
+    balanceSheetCategory: "",
+    financialStatementCategory: "",
   });
 
   // Delete account modal state
@@ -132,6 +142,50 @@ const ChartOfAccounts = () => {
     "dividend",
     "management_fee"
   ];
+
+  // Balance Sheet Categories
+  const balanceSheetCategories = {
+    "Current Assets": [
+      "Cash and Cash Equivalents",
+      "Trade Receivables",
+      "Other Receivables",
+      "Inventory",
+      "Prepaid Expenses",
+      "Other Current Assets"
+    ],
+    "Non-Current Assets": [
+      "Property Plant and Equipment",
+      "Intangible Assets",
+      "Goodwill",
+      "Investment in Associate",
+      "Long-term Investments",
+      "Deferred Tax Assets",
+      "Other Non-Current Assets"
+    ],
+    "Current Liabilities": [
+      "Trade Payables",
+      "Accrued Liabilities",
+      "Short-term Borrowings",
+      "Current Portion of Long-term Debt",
+      "Deferred Revenue",
+      "Tax Payable",
+      "Other Current Liabilities"
+    ],
+    "Non-Current Liabilities": [
+      "Long-term Debt",
+      "Long-term Provisions",
+      "Deferred Tax Liabilities",
+      "Other Non-Current Liabilities"
+    ],
+    "Equity": [
+      "Share Capital",
+      "Share Premium",
+      "Other Reserves",
+      "Accumulated Other Comprehensive Income",
+      "Treasury Stock",
+      "Non-Controlling Interest"
+    ]
+  };
 
   // Fetch companies on mount
   useEffect(() => {
@@ -262,6 +316,8 @@ const ChartOfAccounts = () => {
       defaultRevenueType: account.defaultRevenueType || "",
       defaultBusinessSegment: account.defaultBusinessSegment || "",
       defaultDepartment: account.defaultDepartment || "",
+      balanceSheetCategory: account.balanceSheetCategory || "",
+      financialStatementCategory: account.financialStatementCategory || "",
       isActive: account.isActive,
       isIntercompany: account.isIntercompany || false,
       intercompanyType: account.intercompanyType || "",
@@ -279,6 +335,8 @@ const ChartOfAccounts = () => {
       defaultRevenueType: "",
       defaultBusinessSegment: "",
       defaultDepartment: "",
+      balanceSheetCategory: "",
+      financialStatementCategory: "",
       isActive: true,
       isIntercompany: false,
       intercompanyType: "",
@@ -298,6 +356,8 @@ const ChartOfAccounts = () => {
       defaultRevenueType: "",
       defaultBusinessSegment: "",
       defaultDepartment: "",
+      balanceSheetCategory: "",
+      financialStatementCategory: "",
     });
   };
 
@@ -312,6 +372,8 @@ const ChartOfAccounts = () => {
       defaultRevenueType: "",
       defaultBusinessSegment: "",
       defaultDepartment: "",
+      balanceSheetCategory: "",
+      financialStatementCategory: "",
     });
   };
 
@@ -910,6 +972,105 @@ const ChartOfAccounts = () => {
                 />
               </div>
 
+              {/* Balance Sheet Tagging - Only for BS accounts */}
+              {(editFormData.accountType === "Assets" ||
+                editFormData.accountType === "Liabilities" ||
+                editFormData.accountType === "Equity") && (
+                <div className="pt-4 border-t border-gray-200 space-y-4">
+                  <h4 className="text-sm font-semibold text-gray-900">
+                    Balance Sheet Classification
+                  </h4>
+
+                  {/* Financial Statement Category Dropdown */}
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Classification (Current/Non-Current)
+                    </label>
+                    <select
+                      value={editFormData.financialStatementCategory}
+                      onChange={(e) =>
+                        setEditFormData({ ...editFormData, financialStatementCategory: e.target.value })
+                      }
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    >
+                      <option value="">-- Select Classification --</option>
+                      {editFormData.accountType === "Assets" && (
+                        <>
+                          <option value="Current Assets">Current Assets</option>
+                          <option value="Non-Current Assets">Non-Current Assets</option>
+                        </>
+                      )}
+                      {editFormData.accountType === "Liabilities" && (
+                        <>
+                          <option value="Current Liabilities">Current Liabilities</option>
+                          <option value="Non-Current Liabilities">Non-Current Liabilities</option>
+                        </>
+                      )}
+                      {editFormData.accountType === "Equity" && (
+                        <option value="Equity">Equity</option>
+                      )}
+                    </select>
+                    <p className="mt-1 text-xs text-gray-500">
+                      Classify as Current (short-term, &lt;1 year) or Non-Current (long-term)
+                    </p>
+                  </div>
+
+                  {/* Balance Sheet Category - Grouped Dropdown */}
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Balance Sheet Category
+                    </label>
+                    <select
+                      value={editFormData.balanceSheetCategory}
+                      onChange={(e) =>
+                        setEditFormData({ ...editFormData, balanceSheetCategory: e.target.value })
+                      }
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    >
+                      <option value="">-- Select Category --</option>
+                      {editFormData.accountType === "Assets" && (
+                        <>
+                          <optgroup label="Current Assets">
+                            {balanceSheetCategories["Current Assets"].map((cat) => (
+                              <option key={cat} value={cat}>{cat}</option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="Non-Current Assets">
+                            {balanceSheetCategories["Non-Current Assets"].map((cat) => (
+                              <option key={cat} value={cat}>{cat}</option>
+                            ))}
+                          </optgroup>
+                        </>
+                      )}
+                      {editFormData.accountType === "Liabilities" && (
+                        <>
+                          <optgroup label="Current Liabilities">
+                            {balanceSheetCategories["Current Liabilities"].map((cat) => (
+                              <option key={cat} value={cat}>{cat}</option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="Non-Current Liabilities">
+                            {balanceSheetCategories["Non-Current Liabilities"].map((cat) => (
+                              <option key={cat} value={cat}>{cat}</option>
+                            ))}
+                          </optgroup>
+                        </>
+                      )}
+                      {editFormData.accountType === "Equity" && (
+                        <optgroup label="Equity">
+                          {balanceSheetCategories["Equity"].map((cat) => (
+                            <option key={cat} value={cat}>{cat}</option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+                    <p className="mt-1 text-xs text-gray-500">
+                      Categorize for structured balance sheet presentation (e.g., "Cash and Cash Equivalents", "Trade Receivables")
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* Intercompany Tagging Section */}
               <div className="pt-4 border-t border-gray-200">
                 <h4 className="text-sm font-semibold text-gray-900 mb-3">
@@ -1251,6 +1412,105 @@ const ChartOfAccounts = () => {
                   className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 />
               </div>
+
+              {/* Balance Sheet Tagging - Only for BS accounts */}
+              {(newAccountData.accountType === "Assets" ||
+                newAccountData.accountType === "Liabilities" ||
+                newAccountData.accountType === "Equity") && (
+                <div className="pt-4 border-t border-gray-200 space-y-4">
+                  <h4 className="text-sm font-semibold text-gray-900">
+                    Balance Sheet Classification
+                  </h4>
+
+                  {/* Financial Statement Category Dropdown */}
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Classification (Current/Non-Current)
+                    </label>
+                    <select
+                      value={newAccountData.financialStatementCategory || ""}
+                      onChange={(e) =>
+                        setNewAccountData({ ...newAccountData, financialStatementCategory: e.target.value })
+                      }
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    >
+                      <option value="">-- Select Classification --</option>
+                      {newAccountData.accountType === "Assets" && (
+                        <>
+                          <option value="Current Assets">Current Assets</option>
+                          <option value="Non-Current Assets">Non-Current Assets</option>
+                        </>
+                      )}
+                      {newAccountData.accountType === "Liabilities" && (
+                        <>
+                          <option value="Current Liabilities">Current Liabilities</option>
+                          <option value="Non-Current Liabilities">Non-Current Liabilities</option>
+                        </>
+                      )}
+                      {newAccountData.accountType === "Equity" && (
+                        <option value="Equity">Equity</option>
+                      )}
+                    </select>
+                    <p className="mt-1 text-xs text-gray-500">
+                      Classify as Current (short-term, &lt;1 year) or Non-Current (long-term)
+                    </p>
+                  </div>
+
+                  {/* Balance Sheet Category - Grouped Dropdown */}
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Balance Sheet Category
+                    </label>
+                    <select
+                      value={newAccountData.balanceSheetCategory || ""}
+                      onChange={(e) =>
+                        setNewAccountData({ ...newAccountData, balanceSheetCategory: e.target.value })
+                      }
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    >
+                      <option value="">-- Select Category --</option>
+                      {newAccountData.accountType === "Assets" && (
+                        <>
+                          <optgroup label="Current Assets">
+                            {balanceSheetCategories["Current Assets"].map((cat) => (
+                              <option key={cat} value={cat}>{cat}</option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="Non-Current Assets">
+                            {balanceSheetCategories["Non-Current Assets"].map((cat) => (
+                              <option key={cat} value={cat}>{cat}</option>
+                            ))}
+                          </optgroup>
+                        </>
+                      )}
+                      {newAccountData.accountType === "Liabilities" && (
+                        <>
+                          <optgroup label="Current Liabilities">
+                            {balanceSheetCategories["Current Liabilities"].map((cat) => (
+                              <option key={cat} value={cat}>{cat}</option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="Non-Current Liabilities">
+                            {balanceSheetCategories["Non-Current Liabilities"].map((cat) => (
+                              <option key={cat} value={cat}>{cat}</option>
+                            ))}
+                          </optgroup>
+                        </>
+                      )}
+                      {newAccountData.accountType === "Equity" && (
+                        <optgroup label="Equity">
+                          {balanceSheetCategories["Equity"].map((cat) => (
+                            <option key={cat} value={cat}>{cat}</option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+                    <p className="mt-1 text-xs text-gray-500">
+                      Categorize for structured balance sheet presentation (e.g., "Cash and Cash Equivalents", "Trade Receivables")
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="px-6 py-4 border-t border-gray-200 flex justify-end space-x-3 sticky bottom-0 bg-white">

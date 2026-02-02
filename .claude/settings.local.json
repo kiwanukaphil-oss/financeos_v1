@@ -57,7 +57,9 @@
       "Bash(find:*)",
       "Bash(tree:*)",
       "Bash(Select-Object -First 50)",
-      "Bash(timeout 15 npm run dev:*)"
+      "Bash(timeout 15 npm run dev:*)",
+      "Bash(npm run type-check:*)",
+      "Bash(ls:*)"
     ],
     "deny": [],
     "ask": []
