@@ -25,8 +25,9 @@ import CashFlowTab from "./tabs/CashFlowTab";
 import EquityStatementTab from "./tabs/EquityStatementTab";
 import TemplatesTab from "./tabs/TemplatesTab";
 import DimensionalPLTab from "./tabs/DimensionalPLTab";
+import DimensionalBSTab from "./tabs/DimensionalBSTab";
 
-type FSTab = "trial-balance" | "balance-sheet" | "income-statement" | "cash-flow" | "equity" | "templates" | "dimensional-pl";
+type FSTab = "trial-balance" | "balance-sheet" | "income-statement" | "cash-flow" | "equity" | "templates" | "dimensional-pl" | "dimensional-bs";
 type View = "entity-type-selection" | "group-selection" | "company-selection" | "fs-workspace";
 type EntityType = "group" | "company";
 
@@ -163,6 +164,12 @@ const FinancialStatementsPage: React.FC = () => {
       description: "Statement of financial position",
     },
     {
+      id: "dimensional-bs" as FSTab,
+      name: "Dimensional BS",
+      icon: FileSpreadsheet,
+      description: "BS by balanceSheetCategory tags",
+    },
+    {
       id: "income-statement" as FSTab,
       name: "Income Statement",
       icon: TrendingUp,
@@ -277,6 +284,8 @@ const FinancialStatementsPage: React.FC = () => {
         );
       case "balance-sheet":
         return <BalanceSheetTab {...commonProps} />;
+      case "dimensional-bs":
+        return <DimensionalBSTab {...commonProps} />;
       case "income-statement":
         return <IncomeStatementTab {...commonProps} />;
       case "dimensional-pl":
