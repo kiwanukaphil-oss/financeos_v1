@@ -2,6 +2,7 @@
 // Dimensional Balance Sheet Service - IFRS/IAS 1 Compliant
 
 import { PrismaClient, GlobalExchangeRate, Company } from "@prisma/client";
+import { DimensionalPLService } from "./DimensionalPLService";
 
 const prisma = new PrismaClient();
 
@@ -164,11 +165,17 @@ export class DimensionalBSService {
   async generateDimensionalBS(
     request: DimensionalBSRequest
   ): Promise<DimensionalBSResult> {
-    console.log("\n🏦 === GENERATING DIMENSIONAL BALANCE SHEET ===");
+    console.log("\n");
+    console.log("=".repeat(80));
+    console.log("🏦 DIMENSIONAL BALANCE SHEET GENERATION STARTED");
+    console.log("=".repeat(80));
     console.log(`   Period: ${request.periodEnd}`);
+    console.log(`   Consolidation Group: ${request.consolidationGroupId || 'N/A'}`);
+    console.log(`   Company: ${request.companyId || 'N/A'}`);
     if (request.comparativePeriodEnd) {
       console.log(`   Comparative: ${request.comparativePeriodEnd}`);
     }
+    console.log("=".repeat(80));
 
     const validation = { errors: [] as string[], warnings: [] as string[] };
 
@@ -245,13 +252,24 @@ export class DimensionalBSService {
       "closing"
     );
 
+    console.log(`\n   💱 Exchange rates loaded for BS translation:`);
+    if (closingRates.length === 0) {
+      console.error(`      ❌ NO EXCHANGE RATES FOUND FOR PERIOD ${request.periodEnd}`);
+    } else {
+      closingRates.forEach(rate => {
+        console.log(`      ${rate.fromCurrency} → ${rate.toCurrency}: ${Number(rate.exchangeRate).toFixed(6)} (${rate.rateType})`);
+      });
+    }
+
     // Generate current period balance sheet
     console.log(`\n📊 Generating current period BS (${request.periodEnd})...`);
     const currentSections = await this.aggregateDimensionalData(
       companies,
       request.periodEnd,
       consolidationCurrency,
-      closingRates
+      closingRates,
+      request.consolidationGroupId,
+      request.companyId
     );
 
     // Generate comparative period if requested
@@ -269,7 +287,9 @@ export class DimensionalBSService {
         companies,
         request.comparativePeriodEnd,
         consolidationCurrency,
-        comparativeRates
+        comparativeRates,
+        request.consolidationGroupId,
+        request.companyId
       );
     }
 
@@ -407,7 +427,9 @@ export class DimensionalBSService {
     companies: Company[],
     periodEnd: string,
     consolidationCurrency: string,
-    closingRates: GlobalExchangeRate[]
+    closingRates: GlobalExchangeRate[],
+    consolidationGroupId?: string,
+    companyId?: string
   ): Promise<{
     currentAssets: DimensionalBSSection;
     nonCurrentAssets: DimensionalBSSection;
@@ -432,6 +454,9 @@ export class DimensionalBSService {
     // Aggregate data from each company
     for (const company of companies) {
       console.log(`\n   📌 Processing ${company.name}...`);
+      console.log(`      Company Currency: ${company.functionalCurrency}`);
+      console.log(`      Consolidation Currency: ${consolidationCurrency}`);
+      console.log(`      Translation needed: ${company.functionalCurrency !== consolidationCurrency ? 'YES' : 'NO'}`);
 
       // Get category balances for this company
       const assetBalances = await this.getCategoryBalances(
@@ -451,6 +476,8 @@ export class DimensionalBSService {
         "Equity",
         periodEnd
       );
+
+      console.log(`      Found ${assetBalances.size} asset categories, ${liabilityBalances.size} liability categories, ${equityBalances.size} equity categories`);
 
       // Process Assets
       for (const [category, data] of assetBalances.entries()) {
@@ -489,6 +516,10 @@ export class DimensionalBSService {
           data.credit,
           "debit"
         );
+
+        console.log(`\n      🔹 Category: ${category}`);
+        console.log(`         Original: Debit ${data.debit.toFixed(2)}, Credit ${data.credit.toFixed(2)}, Net: ${netBalance.toFixed(2)} ${company.functionalCurrency}`);
+
         const translated = this.translateBalanceClosingRate(
           { debit: data.debit, credit: data.credit },
           company.functionalCurrency,
@@ -501,6 +532,8 @@ export class DimensionalBSService {
           translated.credit,
           "debit"
         );
+
+        console.log(`         Translated Net: ${translatedNet.toFixed(2)} ${consolidationCurrency}`);
 
         // Determine which map to use
         const fsCategory = this.inferFSCategory(category, "Assets", data.fsCategory);
@@ -689,6 +722,63 @@ export class DimensionalBSService {
       a.categoryValue.localeCompare(b.categoryValue)
     );
 
+    // Compute consolidated retained earnings and add to equity
+    console.log(`\n   💰 Computing Consolidated Retained Earnings...`);
+    const retainedEarnings = await this.computeRetainedEarnings(
+      companies,
+      periodEnd,
+      consolidationCurrency,
+      closingRates
+    );
+
+    if (retainedEarnings) {
+      console.log(`      ✓ Retained Earnings: ${retainedEarnings.translatedAmount.toFixed(2)} ${consolidationCurrency}`);
+
+      // Check if "Retained Earnings" category already exists
+      const existingRE = equityLineItems.find(item =>
+        item.categoryValue === "Retained Earnings" ||
+        item.categoryValue.toLowerCase().includes("retained earnings")
+      );
+
+      if (existingRE) {
+        // Add to existing retained earnings
+        console.log(`      → Adding to existing Retained Earnings category`);
+        existingRE.currentAmount += retainedEarnings.translatedAmount;
+        existingRE.companyBreakdown.push(...retainedEarnings.companyBreakdown);
+      } else {
+        // Create new line item for retained earnings
+        console.log(`      → Creating new Retained Earnings line item`);
+        equityLineItems.push({
+          categoryValue: "Retained Earnings",
+          currentAmount: retainedEarnings.translatedAmount,
+          companyBreakdown: retainedEarnings.companyBreakdown,
+        });
+      }
+    } else {
+      console.log(`      → No prior year earnings to include`);
+    }
+
+    // Compute current period net income and add to equity
+    console.log(`\n   📈 Computing Current Period Net Income from P&L...`);
+    const currentPeriodNetIncome = await this.getCurrentPeriodNetIncome(
+      consolidationGroupId,
+      companyId,
+      periodEnd,
+      consolidationCurrency
+    );
+
+    if (currentPeriodNetIncome) {
+      console.log(`      ✓ Current Period Net Income: ${currentPeriodNetIncome.translatedAmount.toFixed(2)} ${consolidationCurrency}`);
+
+      equityLineItems.push({
+        categoryValue: "Net Income for the Period",
+        currentAmount: currentPeriodNetIncome.translatedAmount,
+        companyBreakdown: currentPeriodNetIncome.companyBreakdown,
+      });
+    } else {
+      console.log(`      → Current period net income is zero or could not be computed`);
+    }
+
     // Calculate section totals
     const currentAssetsTotal =
       currentAssetsLineItems.reduce(
@@ -849,8 +939,15 @@ export class DimensionalBSService {
     exchangeRate: number;
     rateType: string;
   } {
+    console.log(`\n   💱 translateBalanceClosingRate called:`);
+    console.log(`      From: ${fromCurrency} → To: ${toCurrency}`);
+    console.log(`      Original Debit: ${balance.debit.toFixed(2)}, Credit: ${balance.credit.toFixed(2)}`);
+    console.log(`      Period: ${period}`);
+    console.log(`      Available rates: ${exchangeRates.length}`);
+
     // No translation needed if same currency
     if (fromCurrency === toCurrency) {
+      console.log(`      ✓ Same currency - no translation needed`);
       return {
         debit: balance.debit,
         credit: balance.credit,
@@ -870,6 +967,8 @@ export class DimensionalBSService {
     );
 
     if (!rate) {
+      console.error(`      ❌ MISSING ${rateType} rate for ${fromCurrency}→${toCurrency} in ${period}`);
+      console.error(`      Available rates:`, exchangeRates.map(r => `${r.fromCurrency}→${r.toCurrency} (${r.rateType}, period: ${r.period})`));
       console.warn(
         `   ⚠️  Missing ${rateType} rate for ${fromCurrency}→${toCurrency} in ${period}, using 1.0`
       );
@@ -886,6 +985,10 @@ export class DimensionalBSService {
       rate.fromCurrency === fromCurrency
         ? Number(rate.exchangeRate)
         : 1 / Number(rate.exchangeRate);
+
+    console.log(`      ✓ Found rate: ${rate.fromCurrency}→${rate.toCurrency} = ${Number(rate.exchangeRate).toFixed(6)}`);
+    console.log(`      Effective rate: ${exchangeRate.toFixed(6)}`);
+    console.log(`      Translated Debit: ${(balance.debit * exchangeRate).toFixed(2)}, Credit: ${(balance.credit * exchangeRate).toFixed(2)}`);
 
     return {
       debit: balance.debit * exchangeRate,
@@ -1048,26 +1151,259 @@ export class DimensionalBSService {
 
   /**
    * Get exchange rates for a period
+   * For yearly/quarterly periods, gets the most recent monthly rate (e.g., "2025" -> use "2025-12")
+   * Includes isActive filter to match Trial Balance behavior
    */
   private async getExchangeRates(
     period: string,
     baseCurrency: string,
     rateType: "closing" | "average"
   ): Promise<GlobalExchangeRate[]> {
+    // Determine the actual period to query
+    // Yearly "2025" -> use December "2025-12"
+    // Quarterly "2025-Q4" -> use last month of quarter "2025-12"
+    // Monthly "2025-12" -> use as-is
+    let queryPeriod = period;
+
+    if (/^\d{4}$/.test(period)) {
+      // Yearly format "2025" -> use December
+      queryPeriod = `${period}-12`;
+      console.log(`   📅 Yearly period detected: ${period} -> using ${queryPeriod} for ${rateType} rates`);
+    } else if (/^\d{4}-Q[1-4]$/.test(period)) {
+      // Quarterly format "2025-Q4" -> use last month of quarter
+      const [year, qStr] = period.split("-");
+      const quarter = parseInt(qStr.substring(1));
+      const lastMonth = quarter * 3;
+      queryPeriod = `${year}-${lastMonth.toString().padStart(2, "0")}`;
+      console.log(`   📅 Quarterly period detected: ${period} -> using ${queryPeriod} for ${rateType} rates`);
+    }
+
     const rates = await prisma.globalExchangeRate.findMany({
       where: {
-        period,
+        period: queryPeriod,
         rateType,
+        isActive: true,
         OR: [{ fromCurrency: baseCurrency }, { toCurrency: baseCurrency }],
       },
       orderBy: [{ period: "desc" }],
     });
 
     console.log(
-      `   📊 Loaded ${rates.length} ${rateType} exchange rates for ${period}`
+      `   📊 Loaded ${rates.length} ${rateType} exchange rates for period ${queryPeriod}`
     );
 
     return rates;
+  }
+
+  /**
+   * Compute consolidated retained earnings from prior year P&L
+   * This includes all revenue and expense transactions through the prior year end
+   */
+  private async computeRetainedEarnings(
+    companies: Company[],
+    periodEnd: string,
+    consolidationCurrency: string,
+    closingRates: GlobalExchangeRate[]
+  ): Promise<{
+    translatedAmount: number;
+    companyBreakdown: CompanyBreakdown[];
+  } | null> {
+    try {
+      // Parse period to determine prior year end
+      const [year, month] = periodEnd.split("-");
+      const periodYear = parseInt(year);
+      const priorYear = periodYear - 1;
+      const priorYearEndStr = `${priorYear}-12-31`;
+
+      console.log(`      Computing RE through ${priorYearEndStr}...`);
+
+      let totalTranslatedAmount = 0;
+      const companyBreakdown: CompanyBreakdown[] = [];
+
+      for (const company of companies) {
+        // Get prior year revenue
+        const revenueResult = await prisma.$queryRaw<Array<{ netAmount: string }>>`
+          SELECT COALESCE(SUM(COALESCE(tl."creditAmountFunctional",0) - COALESCE(tl."debitAmountFunctional",0)), 0) AS "netAmount"
+          FROM "transaction_lines" tl
+          JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
+          JOIN "accounts" a ON tl."accountId" = a.id
+          WHERE ft."companyId" = ${company.id}
+            AND ft."transactionDate" <= ${priorYearEndStr}
+            AND ft."isPosted" = true
+            AND a."isActive" = true
+            AND a."accountType" != 'Retained Earnings'
+            AND a."isIntercompany" = false
+            AND (
+              LOWER(a."accountType") LIKE '%revenue%'
+              OR LOWER(a."accountType") LIKE '%income%'
+              OR LOWER(a."financialStatementCategory") = 'revenue'
+              OR a."accountCode" LIKE '4%'
+            )
+        `;
+
+        // Get prior year expenses
+        const expenseResult = await prisma.$queryRaw<Array<{ netAmount: string }>>`
+          SELECT COALESCE(SUM(COALESCE(tl."debitAmountFunctional",0) - COALESCE(tl."creditAmountFunctional",0)), 0) AS "netAmount"
+          FROM "transaction_lines" tl
+          JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
+          JOIN "accounts" a ON tl."accountId" = a.id
+          WHERE ft."companyId" = ${company.id}
+            AND ft."transactionDate" <= ${priorYearEndStr}
+            AND ft."isPosted" = true
+            AND a."isActive" = true
+            AND a."accountType" != 'Retained Earnings'
+            AND a."isIntercompany" = false
+            AND (
+              LOWER(a."accountType") LIKE '%expense%'
+              OR LOWER(a."accountType") LIKE '%cost%'
+              OR LOWER(a."accountType") LIKE '%cogs%'
+              OR LOWER(a."financialStatementCategory") = 'expenses'
+              OR a."accountCode" LIKE '5%'
+              OR a."accountCode" LIKE '6%'
+              OR a."accountCode" LIKE '7%'
+            )
+        `;
+
+        const revenueNet = Number(revenueResult[0]?.netAmount || 0);
+        const expenseNet = Number(expenseResult[0]?.netAmount || 0);
+        const netRetained = revenueNet - expenseNet; // Positive = credit (profit)
+
+        console.log(`      ${company.name}: Revenue ${revenueNet.toFixed(2)}, Expenses ${expenseNet.toFixed(2)}, Net ${netRetained.toFixed(2)} ${company.functionalCurrency}`);
+
+        // Translate to consolidation currency using closing rate
+        const originalAmount = netRetained;
+        const translated = this.translateBalanceClosingRate(
+          netRetained >= 0
+            ? { debit: 0, credit: Math.abs(netRetained) }
+            : { debit: Math.abs(netRetained), credit: 0 },
+          company.functionalCurrency,
+          consolidationCurrency,
+          closingRates,
+          periodEnd
+        );
+
+        // Calculate net translated amount (equity has credit normal balance)
+        const translatedNet = this.calculateNetBalance(
+          translated.debit,
+          translated.credit,
+          "credit"
+        );
+
+        totalTranslatedAmount += translatedNet;
+
+        companyBreakdown.push({
+          companyId: company.id,
+          companyName: company.name,
+          originalCurrency: company.functionalCurrency,
+          originalAmount,
+          closingExchangeRate: translated.exchangeRate,
+          translatedAmount: translatedNet,
+        });
+      }
+
+      if (Math.abs(totalTranslatedAmount) < 0.01) {
+        return null; // No retained earnings
+      }
+
+      return {
+        translatedAmount: totalTranslatedAmount,
+        companyBreakdown,
+      };
+    } catch (error) {
+      console.error(`      ❌ Failed to compute retained earnings:`, error);
+      return null;
+    }
+  }
+
+  /**
+   * Get current period net income from P&L service
+   * This ensures exact match with P&L report using month-by-month average rate translation
+   */
+  private async getCurrentPeriodNetIncome(
+    consolidationGroupId: string | undefined,
+    companyId: string | undefined,
+    periodEnd: string,
+    consolidationCurrency: string
+  ): Promise<{
+    translatedAmount: number;
+    companyBreakdown: CompanyBreakdown[];
+  } | null> {
+    try {
+      console.log(`      Fetching P&L to get current period net income...`);
+
+      // Instantiate P&L service
+      const plService = new DimensionalPLService();
+
+      // Generate P&L with same parameters
+      const plResult = await plService.generateDimensionalPL({
+        consolidationGroupId,
+        companyId,
+        periodEnd,
+        // No comparative period needed
+      });
+
+      // Extract consolidated net income (already translated)
+      const translatedAmount = plResult.netIncome.current;
+
+      console.log(`      P&L Net Income: ${translatedAmount.toFixed(2)} ${consolidationCurrency}`);
+
+      // Build company breakdown by aggregating revenue and expense breakdowns
+      const companyMap = new Map<string, CompanyBreakdown>();
+
+      // Process revenue line items
+      for (const lineItem of plResult.sections.revenue.lineItems) {
+        for (const companyData of lineItem.companyBreakdown) {
+          if (!companyMap.has(companyData.companyId)) {
+            companyMap.set(companyData.companyId, {
+              companyId: companyData.companyId,
+              companyName: companyData.companyName,
+              originalCurrency: companyData.originalCurrency,
+              originalAmount: 0,
+              closingExchangeRate: companyData.effectiveExchangeRate,
+              translatedAmount: 0,
+            });
+          }
+          const breakdown = companyMap.get(companyData.companyId)!;
+          breakdown.originalAmount += companyData.originalAmount;
+          breakdown.translatedAmount += companyData.translatedAmount;
+        }
+      }
+
+      // Process expense line items (subtract expenses)
+      for (const lineItem of plResult.sections.expenses.lineItems) {
+        for (const companyData of lineItem.companyBreakdown) {
+          if (!companyMap.has(companyData.companyId)) {
+            companyMap.set(companyData.companyId, {
+              companyId: companyData.companyId,
+              companyName: companyData.companyName,
+              originalCurrency: companyData.originalCurrency,
+              originalAmount: 0,
+              closingExchangeRate: companyData.effectiveExchangeRate,
+              translatedAmount: 0,
+            });
+          }
+          const breakdown = companyMap.get(companyData.companyId)!;
+          breakdown.originalAmount += companyData.originalAmount; // Already negative
+          breakdown.translatedAmount += companyData.translatedAmount; // Already negative
+        }
+      }
+
+      const companyBreakdown = Array.from(companyMap.values());
+
+      // Return null if net income is negligible
+      if (Math.abs(translatedAmount) < 0.01) {
+        return null;
+      }
+
+      return {
+        translatedAmount,
+        companyBreakdown,
+      };
+
+    } catch (error) {
+      console.error(`      ❌ Failed to get current period net income from P&L:`, error);
+      return null;
+    }
   }
 
   /**
