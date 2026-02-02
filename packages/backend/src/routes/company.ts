@@ -1779,6 +1779,8 @@ router.post("/:companyId/accounts", async (req, res) => {
       defaultRevenueType,
       defaultBusinessSegment,
       defaultDepartment,
+      balanceSheetCategory,
+      financialStatementCategory,
     } = req.body;
 
     // Validate required fields
@@ -1868,6 +1870,8 @@ router.post("/:companyId/accounts", async (req, res) => {
         defaultRevenueType: defaultRevenueType || null,
         defaultBusinessSegment: defaultBusinessSegment || null,
         defaultDepartment: defaultDepartment || null,
+        balanceSheetCategory: balanceSheetCategory || null,
+        financialStatementCategory: financialStatementCategory || null,
         approvalStatus: "approved",
       },
     });
@@ -1899,6 +1903,8 @@ router.patch("/:companyId/accounts/:accountId", async (req, res) => {
       defaultRevenueType,
       defaultBusinessSegment,
       defaultDepartment,
+      balanceSheetCategory,
+      financialStatementCategory,
       isActive,
       isIntercompany,
       intercompanyType,
@@ -1963,6 +1969,12 @@ router.patch("/:companyId/accounts/:accountId", async (req, res) => {
         }),
         ...(defaultDepartment !== undefined && {
           defaultDepartment: defaultDepartment || null,
+        }),
+        ...(balanceSheetCategory !== undefined && {
+          balanceSheetCategory: balanceSheetCategory || null,
+        }),
+        ...(financialStatementCategory !== undefined && {
+          financialStatementCategory: financialStatementCategory || null,
         }),
         ...(isActive !== undefined && { isActive }),
         ...(isIntercompany !== undefined && { isIntercompany }),
