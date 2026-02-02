@@ -1,0 +1,940 @@
+// FILE: packages/backend/src/services/reporting/DimensionalPLService.ts
+// Service for generating Consolidated Dimensional P&L reports
+// Aggregates P&L accounts by dimension tags (expenseFunction and revenueType)
+// with multi-currency consolidation using month-by-month FX translation
+
+import prisma from "../../config/database";
+import { GlobalExchangeRate } from "@prisma/client";
+import {
+  translateBalanceMonthly,
+  getYTDPeriods,
+  type MonthlyBalance,
+  type TranslatedBalance,
+} from "./MonthlyFXTranslator";
+import { ConsolidatedTrialBalanceService } from "../ConsolidatedTrialBalanceService";
+
+/**
+ * Request parameters for dimensional P&L generation
+ */
+export interface DimensionalPLRequest {
+  consolidationGroupId?: string;
+  companyId?: string;
+  periodEnd: string; // Format: YYYY-MM
+  comparativePeriodEnd?: string; // Format: YYYY-MM
+}
+
+/**
+ * Company-level breakdown for a dimension line item
+ */
+export interface CompanyBreakdown {
+  companyId: string;
+  companyName: string;
+  originalCurrency: string;
+  originalAmount: number;
+  effectiveExchangeRate: number;
+  translatedAmount: number;
+  monthlyDetails?: Array<{
+    month: string;
+    rate: number;
+    amount: number;
+  }>;
+}
+
+/**
+ * Details of a transaction missing dimension tags
+ */
+export interface UnclassifiedTransaction {
+  transactionId: string;
+  transactionDate: string;
+  accountCode: string;
+  accountName: string;
+  description: string;
+  debit: number;
+  credit: number;
+  netAmount: number;
+  companyId: string;
+  companyName: string;
+}
+
+/**
+ * A single line item in the dimensional P&L (one dimension value)
+ */
+export interface DimensionalPLLineItem {
+  dimensionValue: string; // e.g., "Product Sales" or "COGS"
+  currentAmount: number; // Translated to consolidation currency
+  comparativeAmount?: number;
+  variance?: number;
+  variancePercent?: number;
+  companyBreakdown: CompanyBreakdown[];
+}
+
+/**
+ * A section of the dimensional P&L (Revenue or Expenses)
+ */
+export interface DimensionalPLSection {
+  sectionName: "Revenue" | "Expenses";
+  lineItems: DimensionalPLLineItem[];
+  unclassified: DimensionalPLLineItem; // Items with NULL dimension tags
+  sectionTotal: number;
+  comparativeSectionTotal?: number;
+}
+
+/**
+ * Reconciliation result comparing dimensional P&L to trial balance
+ */
+export interface ReconciliationResult {
+  trialBalanceRevenue: number;
+  trialBalanceExpenses: number;
+  dimensionalRevenue: number;
+  dimensionalExpenses: number;
+  revenueVariance: number;
+  expenseVariance: number;
+  isReconciled: boolean; // true if all variances < 0.01
+}
+
+/**
+ * Complete dimensional P&L report result
+ */
+export interface DimensionalPLResult {
+  consolidationGroupId?: string;
+  companyId?: string;
+  periodEnd: string;
+  comparativePeriodEnd?: string;
+  consolidationCurrency: string;
+  generatedAt: string;
+
+  sections: {
+    revenue: DimensionalPLSection;
+    expenses: DimensionalPLSection;
+  };
+
+  netIncome: {
+    current: number;
+    comparative?: number;
+    variance?: number;
+    variancePercent?: number;
+  };
+
+  reconciliation: ReconciliationResult;
+
+  validation: {
+    errors: string[];
+    warnings: string[];
+  };
+}
+
+/**
+ * Internal data structure for monthly dimensional balances
+ */
+interface DimensionalMonthlyData {
+  dimensionValue: string | null;
+  monthlyBalances: MonthlyBalance[];
+}
+
+/**
+ * Service for generating dimensional P&L reports
+ */
+export class DimensionalPLService {
+  /**
+   * Generate a dimensional P&L report
+   */
+  async generateDimensionalPL(
+    request: DimensionalPLRequest
+  ): Promise<DimensionalPLResult> {
+    console.log("\n🎯 Generating Dimensional P&L...");
+    console.log(`   Period: ${request.periodEnd}`);
+    if (request.comparativePeriodEnd) {
+      console.log(`   Comparative: ${request.comparativePeriodEnd}`);
+    }
+
+    const validation = { errors: [] as string[], warnings: [] as string[] };
+
+    // Validate request
+    if (!request.consolidationGroupId && !request.companyId) {
+      validation.errors.push(
+        "Either consolidationGroupId or companyId is required"
+      );
+      throw new Error(validation.errors[0]);
+    }
+
+    if (!request.periodEnd) {
+      validation.errors.push("periodEnd is required (format: YYYY-MM)");
+      throw new Error(validation.errors[0]);
+    }
+
+    // Get entity details
+    let companies: any[] = [];
+    let consolidationCurrency: string;
+
+    if (request.consolidationGroupId) {
+      // Get consolidation group and member companies
+      const group = await prisma.consolidationGroup.findUnique({
+        where: { id: request.consolidationGroupId },
+        include: {
+          parentCompany: true,
+          members: {
+            where: { memberStatus: "active" },
+            include: { company: true },
+          },
+        },
+      });
+
+      if (!group) {
+        validation.errors.push(
+          `Consolidation group ${request.consolidationGroupId} not found`
+        );
+        throw new Error(validation.errors[0]);
+      }
+
+      consolidationCurrency = group.consolidationCurrency || group.parentCompany.functionalCurrency;
+
+      // Always include parent company
+      companies.push(group.parentCompany);
+
+      // Add member companies
+      for (const member of group.members) {
+        companies.push(member.company);
+      }
+
+      console.log(
+        `   📊 Consolidating ${companies.length} companies → ${consolidationCurrency}`
+      );
+    } else {
+      // Single company report
+      const company = await prisma.company.findUnique({
+        where: { id: request.companyId },
+      });
+
+      if (!company) {
+        validation.errors.push(`Company ${request.companyId} not found`);
+        throw new Error(validation.errors[0]);
+      }
+
+      companies = [company];
+      consolidationCurrency = company.functionalCurrency;
+      console.log(`   📊 Company: ${company.name} (${consolidationCurrency})`);
+    }
+
+    // Get exchange rates for both periods
+    const currentRates = await this.getExchangeRates(
+      request.periodEnd,
+      consolidationCurrency
+    );
+    const comparativeRates = request.comparativePeriodEnd
+      ? await this.getExchangeRates(
+          request.comparativePeriodEnd,
+          consolidationCurrency
+        )
+      : [];
+
+    // Generate dimensional P&L for current period
+    console.log("\n   📅 Processing current period...");
+    const currentData = await this.aggregateDimensionalData(
+      companies,
+      request.periodEnd,
+      consolidationCurrency,
+      currentRates
+    );
+
+    // Generate dimensional P&L for comparative period
+    let comparativeData:
+      | {
+          revenueByType: Map<string | null, DimensionalPLLineItem>;
+          expenseByFunction: Map<string | null, DimensionalPLLineItem>;
+        }
+      | undefined;
+
+    if (request.comparativePeriodEnd) {
+      console.log("\n   📅 Processing comparative period...");
+      comparativeData = await this.aggregateDimensionalData(
+        companies,
+        request.comparativePeriodEnd,
+        consolidationCurrency,
+        comparativeRates
+      );
+    }
+
+    // Build revenue section
+    const revenueLineItems = Array.from(
+      currentData.revenueByType.entries()
+    ).map(([dimensionValue, lineItem]) => {
+      const item = {
+        ...lineItem,
+        dimensionValue: dimensionValue || "Unclassified",
+      };
+
+      // Add comparative data if available
+      if (comparativeData) {
+        const comparativeItem = comparativeData.revenueByType.get(
+          dimensionValue
+        );
+        if (comparativeItem) {
+          item.comparativeAmount = comparativeItem.currentAmount;
+          item.variance = item.currentAmount - comparativeItem.currentAmount;
+          item.variancePercent =
+            comparativeItem.currentAmount !== 0
+              ? (item.variance / Math.abs(comparativeItem.currentAmount)) * 100
+              : 0;
+        }
+      }
+
+      return item;
+    });
+
+    // Separate unclassified from regular line items
+    const revenueUnclassified =
+      revenueLineItems.find((item) => item.dimensionValue === "Unclassified") ||
+      this.createEmptyLineItem("Unclassified");
+    const revenueRegular = revenueLineItems.filter(
+      (item) => item.dimensionValue !== "Unclassified"
+    );
+
+    // Sort revenue line items by current amount (descending)
+    revenueRegular.sort((a, b) => b.currentAmount - a.currentAmount);
+
+    const revenueSectionTotal = revenueLineItems.reduce(
+      (sum, item) => sum + item.currentAmount,
+      0
+    );
+    const comparativeRevenueSectionTotal = revenueLineItems.reduce(
+      (sum, item) => sum + (item.comparativeAmount || 0),
+      0
+    );
+
+    // Build expenses section
+    const expenseLineItems = Array.from(
+      currentData.expenseByFunction.entries()
+    ).map(([dimensionValue, lineItem]) => {
+      const item = {
+        ...lineItem,
+        dimensionValue: dimensionValue || "Unclassified",
+      };
+
+      // Add comparative data if available
+      if (comparativeData) {
+        const comparativeItem = comparativeData.expenseByFunction.get(
+          dimensionValue
+        );
+        if (comparativeItem) {
+          item.comparativeAmount = comparativeItem.currentAmount;
+          item.variance = item.currentAmount - comparativeItem.currentAmount;
+          item.variancePercent =
+            comparativeItem.currentAmount !== 0
+              ? (item.variance / Math.abs(comparativeItem.currentAmount)) * 100
+              : 0;
+        }
+      }
+
+      return item;
+    });
+
+    // Separate unclassified from regular line items
+    const expenseUnclassified =
+      expenseLineItems.find((item) => item.dimensionValue === "Unclassified") ||
+      this.createEmptyLineItem("Unclassified");
+    const expenseRegular = expenseLineItems.filter(
+      (item) => item.dimensionValue !== "Unclassified"
+    );
+
+    // Sort expense line items by current amount (descending absolute value)
+    expenseRegular.sort(
+      (a, b) => Math.abs(b.currentAmount) - Math.abs(a.currentAmount)
+    );
+
+    const expenseSectionTotal = expenseLineItems.reduce(
+      (sum, item) => sum + item.currentAmount,
+      0
+    );
+    const comparativeExpenseSectionTotal = expenseLineItems.reduce(
+      (sum, item) => sum + (item.comparativeAmount || 0),
+      0
+    );
+
+    // Calculate net income
+    const currentNetIncome = revenueSectionTotal + expenseSectionTotal; // Expenses are negative
+    const comparativeNetIncome = request.comparativePeriodEnd
+      ? comparativeRevenueSectionTotal + comparativeExpenseSectionTotal
+      : undefined;
+
+    const netIncomeVariance =
+      comparativeNetIncome !== undefined
+        ? currentNetIncome - comparativeNetIncome
+        : undefined;
+    const netIncomeVariancePercent =
+      comparativeNetIncome !== undefined && comparativeNetIncome !== 0
+        ? (netIncomeVariance! / Math.abs(comparativeNetIncome)) * 100
+        : undefined;
+
+    // Reconcile with trial balance
+    console.log("\n   🔍 Reconciling with trial balance...");
+    const reconciliation = await this.reconcileWithTrialBalance(
+      request.consolidationGroupId || request.companyId!,
+      request.periodEnd,
+      revenueSectionTotal,
+      Math.abs(expenseSectionTotal),
+      !!request.consolidationGroupId
+    );
+
+    // Add warnings for unclassified items
+    if (revenueUnclassified.currentAmount !== 0) {
+      validation.warnings.push(
+        `Revenue has ${Math.abs(revenueUnclassified.currentAmount).toFixed(
+          2
+        )} ${consolidationCurrency} in unclassified items (missing revenueType)`
+      );
+    }
+    if (expenseUnclassified.currentAmount !== 0) {
+      validation.warnings.push(
+        `Expenses have ${Math.abs(expenseUnclassified.currentAmount).toFixed(
+          2
+        )} ${consolidationCurrency} in unclassified items (missing expenseFunction)`
+      );
+    }
+
+    // Add reconciliation warnings
+    if (!reconciliation.isReconciled) {
+      validation.warnings.push(
+        `Revenue variance: ${reconciliation.revenueVariance.toFixed(
+          2
+        )} - Some transactions may be untagged or incorrectly classified`
+      );
+      validation.warnings.push(
+        `Expense variance: ${reconciliation.expenseVariance.toFixed(
+          2
+        )} - Some transactions may be untagged or incorrectly classified`
+      );
+    }
+
+    console.log("   ✅ Dimensional P&L generation complete\n");
+
+    return {
+      consolidationGroupId: request.consolidationGroupId,
+      companyId: request.companyId,
+      periodEnd: request.periodEnd,
+      comparativePeriodEnd: request.comparativePeriodEnd,
+      consolidationCurrency,
+      generatedAt: new Date().toISOString(),
+      sections: {
+        revenue: {
+          sectionName: "Revenue",
+          lineItems: revenueRegular,
+          unclassified: revenueUnclassified,
+          sectionTotal: revenueSectionTotal,
+          comparativeSectionTotal: request.comparativePeriodEnd
+            ? comparativeRevenueSectionTotal
+            : undefined,
+        },
+        expenses: {
+          sectionName: "Expenses",
+          lineItems: expenseRegular,
+          unclassified: expenseUnclassified,
+          sectionTotal: expenseSectionTotal,
+          comparativeSectionTotal: request.comparativePeriodEnd
+            ? comparativeExpenseSectionTotal
+            : undefined,
+        },
+      },
+      netIncome: {
+        current: currentNetIncome,
+        comparative: comparativeNetIncome,
+        variance: netIncomeVariance,
+        variancePercent: netIncomeVariancePercent,
+      },
+      reconciliation,
+      validation,
+    };
+  }
+
+  /**
+   * Aggregate dimensional data for all companies
+   */
+  private async aggregateDimensionalData(
+    companies: any[],
+    periodEnd: string,
+    consolidationCurrency: string,
+    exchangeRates: GlobalExchangeRate[]
+  ): Promise<{
+    revenueByType: Map<string | null, DimensionalPLLineItem>;
+    expenseByFunction: Map<string | null, DimensionalPLLineItem>;
+  }> {
+    const revenueByType = new Map<string | null, DimensionalPLLineItem>();
+    const expenseByFunction = new Map<string | null, DimensionalPLLineItem>();
+
+    for (const company of companies) {
+      console.log(`      📌 Processing ${company.name}...`);
+
+      // Get revenue data grouped by revenueType
+      const revenueData = await this.getDimensionalBalancesMonthly(
+        company.id,
+        "revenueType",
+        "Revenue",
+        periodEnd
+      );
+
+      // Translate and aggregate revenue
+      for (const [dimensionValue, monthlyBalances] of revenueData.entries()) {
+        const translated = translateBalanceMonthly(
+          monthlyBalances,
+          company.functionalCurrency,
+          consolidationCurrency,
+          exchangeRates,
+          company.name
+        );
+
+        // Revenue normal balance is credit (positive)
+        const amount = translated.credit - translated.debit;
+
+        // Add to aggregated data
+        if (!revenueByType.has(dimensionValue)) {
+          revenueByType.set(dimensionValue, {
+            dimensionValue: dimensionValue || "Unclassified",
+            currentAmount: 0,
+            companyBreakdown: [],
+          });
+        }
+
+        const lineItem = revenueByType.get(dimensionValue)!;
+        lineItem.currentAmount += amount;
+        lineItem.companyBreakdown.push({
+          companyId: company.id,
+          companyName: company.name,
+          originalCurrency: company.functionalCurrency,
+          originalAmount:
+            monthlyBalances.reduce((sum, m) => sum + m.credit - m.debit, 0),
+          effectiveExchangeRate: translated.exchangeRate,
+          translatedAmount: amount,
+          monthlyDetails: translated.monthlyDetails.map((m) => ({
+            month: m.month,
+            rate: m.rate,
+            amount: m.credit - m.debit,
+          })),
+        });
+      }
+
+      // Get expense data grouped by expenseFunction
+      const expenseData = await this.getDimensionalBalancesMonthly(
+        company.id,
+        "expenseFunction",
+        "Expense",
+        periodEnd
+      );
+
+      // Translate and aggregate expenses
+      for (const [dimensionValue, monthlyBalances] of expenseData.entries()) {
+        const translated = translateBalanceMonthly(
+          monthlyBalances,
+          company.functionalCurrency,
+          consolidationCurrency,
+          exchangeRates,
+          company.name
+        );
+
+        // Expense normal balance is debit (negative in P&L)
+        const amount = -(translated.debit - translated.credit);
+
+        // Add to aggregated data
+        if (!expenseByFunction.has(dimensionValue)) {
+          expenseByFunction.set(dimensionValue, {
+            dimensionValue: dimensionValue || "Unclassified",
+            currentAmount: 0,
+            companyBreakdown: [],
+          });
+        }
+
+        const lineItem = expenseByFunction.get(dimensionValue)!;
+        lineItem.currentAmount += amount;
+        lineItem.companyBreakdown.push({
+          companyId: company.id,
+          companyName: company.name,
+          originalCurrency: company.functionalCurrency,
+          originalAmount: -(
+            monthlyBalances.reduce((sum, m) => sum + m.debit - m.credit, 0)
+          ),
+          effectiveExchangeRate: translated.exchangeRate,
+          translatedAmount: amount,
+          monthlyDetails: translated.monthlyDetails.map((m) => ({
+            month: m.month,
+            rate: m.rate,
+            amount: -(m.debit - m.credit),
+          })),
+        });
+      }
+    }
+
+    return { revenueByType, expenseByFunction };
+  }
+
+  /**
+   * Get dimensional balances with monthly breakdown for a company
+   * Returns Map of dimension value → monthly balances
+   */
+  private async getDimensionalBalancesMonthly(
+    companyId: string,
+    dimensionType: "expenseFunction" | "revenueType",
+    accountCategory: "Revenue" | "Expense",
+    periodEnd: string
+  ): Promise<Map<string | null, MonthlyBalance[]>> {
+    // Calculate period start (January 1st of the period year)
+    const [year] = periodEnd.split("-");
+    const periodStart = `${year}-01-01`;
+    const periodEndDate = `${periodEnd}-31`; // Last day of month
+
+    console.log(
+      `         🔍 Querying ${dimensionType} for ${accountCategory} accounts...`
+    );
+
+    // Use raw SQL for performance - group by dimension AND month
+    const dimensionField =
+      dimensionType === "expenseFunction"
+        ? 'tl."expenseFunction"::TEXT'
+        : 'tl."revenueType"';
+
+    const accountTypeFilter =
+      accountCategory === "Revenue"
+        ? "a.\"accountType\" = 'Revenue'"
+        : "(a.\"accountType\" = 'Expense' OR a.\"accountType\" = 'Cost of Revenue')";
+
+    // Use $queryRawUnsafe for the entire query to properly handle dynamic SQL parts
+    const query = `
+      SELECT
+        ${dimensionField} as "dimensionValue",
+        TO_CHAR(TO_DATE(ft."transactionDate", 'YYYY-MM-DD'), 'YYYY-MM') as month,
+        SUM(COALESCE(tl."debitAmountFunctional", 0))::TEXT as debit,
+        SUM(COALESCE(tl."creditAmountFunctional", 0))::TEXT as credit
+      FROM transaction_lines tl
+      JOIN financial_transactions ft ON tl."transactionId" = ft.id
+      JOIN accounts a ON tl."accountId" = a.id
+      WHERE ft."companyId" = '${companyId}'
+        AND ft."transactionDate" >= '${periodStart}'
+        AND ft."transactionDate" <= '${periodEndDate}'
+        AND ft."isPosted" = true
+        AND ${accountTypeFilter}
+      GROUP BY "dimensionValue", month
+      ORDER BY month, "dimensionValue"
+    `;
+
+    const results: Array<{
+      dimensionValue: string | null;
+      month: string;
+      debit: string;
+      credit: string;
+    }> = await prisma.$queryRawUnsafe(query);
+
+    // Group results by dimension value
+    const dimensionMap = new Map<string | null, MonthlyBalance[]>();
+
+    for (const row of results) {
+      const dimensionValue = row.dimensionValue;
+      if (!dimensionMap.has(dimensionValue)) {
+        dimensionMap.set(dimensionValue, []);
+      }
+
+      dimensionMap.get(dimensionValue)!.push({
+        month: row.month,
+        debit: parseFloat(row.debit),
+        credit: parseFloat(row.credit),
+      });
+    }
+
+    console.log(
+      `         ✅ Found ${dimensionMap.size} distinct ${dimensionType} values`
+    );
+
+    return dimensionMap;
+  }
+
+  /**
+   * Reconcile dimensional P&L with trial balance
+   */
+  private async reconcileWithTrialBalance(
+    entityId: string,
+    period: string,
+    dimensionalRevenue: number,
+    dimensionalExpenses: number,
+    isGroup: boolean
+  ): Promise<ReconciliationResult> {
+    console.log("      🔍 Fetching trial balance for reconciliation...");
+
+    let trialBalanceRevenue = 0;
+    let trialBalanceExpenses = 0;
+
+    if (isGroup) {
+      // Get consolidated trial balance
+      const tbService = new ConsolidatedTrialBalanceService();
+      const tbResult = await tbService.generateConsolidatedTB(entityId, period);
+
+      // Sum revenue and expense totals from trial balance
+      for (const entry of tbResult.trialBalance) {
+        if (entry.accountType === "Revenue") {
+          trialBalanceRevenue += entry.netBalance; // Revenue is credit balance (positive)
+        } else if (
+          entry.accountType === "Expense" ||
+          entry.accountType === "Cost of Revenue"
+        ) {
+          trialBalanceExpenses += Math.abs(entry.netBalance); // Expense is debit balance
+        }
+      }
+    } else {
+      // Get company trial balance
+      // Query transaction lines for the period
+      const [year] = period.split("-");
+      const periodStart = `${year}-01-01`;
+      const periodEndDate = `${period}-31`;
+
+      const revenueTotal: Array<{ sum: string }> = await prisma.$queryRaw`
+        SELECT
+          SUM(COALESCE(tl."creditAmountFunctional", 0) - COALESCE(tl."debitAmountFunctional", 0))::TEXT as sum
+        FROM transaction_lines tl
+        JOIN financial_transactions ft ON tl."transactionId" = ft.id
+        JOIN accounts a ON tl."accountId" = a.id
+        WHERE ft."companyId" = ${entityId}
+          AND ft."transactionDate" >= ${periodStart}
+          AND ft."transactionDate" <= ${periodEndDate}
+          AND ft."isPosted" = true
+          AND a."accountType" = 'Revenue'
+      `;
+
+      const expenseTotal: Array<{ sum: string }> = await prisma.$queryRaw`
+        SELECT
+          SUM(COALESCE(tl."debitAmountFunctional", 0) - COALESCE(tl."creditAmountFunctional", 0))::TEXT as sum
+        FROM transaction_lines tl
+        JOIN financial_transactions ft ON tl."transactionId" = ft.id
+        JOIN accounts a ON tl."accountId" = a.id
+        WHERE ft."companyId" = ${entityId}
+          AND ft."transactionDate" >= ${periodStart}
+          AND ft."transactionDate" <= ${periodEndDate}
+          AND ft."isPosted" = true
+          AND (a."accountType" = 'Expense' OR a."accountType" = 'Cost of Revenue')
+      `;
+
+      trialBalanceRevenue = parseFloat(revenueTotal[0]?.sum || "0");
+      trialBalanceExpenses = parseFloat(expenseTotal[0]?.sum || "0");
+    }
+
+    // Calculate variances
+    const revenueVariance = Math.abs(trialBalanceRevenue - dimensionalRevenue);
+    const expenseVariance = Math.abs(trialBalanceExpenses - dimensionalExpenses);
+
+    // Consider reconciled if variance < 0.01 (1 cent)
+    const isReconciled = revenueVariance < 0.01 && expenseVariance < 0.01;
+
+    console.log(
+      `         TB Revenue: ${trialBalanceRevenue.toFixed(
+        2
+      )} vs Dimensional: ${dimensionalRevenue.toFixed(2)} (variance: ${revenueVariance.toFixed(2)})`
+    );
+    console.log(
+      `         TB Expenses: ${trialBalanceExpenses.toFixed(
+        2
+      )} vs Dimensional: ${dimensionalExpenses.toFixed(2)} (variance: ${expenseVariance.toFixed(2)})`
+    );
+    console.log(
+      `         ${isReconciled ? "✅ Reconciled" : "⚠️ Variance detected"}`
+    );
+
+    return {
+      trialBalanceRevenue,
+      trialBalanceExpenses,
+      dimensionalRevenue,
+      dimensionalExpenses,
+      revenueVariance,
+      expenseVariance,
+      isReconciled,
+    };
+  }
+
+  /**
+   * Get unclassified transactions (transactions missing dimension tags)
+   */
+  async getUnclassifiedTransactions(
+    request: DimensionalPLRequest,
+    category: "Revenue" | "Expense"
+  ): Promise<UnclassifiedTransaction[]> {
+    console.log(
+      `\n   🔍 Fetching unclassified ${category.toLowerCase()} transactions...`
+    );
+
+    let companies: any[] = [];
+    const [year] = request.periodEnd.split("-");
+    const periodStart = `${year}-01-01`;
+    const periodEndDate = `${request.periodEnd}-31`;
+
+    // Get companies
+    if (request.consolidationGroupId) {
+      const group = await prisma.consolidationGroup.findUnique({
+        where: { id: request.consolidationGroupId },
+        include: {
+          parentCompany: true,
+          members: {
+            where: { memberStatus: "active" },
+            include: { company: true },
+          },
+        },
+      });
+
+      if (!group) throw new Error("Consolidation group not found");
+
+      companies.push(group.parentCompany);
+      for (const member of group.members) {
+        companies.push(member.company);
+      }
+    } else if (request.companyId) {
+      const company = await prisma.company.findUnique({
+        where: { id: request.companyId },
+      });
+      if (!company) throw new Error("Company not found");
+      companies.push(company);
+    }
+
+    const unclassifiedTransactions: UnclassifiedTransaction[] = [];
+
+    for (const company of companies) {
+      const dimensionField =
+        category === "Expense" ? 'tl."expenseFunction"' : 'tl."revenueType"';
+      const accountTypeFilter =
+        category === "Revenue"
+          ? "a.\"accountType\" = 'Revenue'"
+          : "(a.\"accountType\" = 'Expense' OR a.\"accountType\" = 'Cost of Revenue')";
+
+      // Debug: Check all dimension values and their counts
+      const debugQuery = `
+        SELECT
+          ${dimensionField}::TEXT as "dimension",
+          COUNT(*) as "count",
+          SUM(COALESCE(tl."debitAmountFunctional", 0))::TEXT as "totalDebit",
+          SUM(COALESCE(tl."creditAmountFunctional", 0))::TEXT as "totalCredit"
+        FROM transaction_lines tl
+        JOIN financial_transactions ft ON tl."transactionId" = ft.id
+        JOIN accounts a ON tl."accountId" = a.id
+        WHERE ft."companyId" = '${company.id}'
+          AND ft."transactionDate" >= '${periodStart}'
+          AND ft."transactionDate" <= '${periodEndDate}'
+          AND ft."isPosted" = true
+          AND ${accountTypeFilter}
+        GROUP BY ${dimensionField}::TEXT
+        ORDER BY "dimension" NULLS FIRST
+      `;
+
+      const debugResults: Array<{
+        dimension: string | null;
+        count: string;
+        totalDebit: string;
+        totalCredit: string;
+      }> = await prisma.$queryRawUnsafe(debugQuery);
+
+      console.log(`         🔍 Debug: Dimension values for ${company.name} (${category}):`);
+      for (const row of debugResults) {
+        const debit = parseFloat(row.totalDebit);
+        const credit = parseFloat(row.totalCredit);
+        const net = category === "Expense" ? debit - credit : credit - debit;
+        console.log(`            - ${row.dimension || 'NULL'}: ${row.count} lines, Net: ${net.toFixed(2)}`);
+      }
+
+      const query = `
+        SELECT
+          ft.id as "transactionId",
+          ft."transactionDate",
+          a."accountCode",
+          a."accountName",
+          ft.description,
+          COALESCE(tl."debitAmountFunctional", 0)::TEXT as debit,
+          COALESCE(tl."creditAmountFunctional", 0)::TEXT as credit,
+          '${company.id}' as "companyId",
+          '${company.name}' as "companyName",
+          ${dimensionField}::TEXT as "dimensionCheck"
+        FROM transaction_lines tl
+        JOIN financial_transactions ft ON tl."transactionId" = ft.id
+        JOIN accounts a ON tl."accountId" = a.id
+        WHERE ft."companyId" = '${company.id}'
+          AND ft."transactionDate" >= '${periodStart}'
+          AND ft."transactionDate" <= '${periodEndDate}'
+          AND ft."isPosted" = true
+          AND ${accountTypeFilter}
+          AND ${dimensionField} IS NULL
+        ORDER BY ft."transactionDate", ft.id
+      `;
+
+      console.log(`         📝 Query for ${company.name}:`, query);
+
+      const results: Array<{
+        transactionId: string;
+        transactionDate: string;
+        accountCode: string;
+        accountName: string;
+        description: string;
+        debit: string;
+        credit: string;
+        companyId: string;
+        companyName: string;
+        dimensionCheck: string | null;
+      }> = await prisma.$queryRawUnsafe(query);
+
+      console.log(`         📊 Found ${results.length} rows for ${company.name}`);
+
+      for (const row of results) {
+        const debit = parseFloat(row.debit);
+        const credit = parseFloat(row.credit);
+        const netAmount =
+          category === "Expense" ? debit - credit : credit - debit;
+
+        unclassifiedTransactions.push({
+          transactionId: row.transactionId,
+          transactionDate: row.transactionDate,
+          accountCode: row.accountCode,
+          accountName: row.accountName,
+          description: row.description || "",
+          debit,
+          credit,
+          netAmount,
+          companyId: row.companyId,
+          companyName: row.companyName,
+        });
+      }
+    }
+
+    console.log(
+      `      ✅ Found ${unclassifiedTransactions.length} unclassified ${category.toLowerCase()} transaction lines`
+    );
+
+    return unclassifiedTransactions;
+  }
+
+  /**
+   * Get exchange rates for a period
+   */
+  private async getExchangeRates(
+    period: string,
+    baseCurrency: string
+  ): Promise<GlobalExchangeRate[]> {
+    const ytdPeriods = getYTDPeriods(period);
+
+    console.log(
+      `      💱 Fetching exchange rates for YTD periods: ${ytdPeriods.join(", ")}`
+    );
+
+    const rates = await prisma.globalExchangeRate.findMany({
+      where: {
+        period: { in: ytdPeriods },
+        isActive: true,
+      },
+      orderBy: {
+        period: "desc",
+      },
+    });
+
+    console.log(`      ✅ Found ${rates.length} exchange rates`);
+
+    return rates;
+  }
+
+  /**
+   * Create an empty line item (for unclassified when no data exists)
+   */
+  private createEmptyLineItem(dimensionValue: string): DimensionalPLLineItem {
+    return {
+      dimensionValue,
+      currentAmount: 0,
+      companyBreakdown: [],
+    };
+  }
+}

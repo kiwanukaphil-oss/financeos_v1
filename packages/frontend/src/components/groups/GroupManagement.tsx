@@ -248,6 +248,62 @@ const GroupManagement = () => {
 
       const result = await response.json();
 
+      // Also generate dimensional P&L for the same period
+      console.log("📊 Generating dimensional P&L...");
+      console.log("   Group ID:", showConsolidationModal.id);
+      console.log("   Period:", period);
+
+      // Convert period to YYYY-MM format for dimensional P&L API
+      let periodEnd = period;
+      if (/^\d{4}$/.test(period)) {
+        // Yearly format "2025" -> "2025-12" (December)
+        periodEnd = `${period}-12`;
+      } else if (/^\d{4}-Q[1-4]$/.test(period)) {
+        // Quarterly format "2025-Q4" -> last month of quarter
+        const [year, qStr] = period.split("-");
+        const quarter = parseInt(qStr.substring(1));
+        const lastMonth = quarter * 3;
+        periodEnd = `${year}-${lastMonth.toString().padStart(2, "0")}`;
+      }
+      // else: already in YYYY-MM format or will be validated by API
+
+      console.log("   Period End (converted):", periodEnd);
+
+      let dimensionalPL = null;
+      try {
+        const plResponse = await fetch(
+          `${API_URL}/api/fs-templates/dimensional-pl/generate`,
+          {
+            method: "POST",
+            headers: getAuthHeaders(),
+            body: JSON.stringify({
+              consolidationGroupId: showConsolidationModal.id,
+              periodEnd: periodEnd,
+            }),
+          }
+        );
+
+        console.log("   P&L Response status:", plResponse.status);
+
+        if (plResponse.ok) {
+          const plData = await plResponse.json();
+          console.log("   P&L Data received:", plData);
+          if (plData.success) {
+            dimensionalPL = plData.report;
+            console.log("✅ Dimensional P&L generated successfully");
+            console.log("   P&L Report:", dimensionalPL);
+          } else {
+            console.warn("⚠️ P&L generation failed:", plData.message);
+          }
+        } else {
+          const errorText = await plResponse.text();
+          console.error("⚠️ P&L API error:", plResponse.status, errorText);
+        }
+      } catch (plError) {
+        console.error("⚠️ Failed to generate dimensional P&L:", plError);
+        // Continue even if P&L fails - don't block consolidation results
+      }
+
       // Store the consolidation results with group ID for matching
       const consolidationResult: ConsolidationResult = {
         groupId: showConsolidationModal.id,
@@ -265,9 +321,13 @@ const GroupManagement = () => {
         participatingCompanies: result.consolidation?.companyBreakdown || [],
         eliminationEntries: result.consolidation?.eliminationEntries || [],
         currencyTranslations: result.consolidation?.exchangeRateUsed || [],
+        dimensionalPL: dimensionalPL, // Add dimensional P&L to results
         warnings: result.warnings || [],
         errors: result.errors || [],
       };
+
+      console.log("📦 Consolidation Result created with dimensionalPL:", !!dimensionalPL);
+      console.log("📦 Full consolidation result:", consolidationResult);
 
       setConsolidationResults(consolidationResult);
       setShowConsolidationModal(null);

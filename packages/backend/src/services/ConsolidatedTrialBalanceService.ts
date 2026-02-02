@@ -1,5 +1,11 @@
 import prisma from "../config/database";
 import { FinancialReportingService } from "./reporting/FinancialReportingService";
+import {
+  translateBalanceMonthly,
+  getYTDPeriods,
+  type MonthlyBalance,
+  type TranslatedBalance,
+} from "./reporting/MonthlyFXTranslator";
 
 export interface ConsolidatedTBEntry {
   accountCode: string;
@@ -243,7 +249,7 @@ export class ConsolidatedTrialBalanceService {
             }
 
             // Translate using month-by-month rates
-            const translated = this.translateBalanceMonthly(
+            const translated = translateBalanceMonthly(
               monthlyBalance.monthlyBalances,
               company.functionalCurrency,
               consolidationCurrency,
@@ -1003,7 +1009,7 @@ export class ConsolidatedTrialBalanceService {
    */
   private async getExchangeRates(period: string, baseCurrency: string) {
     // Get all YTD periods (months from Jan to selected period)
-    const ytdPeriods = this.getYTDPeriods(period);
+    const ytdPeriods = getYTDPeriods(period);
 
     console.log(`   💱 Fetching exchange rates for YTD periods: ${ytdPeriods.join(', ')}`);
 
@@ -1161,41 +1167,6 @@ export class ConsolidatedTrialBalanceService {
   }
 
   /**
-   * Get all YTD periods (months) from January to the selected period
-   * Used for fetching exchange rates for month-by-month P&L translation
-   */
-  private getYTDPeriods(period: string): string[] {
-    // For yearly "2025" - return all 12 months
-    if (/^\d{4}$/.test(period)) {
-      const year = period;
-      return Array.from({ length: 12 }, (_, i) =>
-        `${year}-${(i + 1).toString().padStart(2, '0')}`
-      );
-    }
-
-    // For quarterly "2025-Q2" - return months from Jan to end of quarter
-    if (/^\d{4}-Q[1-4]$/.test(period)) {
-      const [year, qStr] = period.split('-');
-      const q = parseInt(qStr.substring(1), 10);
-      const endMonth = q * 3;
-      return Array.from({ length: endMonth }, (_, i) =>
-        `${year}-${(i + 1).toString().padStart(2, '0')}`
-      );
-    }
-
-    // For monthly "2025-03" - return months from Jan to that month
-    if (/^\d{4}-\d{2}$/.test(period)) {
-      const [year, monthStr] = period.split('-');
-      const month = parseInt(monthStr, 10);
-      return Array.from({ length: month }, (_, i) =>
-        `${year}-${(i + 1).toString().padStart(2, '0')}`
-      );
-    }
-
-    return [period];
-  }
-
-  /**
    * Get company account balance with monthly breakdown for P&L YTD translation
    * Each month's balance can then be translated at that month's average rate (IFRS compliant)
    */
@@ -1275,99 +1246,6 @@ export class ConsolidatedTrialBalanceService {
     }
 
     return { monthlyBalances, accountExists: true };
-  }
-
-  /**
-   * Translate P&L balance using month-by-month translation (IFRS/IAS 21 compliant)
-   * Each month's balance is translated at that month's average rate, then summed
-   */
-  private translateBalanceMonthly(
-    monthlyBalances: Array<{ month: string; debit: number; credit: number }>,
-    fromCurrency: string,
-    toCurrency: string,
-    exchangeRates: any[],
-    companyName: string
-  ): {
-    debit: number;
-    credit: number;
-    exchangeRate: number; // Effective weighted average rate
-    rateType: string;
-    monthlyDetails: Array<{ month: string; rate: number; debit: number; credit: number }>;
-  } {
-    if (fromCurrency === toCurrency) {
-      const totalDebit = monthlyBalances.reduce((sum, m) => sum + m.debit, 0);
-      const totalCredit = monthlyBalances.reduce((sum, m) => sum + m.credit, 0);
-      return {
-        debit: totalDebit,
-        credit: totalCredit,
-        exchangeRate: 1.0,
-        rateType: 'none',
-        monthlyDetails: monthlyBalances.map(m => ({ month: m.month, rate: 1.0, debit: m.debit, credit: m.credit })),
-      };
-    }
-
-    let totalTranslatedDebit = 0;
-    let totalTranslatedCredit = 0;
-    let totalOriginalAmount = 0;
-    let totalTranslatedAmount = 0;
-    const monthlyDetails: Array<{ month: string; rate: number; debit: number; credit: number }> = [];
-
-    for (const monthBalance of monthlyBalances) {
-      // Skip months with no activity
-      if (monthBalance.debit === 0 && monthBalance.credit === 0) {
-        continue;
-      }
-
-      // Find average rate for this specific month
-      const rate = exchangeRates.find(
-        (r) =>
-          r.rateType === 'average' &&
-          r.period === monthBalance.month &&
-          ((r.fromCurrency === fromCurrency && r.toCurrency === toCurrency) ||
-           (r.fromCurrency === toCurrency && r.toCurrency === fromCurrency))
-      );
-
-      let exchangeRate = 1.0;
-      if (rate) {
-        exchangeRate = rate.fromCurrency === fromCurrency
-          ? Number(rate.exchangeRate)
-          : 1 / Number(rate.exchangeRate);
-        console.log(`      📅 ${monthBalance.month}: ${fromCurrency}→${toCurrency} avg rate = ${exchangeRate.toFixed(6)}`);
-      } else {
-        console.warn(`      ⚠️  Missing average rate for ${fromCurrency}→${toCurrency} in ${monthBalance.month} for ${companyName}, using 1.0`);
-      }
-
-      const translatedDebit = monthBalance.debit * exchangeRate;
-      const translatedCredit = monthBalance.credit * exchangeRate;
-
-      totalTranslatedDebit += translatedDebit;
-      totalTranslatedCredit += translatedCredit;
-
-      // Track for weighted average calculation
-      const monthAmount = monthBalance.debit + monthBalance.credit;
-      totalOriginalAmount += monthAmount;
-      totalTranslatedAmount += monthAmount * exchangeRate;
-
-      monthlyDetails.push({
-        month: monthBalance.month,
-        rate: exchangeRate,
-        debit: translatedDebit,
-        credit: translatedCredit,
-      });
-    }
-
-    // Calculate effective weighted average rate
-    const effectiveRate = totalOriginalAmount > 0
-      ? totalTranslatedAmount / totalOriginalAmount
-      : 1.0;
-
-    return {
-      debit: totalTranslatedDebit,
-      credit: totalTranslatedCredit,
-      exchangeRate: effectiveRate,
-      rateType: 'monthly-average',
-      monthlyDetails,
-    };
   }
 
   /**

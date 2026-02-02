@@ -116,6 +116,7 @@ export interface ConsolidationResult {
   participatingCompanies: string[];
   eliminationEntries?: any[];
   currencyTranslations?: any[];
+  dimensionalPL?: any; // Dimensional P&L report data
   warnings?: string[];
   errors?: string[];
 }

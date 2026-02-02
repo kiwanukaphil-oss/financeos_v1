@@ -24,8 +24,9 @@ import IncomeStatementTab from "./tabs/IncomeStatementTab";
 import CashFlowTab from "./tabs/CashFlowTab";
 import EquityStatementTab from "./tabs/EquityStatementTab";
 import TemplatesTab from "./tabs/TemplatesTab";
+import DimensionalPLTab from "./tabs/DimensionalPLTab";
 
-type FSTab = "trial-balance" | "balance-sheet" | "income-statement" | "cash-flow" | "equity" | "templates";
+type FSTab = "trial-balance" | "balance-sheet" | "income-statement" | "cash-flow" | "equity" | "templates" | "dimensional-pl";
 type View = "entity-type-selection" | "group-selection" | "company-selection" | "fs-workspace";
 type EntityType = "group" | "company";
 
@@ -168,6 +169,12 @@ const FinancialStatementsPage: React.FC = () => {
       description: "Profit and loss statement",
     },
     {
+      id: "dimensional-pl" as FSTab,
+      name: "Dimensional P&L",
+      icon: PieChart,
+      description: "P&L by expense function & revenue type",
+    },
+    {
       id: "cash-flow" as FSTab,
       name: "Cash Flow",
       icon: Wallet,
@@ -272,6 +279,8 @@ const FinancialStatementsPage: React.FC = () => {
         return <BalanceSheetTab {...commonProps} />;
       case "income-statement":
         return <IncomeStatementTab {...commonProps} />;
+      case "dimensional-pl":
+        return <DimensionalPLTab {...commonProps} />;
       case "cash-flow":
         return <CashFlowTab {...commonProps} />;
       case "equity":

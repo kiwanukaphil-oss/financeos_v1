@@ -6,12 +6,14 @@ import { FSTemplateType, FSLineItemType, FSTemplateScope } from "@prisma/client"
 import { FSTemplateService } from "../services/financial-statements/FSTemplateService";
 import { FSGeneratorService } from "../services/financial-statements/FSGeneratorService";
 import { ConsolidatedTrialBalanceService } from "../services/ConsolidatedTrialBalanceService";
+import { DimensionalPLService } from "../services/reporting/DimensionalPLService";
 import prisma from "../config/database";
 
 const router = Router();
 const fsTemplateService = new FSTemplateService();
 const fsGeneratorService = new FSGeneratorService();
 const consolidatedTBService = new ConsolidatedTrialBalanceService();
+const dimensionalPLService = new DimensionalPLService();
 
 // Simple authentication placeholder
 const authenticateUser = (req: Request, res: Response, next: any) => {
@@ -1061,6 +1063,148 @@ router.post("/statements/generate", authenticateUser, async (req: Request, res: 
     res.status(500).json({
       success: false,
       message: error.message || "Failed to generate statement",
+    });
+  }
+});
+
+/**
+ * POST /api/fs-templates/dimensional-pl/generate
+ * Generate dimensional P&L report (by expenseFunction and revenueType)
+ *
+ * Body:
+ * - consolidationGroupId or companyId (required)
+ * - periodEnd: YYYY-MM (required)
+ * - comparativePeriodEnd: YYYY-MM (optional)
+ */
+router.post("/dimensional-pl/generate", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const {
+      consolidationGroupId,
+      companyId,
+      periodEnd,
+      comparativePeriodEnd,
+    } = req.body;
+
+    // Validation
+    if (!consolidationGroupId && !companyId) {
+      return res.status(400).json({
+        success: false,
+        message: "Either consolidationGroupId or companyId is required",
+      });
+    }
+
+    if (!periodEnd) {
+      return res.status(400).json({
+        success: false,
+        message: "periodEnd is required (format: YYYY-MM)",
+      });
+    }
+
+    // Validate period format
+    if (!/^\d{4}-\d{2}$/.test(periodEnd)) {
+      return res.status(400).json({
+        success: false,
+        message: "periodEnd must be in format YYYY-MM",
+      });
+    }
+
+    if (comparativePeriodEnd && !/^\d{4}-\d{2}$/.test(comparativePeriodEnd)) {
+      return res.status(400).json({
+        success: false,
+        message: "comparativePeriodEnd must be in format YYYY-MM",
+      });
+    }
+
+    // Generate dimensional P&L
+    const report = await dimensionalPLService.generateDimensionalPL({
+      consolidationGroupId,
+      companyId,
+      periodEnd,
+      comparativePeriodEnd,
+    });
+
+    res.json({
+      success: true,
+      report,
+    });
+  } catch (error: any) {
+    console.error("Error generating dimensional P&L:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to generate dimensional P&L",
+      error: process.env.NODE_ENV === "development" ? error.stack : undefined,
+    });
+  }
+});
+
+/**
+ * POST /api/fs-templates/dimensional-pl/unclassified
+ * Get unclassified transactions (missing dimension tags)
+ *
+ * Body:
+ * - consolidationGroupId or companyId (required)
+ * - periodEnd: YYYY-MM (required)
+ * - category: "Revenue" or "Expense" (required)
+ */
+router.post("/dimensional-pl/unclassified", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const {
+      consolidationGroupId,
+      companyId,
+      periodEnd,
+      category,
+    } = req.body;
+
+    // Validation
+    if (!consolidationGroupId && !companyId) {
+      return res.status(400).json({
+        success: false,
+        message: "Either consolidationGroupId or companyId is required",
+      });
+    }
+
+    if (!periodEnd) {
+      return res.status(400).json({
+        success: false,
+        message: "periodEnd is required (format: YYYY-MM)",
+      });
+    }
+
+    if (!/^\d{4}-\d{2}$/.test(periodEnd)) {
+      return res.status(400).json({
+        success: false,
+        message: "periodEnd must be in format YYYY-MM",
+      });
+    }
+
+    if (!category || !["Revenue", "Expense"].includes(category)) {
+      return res.status(400).json({
+        success: false,
+        message: "category must be either 'Revenue' or 'Expense'",
+      });
+    }
+
+    // Get unclassified transactions
+    const transactions = await dimensionalPLService.getUnclassifiedTransactions(
+      {
+        consolidationGroupId,
+        companyId,
+        periodEnd,
+      },
+      category as "Revenue" | "Expense"
+    );
+
+    res.json({
+      success: true,
+      transactions,
+      count: transactions.length,
+    });
+  } catch (error: any) {
+    console.error("Error fetching unclassified transactions:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to fetch unclassified transactions",
+      error: process.env.NODE_ENV === "development" ? error.stack : undefined,
     });
   }
 });

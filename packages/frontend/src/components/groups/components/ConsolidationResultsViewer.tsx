@@ -39,6 +39,7 @@ import {
 } from "recharts";
 import { ConsolidationResult } from "../types/group.types";
 import { ConsolidatedTBViewer } from "./ConsolidatedTBViewer";
+import { StructuredPLViewer } from "./StructuredPLViewer";
 import { API_URL, getAuthHeaders } from "../../../services/api";
 
 interface ConsolidationResultsViewerProps {
@@ -54,7 +55,7 @@ export const ConsolidationResultsViewer: React.FC<
     new Set()
   );
   const [activeTab, setActiveTab] = useState<
-    "overview" | "companies" | "eliminations" | "currencies" | "trialbalance"
+    "overview" | "companies" | "eliminations" | "currencies" | "trialbalance" | "pl"
   >("overview");
   const [tbData, setTbData] = useState<any>(null);
   const [tbLoading, setTbLoading] = useState(true);
@@ -275,6 +276,7 @@ export const ConsolidationResultsViewer: React.FC<
           <div className="flex space-x-1">
             {[
               { key: "overview", label: "Overview", icon: BarChart3 },
+              { key: "pl", label: "P&L Statement", icon: TrendingUp },
               { key: "trialbalance", label: "Trial Balance", icon: FileSpreadsheet },
               { key: "companies", label: "Company Breakdown", icon: Building2 },
               {
@@ -687,6 +689,25 @@ export const ConsolidationResultsViewer: React.FC<
                 <div className="text-center py-12 text-gray-500">
                   <Building2 className="h-12 w-12 mx-auto mb-3 text-gray-300" />
                   <p className="text-sm">No company data available</p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* P&L Statement Tab */}
+          {activeTab === "pl" && (
+            <div className="p-6">
+              {result.dimensionalPL ? (
+                <StructuredPLViewer dimensionalPL={result.dimensionalPL} />
+              ) : (
+                <div className="text-center py-12 bg-white rounded-lg border border-gray-200">
+                  <TrendingUp className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+                  <p className="text-gray-600">
+                    Dimensional P&L data not available for this consolidation
+                  </p>
+                  <p className="text-sm text-gray-500 mt-2">
+                    Run consolidation again to generate P&L data
+                  </p>
                 </div>
               )}
             </div>
