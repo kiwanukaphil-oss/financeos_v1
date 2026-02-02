@@ -1210,6 +1210,130 @@ router.post("/dimensional-pl/unclassified", authenticateUser, async (req: Reques
 });
 
 /**
+ * POST /api/fs-templates/dimensional-bs/generate
+ * Generate dimensional balance sheet grouped by balanceSheetCategory tags
+ */
+router.post("/dimensional-bs/generate", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const {
+      consolidationGroupId,
+      companyId,
+      periodEnd,
+      comparativePeriodEnd,
+    } = req.body;
+
+    // Validation
+    if (!consolidationGroupId && !companyId) {
+      return res.status(400).json({
+        success: false,
+        message: "Either consolidationGroupId or companyId is required",
+      });
+    }
+
+    if (!periodEnd) {
+      return res.status(400).json({
+        success: false,
+        message: "periodEnd is required (format: YYYY-MM)",
+      });
+    }
+
+    // Validate periodEnd format
+    if (!/^\d{4}-\d{2}$/.test(periodEnd)) {
+      return res.status(400).json({
+        success: false,
+        message: "periodEnd must be in format YYYY-MM",
+      });
+    }
+
+    // Generate dimensional balance sheet
+    const { DimensionalBSService } = await import("../services/reporting/DimensionalBSService");
+    const service = new DimensionalBSService();
+
+    const report = await service.generateDimensionalBS({
+      consolidationGroupId,
+      companyId,
+      periodEnd,
+      comparativePeriodEnd,
+    });
+
+    res.json({
+      success: true,
+      report,
+    });
+  } catch (error: any) {
+    console.error("Error generating dimensional balance sheet:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to generate dimensional balance sheet",
+      error: process.env.NODE_ENV === "development" ? error.stack : undefined,
+    });
+  }
+});
+
+/**
+ * POST /api/fs-templates/dimensional-bs/unclassified
+ * Get unclassified accounts (missing balanceSheetCategory tags)
+ */
+router.post("/dimensional-bs/unclassified", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const {
+      consolidationGroupId,
+      companyId,
+      periodEnd,
+      accountType,
+    } = req.body;
+
+    // Validation
+    if (!consolidationGroupId && !companyId) {
+      return res.status(400).json({
+        success: false,
+        message: "Either consolidationGroupId or companyId is required",
+      });
+    }
+
+    if (!periodEnd) {
+      return res.status(400).json({
+        success: false,
+        message: "periodEnd is required (format: YYYY-MM)",
+      });
+    }
+
+    if (!accountType || !["Assets", "Liabilities", "Equity"].includes(accountType)) {
+      return res.status(400).json({
+        success: false,
+        message: "accountType must be one of: Assets, Liabilities, Equity",
+      });
+    }
+
+    // Get unclassified accounts
+    const { DimensionalBSService } = await import("../services/reporting/DimensionalBSService");
+    const service = new DimensionalBSService();
+
+    const accounts = await service.getUnclassifiedAccounts(
+      {
+        consolidationGroupId,
+        companyId,
+        periodEnd,
+      },
+      accountType
+    );
+
+    res.json({
+      success: true,
+      accounts,
+      count: accounts.length,
+    });
+  } catch (error: any) {
+    console.error("Error fetching unclassified accounts:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to fetch unclassified accounts",
+      error: process.env.NODE_ENV === "development" ? error.stack : undefined,
+    });
+  }
+});
+
+/**
  * POST /api/fs-statements/comparative
  * Generate a comparative financial statement with multiple periods
  */

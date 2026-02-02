@@ -91,6 +91,7 @@ model Account {
   defaultExpenseFunction     String?
   defaultRevenueType         String?
   financialStatementCategory String?
+  balanceSheetCategory       String?
   gaapClassification         String?
   ifrsClassification         String?
   isControlAccount           Boolean           @default(false)
