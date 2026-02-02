@@ -2,8 +2,9 @@
 // Structured Balance Sheet Display Component - IFRS/IAS 1 Format
 
 import React, { useState } from "react";
-import { AlertTriangle, CheckCircle, Search, X } from "lucide-react";
+import { AlertTriangle, CheckCircle, Search, X, Download } from "lucide-react";
 import { API_URL, getAuthHeaders } from "../../../services/api";
+import * as XLSX from "xlsx";
 
 interface StructuredBSViewerProps {
   dimensionalBS: any;
@@ -92,6 +93,167 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
     return date.toLocaleDateString("en-US", { month: "long", year: "numeric" });
   };
 
+  const exportToExcel = () => {
+    if (!dimensionalBS) return;
+
+    // Create workbook and worksheet
+    const wb = XLSX.utils.book_new();
+    const wsData: any[][] = [];
+
+    // Header
+    wsData.push(["STATEMENT OF FINANCIAL POSITION"]);
+    wsData.push([`As at ${formatPeriod(dimensionalBS.periodEnd)}`]);
+    wsData.push([`Currency: ${currency}`]);
+    wsData.push([]); // Empty row
+
+    // ASSETS Section
+    wsData.push(["ASSETS", ""]);
+    wsData.push([]); // Empty row
+
+    // Current Assets
+    wsData.push(["Current Assets", ""]);
+    currentAssets.lineItems.forEach((item: any) => {
+      wsData.push([`  ${item.categoryValue}`, item.currentAmount]);
+    });
+    if (hasUnclassifiedCurrentAssets) {
+      wsData.push([
+        "  ⚠ Unclassified Current Assets",
+        currentAssets.unclassified.currentAmount,
+      ]);
+    }
+    wsData.push(["Total Current Assets", currentAssets.sectionTotal]);
+    wsData.push([]); // Empty row
+
+    // Non-Current Assets
+    wsData.push(["Non-Current Assets", ""]);
+    nonCurrentAssets.lineItems.forEach((item: any) => {
+      wsData.push([`  ${item.categoryValue}`, item.currentAmount]);
+    });
+    if (hasUnclassifiedNonCurrentAssets) {
+      wsData.push([
+        "  ⚠ Unclassified Non-Current Assets",
+        nonCurrentAssets.unclassified.currentAmount,
+      ]);
+    }
+    wsData.push(["Total Non-Current Assets", nonCurrentAssets.sectionTotal]);
+    wsData.push([]); // Empty row
+
+    wsData.push(["TOTAL ASSETS", totalAssets]);
+    wsData.push([]); // Empty row
+    wsData.push([]); // Empty row
+
+    // LIABILITIES AND EQUITY Section
+    wsData.push(["LIABILITIES AND EQUITY", ""]);
+    wsData.push([]); // Empty row
+
+    // Current Liabilities
+    wsData.push(["Current Liabilities", ""]);
+    currentLiabilities.lineItems.forEach((item: any) => {
+      wsData.push([`  ${item.categoryValue}`, item.currentAmount]);
+    });
+    if (hasUnclassifiedCurrentLiabilities) {
+      wsData.push([
+        "  ⚠ Unclassified Current Liabilities",
+        currentLiabilities.unclassified.currentAmount,
+      ]);
+    }
+    wsData.push(["Total Current Liabilities", currentLiabilities.sectionTotal]);
+    wsData.push([]); // Empty row
+
+    // Non-Current Liabilities
+    wsData.push(["Non-Current Liabilities", ""]);
+    nonCurrentLiabilities.lineItems.forEach((item: any) => {
+      wsData.push([`  ${item.categoryValue}`, item.currentAmount]);
+    });
+    if (hasUnclassifiedNonCurrentLiabilities) {
+      wsData.push([
+        "  ⚠ Unclassified Non-Current Liabilities",
+        nonCurrentLiabilities.unclassified.currentAmount,
+      ]);
+    }
+    wsData.push([
+      "Total Non-Current Liabilities",
+      nonCurrentLiabilities.sectionTotal,
+    ]);
+    wsData.push([]); // Empty row
+
+    wsData.push(["Total Liabilities", totalLiabilities]);
+    wsData.push([]); // Empty row
+
+    // Equity
+    wsData.push(["Equity", ""]);
+    equity.lineItems.forEach((item: any) => {
+      wsData.push([`  ${item.categoryValue}`, item.currentAmount]);
+    });
+    if (hasUnclassifiedEquity) {
+      wsData.push([
+        "  ⚠ Unclassified Equity",
+        equity.unclassified.currentAmount,
+      ]);
+    }
+    wsData.push(["Total Equity", totalEquity]);
+    wsData.push([]); // Empty row
+
+    wsData.push(["TOTAL LIABILITIES AND EQUITY", totalLiabilitiesAndEquity]);
+    wsData.push([]); // Empty row
+
+    // Balance Check
+    wsData.push(["BALANCE CHECK", ""]);
+    wsData.push(["Total Assets", totalAssets]);
+    wsData.push(["Total Liabilities + Equity", totalLiabilitiesAndEquity]);
+    wsData.push(["Variance", variance]);
+    wsData.push([
+      "Status",
+      isBalanced ? "✓ BALANCED" : "✗ OUT OF BALANCE",
+    ]);
+
+    // Add reconciliation if available
+    if (dimensionalBS.reconciliation) {
+      wsData.push([]); // Empty row
+      wsData.push(["RECONCILIATION TO TRIAL BALANCE", ""]);
+      wsData.push(["Account Type", "Trial Balance", "Dimensional", "Variance", "Status"]);
+
+      wsData.push([
+        "Assets",
+        dimensionalBS.reconciliation.trialBalanceAssets,
+        dimensionalBS.reconciliation.dimensionalAssets,
+        dimensionalBS.reconciliation.assetsVariance,
+        Math.abs(dimensionalBS.reconciliation.assetsVariance) < 0.01 ? "✓ Match" : "✗ Variance",
+      ]);
+
+      wsData.push([
+        "Liabilities",
+        dimensionalBS.reconciliation.trialBalanceLiabilities,
+        dimensionalBS.reconciliation.dimensionalLiabilities,
+        dimensionalBS.reconciliation.liabilitiesVariance,
+        Math.abs(dimensionalBS.reconciliation.liabilitiesVariance) < 0.01 ? "✓ Match" : "✗ Variance",
+      ]);
+
+      wsData.push([
+        "Equity",
+        dimensionalBS.reconciliation.trialBalanceEquity,
+        dimensionalBS.reconciliation.dimensionalEquity,
+        dimensionalBS.reconciliation.equityVariance,
+        Math.abs(dimensionalBS.reconciliation.equityVariance) < 0.01 ? "✓ Match" : "✗ Variance",
+      ]);
+    }
+
+    // Create worksheet
+    const ws = XLSX.utils.aoa_to_sheet(wsData);
+
+    // Set column widths
+    ws["!cols"] = [{ wch: 50 }, { wch: 20 }];
+
+    // Add worksheet to workbook
+    XLSX.utils.book_append_sheet(wb, ws, "Balance Sheet");
+
+    // Generate filename
+    const filename = `Balance_Sheet_${formatPeriod(dimensionalBS.periodEnd).replace(/ /g, "_")}.xlsx`;
+
+    // Write file
+    XLSX.writeFile(wb, filename);
+  };
+
   // Extract sections
   const currentAssets = dimensionalBS.sections.currentAssets;
   const nonCurrentAssets = dimensionalBS.sections.nonCurrentAssets;
@@ -133,15 +295,26 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
     <div className="space-y-6">
       {/* Header */}
       <div className="bg-white rounded-lg shadow p-6">
-        <h3 className="text-2xl font-bold text-center mb-2">
-          STATEMENT OF FINANCIAL POSITION
-        </h3>
-        <p className="text-center text-gray-600">
-          As at {formatPeriod(dimensionalBS.periodEnd)}
-        </p>
-        <p className="text-center text-sm text-gray-500 mt-1">
-          Currency: {currency}
-        </p>
+        <div className="flex items-start justify-between mb-4">
+          <div className="flex-1">
+            <h3 className="text-2xl font-bold text-center mb-2">
+              STATEMENT OF FINANCIAL POSITION
+            </h3>
+            <p className="text-center text-gray-600">
+              As at {formatPeriod(dimensionalBS.periodEnd)}
+            </p>
+            <p className="text-center text-sm text-gray-500 mt-1">
+              Currency: {currency}
+            </p>
+          </div>
+          <button
+            onClick={exportToExcel}
+            className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 rounded-lg text-white font-medium transition-colors"
+          >
+            <Download className="w-4 h-4" />
+            Export to Excel
+          </button>
+        </div>
       </div>
 
       {/* Warnings */}

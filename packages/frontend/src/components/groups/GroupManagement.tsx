@@ -322,11 +322,14 @@ const GroupManagement = () => {
         eliminationEntries: result.consolidation?.eliminationEntries || [],
         currencyTranslations: result.consolidation?.exchangeRateUsed || [],
         dimensionalPL: dimensionalPL, // Add dimensional P&L to results
+        dimensionalBS: result.consolidation?.dimensionalBS, // Add dimensional BS to results
         warnings: result.warnings || [],
         errors: result.errors || [],
       };
 
-      console.log("📦 Consolidation Result created with dimensionalPL:", !!dimensionalPL);
+      console.log("📦 Consolidation Result created:");
+      console.log("   - dimensionalPL:", !!dimensionalPL);
+      console.log("   - dimensionalBS:", !!result.consolidation?.dimensionalBS);
       console.log("📦 Full consolidation result:", consolidationResult);
 
       setConsolidationResults(consolidationResult);
