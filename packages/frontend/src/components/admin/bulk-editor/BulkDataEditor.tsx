@@ -25,6 +25,7 @@ import { FilterBuilder, FilterCondition, FieldDefinition } from "./FilterBuilder
 import { formatDate } from "../../../utils/dateUtils";
 import { API_URL, getAuthHeaders } from "../../../services/api";
 import { DimensionSelector } from "../../common/DimensionSelector";
+import { EntitySelector } from "../../gl/journal-entries/components/EntitySelector";
 
 const API_BASE = `${API_URL}/api`;
 
@@ -642,21 +643,17 @@ const BulkDataEditor: React.FC = () => {
       if (field === "entityId") {
         return (
           <td className={`px-3 py-2 ${cellClassName}`}>
-            <select
+            <EntitySelector
+              entities={entities}
               value={editingValue}
-              onChange={(e) => setEditingValue(e.target.value)}
-              onBlur={() => saveInlineEdit()}
-              onKeyDown={handleKeyDown}
-              autoFocus
-              className="w-full px-2 py-1 text-sm border border-blue-500 rounded focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">-- None --</option>
-              {entities.map((entity) => (
-                <option key={entity.id} value={entity.id}>
-                  {entity.entityName} ({entity.entityCode})
-                </option>
-              ))}
-            </select>
+              onChange={(value) => {
+                setEditingValue(value || "");
+                saveInlineEdit(value || "");
+              }}
+              allowCreate={true}
+              companyId={selectedCompanyId}
+              onEntityCreated={fetchEntities}
+            />
           </td>
         );
       }
@@ -676,7 +673,7 @@ const BulkDataEditor: React.FC = () => {
                 // Auto-save when dimension is selected, pass value directly
                 saveInlineEdit(value || "");
               }}
-              allowCreate={field !== "expenseFunction"}
+              allowCreate={true}
             />
           </td>
         );
@@ -1209,25 +1206,22 @@ const BulkDataEditor: React.FC = () => {
                     New Value
                   </label>
                   {bulkUpdateField === "entityId" ? (
-                    <select
+                    <EntitySelector
+                      entities={entities}
                       value={bulkUpdateValue}
-                      onChange={(e) => setBulkUpdateValue(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                    >
-                      <option value="">-- Clear entity --</option>
-                      {entities.map((entity) => (
-                        <option key={entity.id} value={entity.id}>
-                          {entity.entityName} ({entity.entityCode}) - {entity.entityType}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(value) => setBulkUpdateValue(value || "")}
+                      allowCreate={true}
+                      companyId={selectedCompanyId}
+                      onEntityCreated={fetchEntities}
+                      placeholder="Select or create entity..."
+                    />
                   ) : ["department", "projectCode", "expenseFunction", "revenueType"].includes(bulkUpdateField) ? (
                     <DimensionSelector
                       companyId={selectedCompanyId}
                       dimension={bulkUpdateField as "expenseFunction" | "department" | "projectCode" | "revenueType"}
                       value={bulkUpdateValue}
                       onChange={(value) => setBulkUpdateValue(value || "")}
-                      allowCreate={bulkUpdateField !== "expenseFunction"}
+                      allowCreate={true}
                     />
                   ) : (
                     <input

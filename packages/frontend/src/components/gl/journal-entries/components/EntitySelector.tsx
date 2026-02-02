@@ -2,7 +2,7 @@
 // Type-to-search entity selector component
 
 import React, { useState, useRef, useEffect } from "react";
-import { ChevronDown, X, Building, ShoppingCart, Users, Briefcase } from "lucide-react";
+import { ChevronDown, X, Building, ShoppingCart, Users, Briefcase, Plus } from "lucide-react";
 
 interface Entity {
   id: string;
@@ -17,6 +17,9 @@ interface EntitySelectorProps {
   onChange: (entityId: string | undefined) => void;
   placeholder?: string;
   disabled?: boolean;
+  allowCreate?: boolean;
+  companyId?: string;
+  onEntityCreated?: () => void;
 }
 
 const entityTypeIcons: Record<string, React.ReactNode> = {
@@ -42,10 +45,20 @@ export const EntitySelector: React.FC<EntitySelectorProps> = ({
   onChange,
   placeholder = "Select entity (optional)...",
   disabled = false,
+  allowCreate = false,
+  companyId,
+  onEntityCreated,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createForm, setCreateForm] = useState({
+    entityName: "",
+    entityCode: "",
+    entityType: "VENDOR",
+  });
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -126,6 +139,65 @@ export const EntitySelector: React.FC<EntitySelectorProps> = ({
     setSearchTerm("");
   };
 
+  const handleCreateEntity = async () => {
+    if (!companyId || !createForm.entityName || !createForm.entityCode) {
+      alert("Please fill in all required fields");
+      return;
+    }
+
+    setCreating(true);
+    try {
+      const response = await fetch(`${process.env.REACT_APP_API_URL || "http://localhost:3001"}/api/entities`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...JSON.parse(localStorage.getItem("authHeaders") || "{}"),
+        },
+        body: JSON.stringify({
+          ...createForm,
+          companyId,
+          status: "ACTIVE",
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to create entity");
+      }
+
+      // Close modal and reset form
+      setShowCreateModal(false);
+      setCreateForm({ entityName: "", entityCode: "", entityType: "VENDOR" });
+      setSearchTerm("");
+      setIsOpen(false);
+
+      // Refresh entities if callback provided
+      if (onEntityCreated) {
+        onEntityCreated();
+      }
+
+      // Select the newly created entity
+      onChange(data.entity.id);
+    } catch (err: any) {
+      alert(err.message || "Failed to create entity");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const openCreateModal = () => {
+    setCreateForm({
+      entityName: searchTerm,
+      entityCode: "",
+      entityType: "VENDOR",
+    });
+    setShowCreateModal(true);
+    setIsOpen(false);
+  };
+
+  const showCreateOption = allowCreate && searchTerm.trim().length > 0 && filteredEntities.length === 0;
+
   return (
     <div ref={containerRef} className="relative">
       <div
@@ -179,38 +251,124 @@ export const EntitySelector: React.FC<EntitySelectorProps> = ({
       {/* Dropdown */}
       {isOpen && (
         <div className="absolute z-50 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
-          {filteredEntities.length === 0 ? (
+          {filteredEntities.length === 0 && !showCreateOption ? (
             <div className="px-3 py-2 text-sm text-gray-500">
               No entities found
             </div>
           ) : (
-            filteredEntities.map((entity, index) => (
-              <div
-                key={entity.id}
-                onClick={() => handleSelect(entity.id)}
-                onMouseEnter={() => setHighlightedIndex(index)}
-                className={`px-3 py-2 cursor-pointer flex items-center gap-2 ${
-                  index === highlightedIndex
-                    ? "bg-blue-50"
-                    : "hover:bg-gray-50"
-                } ${entity.id === value ? "bg-blue-100" : ""}`}
-              >
-                <span className={entityTypeColors[entity.entityType]}>
-                  {entityTypeIcons[entity.entityType] || (
-                    <Building className="w-3 h-3" />
-                  )}
-                </span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium truncate">
-                    {entity.entityName}
-                  </div>
-                  <div className="text-xs text-gray-500">
-                    {entity.entityCode} • {entity.entityType}
+            <>
+              {filteredEntities.map((entity, index) => (
+                <div
+                  key={entity.id}
+                  onClick={() => handleSelect(entity.id)}
+                  onMouseEnter={() => setHighlightedIndex(index)}
+                  className={`px-3 py-2 cursor-pointer flex items-center gap-2 ${
+                    index === highlightedIndex
+                      ? "bg-blue-50"
+                      : "hover:bg-gray-50"
+                  } ${entity.id === value ? "bg-blue-100" : ""}`}
+                >
+                  <span className={entityTypeColors[entity.entityType]}>
+                    {entityTypeIcons[entity.entityType] || (
+                      <Building className="w-3 h-3" />
+                    )}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-medium truncate">
+                      {entity.entityName}
+                    </div>
+                    <div className="text-xs text-gray-500">
+                      {entity.entityCode} • {entity.entityType}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))
+              ))}
+              {showCreateOption && (
+                <div
+                  onClick={openCreateModal}
+                  className="px-3 py-2 cursor-pointer flex items-center gap-2 hover:bg-green-50 border-t border-gray-200"
+                >
+                  <Plus className="w-4 h-4 text-green-600" />
+                  <div className="flex-1">
+                    <div className="text-sm font-medium text-green-600">
+                      Create new entity "{searchTerm}"
+                    </div>
+                  </div>
+                </div>
+              )}
+            </>
           )}
+        </div>
+      )}
+
+      {/* Create Entity Modal */}
+      {showCreateModal && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black bg-opacity-50">
+          <div className="bg-white rounded-lg shadow-xl p-6 max-w-md w-full mx-4">
+            <h3 className="text-lg font-semibold text-gray-900 mb-4">
+              Create New Entity
+            </h3>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Entity Name *
+                </label>
+                <input
+                  type="text"
+                  value={createForm.entityName}
+                  onChange={(e) => setCreateForm({ ...createForm, entityName: e.target.value })}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                  placeholder="e.g., ABC Corporation"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Entity Code *
+                </label>
+                <input
+                  type="text"
+                  value={createForm.entityCode}
+                  onChange={(e) => setCreateForm({ ...createForm, entityCode: e.target.value })}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                  placeholder="e.g., ABC001"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Entity Type *
+                </label>
+                <select
+                  value={createForm.entityType}
+                  onChange={(e) => setCreateForm({ ...createForm, entityType: e.target.value })}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="VENDOR">Vendor</option>
+                  <option value="CUSTOMER">Customer</option>
+                  <option value="EMPLOYEE">Employee</option>
+                  <option value="INTERCOMPANY">Intercompany</option>
+                  <option value="GOVERNMENT">Government</option>
+                  <option value="FINANCIAL">Financial</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </div>
+            </div>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                onClick={() => setShowCreateModal(false)}
+                className="px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200"
+                disabled={creating}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleCreateEntity}
+                disabled={creating || !createForm.entityName || !createForm.entityCode}
+                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+              >
+                {creating ? "Creating..." : "Create Entity"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
