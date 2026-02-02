@@ -609,6 +609,7 @@ export class DimensionalPLService {
         AND ft."transactionDate" <= '${periodEndDate}'
         AND ft."isPosted" = true
         AND ${accountTypeFilter}
+        AND a."isIntercompany" = false
       GROUP BY "dimensionValue", month
       ORDER BY month, "dimensionValue"
     `;
@@ -811,6 +812,7 @@ export class DimensionalPLService {
           AND ft."transactionDate" <= '${periodEndDate}'
           AND ft."isPosted" = true
           AND ${accountTypeFilter}
+          AND a."isIntercompany" = false
         GROUP BY ${dimensionField}::TEXT
         ORDER BY "dimension" NULLS FIRST
       `;
@@ -850,6 +852,7 @@ export class DimensionalPLService {
           AND ft."transactionDate" <= '${periodEndDate}'
           AND ft."isPosted" = true
           AND ${accountTypeFilter}
+          AND a."isIntercompany" = false
           AND ${dimensionField} IS NULL
         ORDER BY ft."transactionDate", ft.id
       `;
