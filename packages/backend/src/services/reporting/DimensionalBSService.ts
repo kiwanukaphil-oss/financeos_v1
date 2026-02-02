@@ -181,7 +181,7 @@ export class DimensionalBSService {
     }
 
     let companies: Company[] = [];
-    let consolidationCurrency: string;
+    let consolidationCurrency: string = ""; // Initialize to avoid TS error
 
     if (request.consolidationGroupId) {
       // Get consolidation group and member companies
@@ -309,7 +309,7 @@ export class DimensionalBSService {
       totalComparativeEquity = comparativeSections.equity.sectionTotal;
 
       totalComparativeLiabilitiesAndEquity =
-        totalComparativeLiabilities + totalComparativeEquity;
+        (totalComparativeLiabilities ?? 0) + (totalComparativeEquity ?? 0);
     }
 
     // Validate balance sheet equation
