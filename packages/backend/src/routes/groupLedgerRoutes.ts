@@ -451,4 +451,37 @@ router.post('/year-end-close', async (req: Request, res: Response) => {
   }
 });
 
+/**
+ * POST /api/group-ledger/cta-year-end-close
+ * Close fiscal year and post annual CTA to CTA ledger
+ */
+router.post('/cta-year-end-close', async (req: Request, res: Response) => {
+  try {
+    const { consolidationGroupId, fiscalYearEndPeriod } = req.body;
+    const closedBy = req.body.closedBy || 'USER';
+
+    if (!consolidationGroupId || !fiscalYearEndPeriod) {
+      return res.status(400).json({
+        success: false,
+        error: 'consolidationGroupId and fiscalYearEndPeriod are required'
+      });
+    }
+
+    // Import and use ConsolidatedTrialBalanceService
+    const { ConsolidatedTrialBalanceService } = await import('../services/ConsolidatedTrialBalanceService');
+    const tbService = new ConsolidatedTrialBalanceService();
+
+    const result = await tbService.closeYearEndCTA(
+      consolidationGroupId,
+      fiscalYearEndPeriod,
+      closedBy
+    );
+
+    res.json(result);
+  } catch (error: any) {
+    console.error('Error closing CTA year-end:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 export default router;

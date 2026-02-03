@@ -13,6 +13,7 @@ import {
 import { API_URL, getAuthHeaders } from "../../../services/api";
 import { EditCTAEntryModal } from "../modals/EditCTAEntryModal";
 import { DeleteCTAEntryModal } from "../modals/DeleteCTAEntryModal";
+import { YearEndCloseCTAModal } from "../modals/YearEndCloseCTAModal";
 
 interface CTALedgerEntry {
   id: string;
@@ -61,6 +62,7 @@ export const GroupCTALedgerViewer: React.FC<GroupCTALedgerViewerProps> = ({
   const [runningBalance, setRunningBalance] = useState<number>(0);
   const [editingEntry, setEditingEntry] = useState<CTALedgerEntry | null>(null);
   const [deletingEntry, setDeletingEntry] = useState<CTALedgerEntry | null>(null);
+  const [isYearEndCloseModalOpen, setIsYearEndCloseModalOpen] = useState(false);
 
   useEffect(() => {
     fetchLedgerEntries();
@@ -238,6 +240,13 @@ export const GroupCTALedgerViewer: React.FC<GroupCTALedgerViewerProps> = ({
           >
             <FileText className="h-4 w-4 mr-2" />
             Manual Entry
+          </button>
+          <button
+            onClick={() => setIsYearEndCloseModalOpen(true)}
+            className="inline-flex items-center px-3 py-2 border border-purple-300 shadow-sm text-sm font-medium rounded-md text-purple-700 bg-purple-50 hover:bg-purple-100"
+          >
+            <Lock className="h-4 w-4 mr-2" />
+            Close Year-End
           </button>
           <button
             onClick={exportToExcel}
@@ -482,6 +491,19 @@ export const GroupCTALedgerViewer: React.FC<GroupCTALedgerViewerProps> = ({
           onSuccess={handleDeleteSuccess}
         />
       )}
+
+      {/* Year-End Close Modal */}
+      <YearEndCloseCTAModal
+        isOpen={isYearEndCloseModalOpen}
+        onClose={() => setIsYearEndCloseModalOpen(false)}
+        groupId={groupId}
+        groupName={groupName}
+        consolidationCurrency={consolidationCurrency}
+        onSuccess={() => {
+          setIsYearEndCloseModalOpen(false);
+          fetchLedgerEntries(); // Refresh the ledger after closing
+        }}
+      />
     </div>
   );
 };
