@@ -1444,32 +1444,30 @@ export class ConsolidatedTrialBalanceService {
 
       console.log(`   📅 Looking for RE balance as of: ${priorPeriod} (end of prior fiscal year)`);
 
-      // Get opening balance = balance at end of prior fiscal year
-      const balance = await reLedger.getRunningBalance(consolidationGroupId, priorPeriod);
+      // Get debit and credit totals from ledger = totals at end of prior fiscal year
+      const { totalDebit, totalCredit } = await reLedger.getDebitCreditTotals(consolidationGroupId, priorPeriod);
+      const balance = totalDebit - totalCredit; // Consistent with TB convention: positive=debit, negative=credit
 
-      console.log(`   📒 Opening RE from ledger (as of ${priorPeriod}): ${balance.toFixed(2)} ${consolidationCurrency}`);
-
-      // Present the balance (equity accounts have credit normal balance)
-      const presented = this.presentBalance('credit', balance);
+      console.log(`   📒 Opening RE from ledger (as of ${priorPeriod}): Debit ${totalDebit.toFixed(2)}, Credit ${totalCredit.toFixed(2)}, Net ${balance.toFixed(2)} ${consolidationCurrency}`);
 
       return {
         accountCode: '30400',
         accountName: 'Retained Earnings',
         accountType: 'Equity',
-        debitBalance: presented.debit,
-        creditBalance: presented.credit,
+        debitBalance: totalDebit,
+        creditBalance: totalCredit,
         netBalance: balance,
         companyBreakdown: [
           {
             companyId: 'LEDGER',
             companyName: 'Group RE Ledger',
             originalCurrency: consolidationCurrency,
-            originalDebit: 0,
-            originalCredit: balance,
+            originalDebit: totalDebit,
+            originalCredit: totalCredit,
             exchangeRate: 1.0,
             rateType: 'ledger',
-            translatedDebit: presented.debit,
-            translatedCredit: presented.credit,
+            translatedDebit: totalDebit,
+            translatedCredit: totalCredit,
           },
         ],
         isEliminated: false,
@@ -1517,12 +1515,14 @@ export class ConsolidatedTrialBalanceService {
       const { GroupCTALedgerService } = await import('./GroupCTALedgerService');
       const ctaLedger = new GroupCTALedgerService();
 
-      const balance = await ctaLedger.getRunningBalance(consolidationGroupId, period);
+      const ledgerBalance = await ctaLedger.getRunningBalance(consolidationGroupId, period);
+      // CTA ledger returns Credit-Debit convention, convert to TB convention (Debit-Credit)
+      const netBalance = -ledgerBalance;
 
-      console.log(`   📒 CTA from ledger: ${balance.toFixed(2)} ${consolidationCurrency}`);
+      console.log(`   📒 CTA from ledger: ${ledgerBalance.toFixed(2)} ${consolidationCurrency} (TB net: ${netBalance.toFixed(2)})`);
 
       // Present the balance (equity accounts have credit normal balance)
-      const presented = this.presentBalance('credit', balance);
+      const presented = this.presentBalance('credit', netBalance);
 
       return {
         accountCode: 'FXTR',
@@ -1530,14 +1530,14 @@ export class ConsolidatedTrialBalanceService {
         accountType: 'Equity',
         debitBalance: presented.debit,
         creditBalance: presented.credit,
-        netBalance: balance,
+        netBalance: netBalance,
         companyBreakdown: [
           {
             companyId: 'LEDGER',
             companyName: 'Group CTA Ledger',
             originalCurrency: consolidationCurrency,
-            originalDebit: 0,
-            originalCredit: balance,
+            originalDebit: presented.debit,
+            originalCredit: presented.credit,
             exchangeRate: 1.0,
             rateType: 'ledger',
             translatedDebit: presented.debit,
