@@ -15,6 +15,7 @@ import entityRoutes from "./routes/entityRoutes";
 import bulkEditorRoutes from "./routes/bulkEditorRoutes";
 import fsTemplateRoutes from "./routes/fsTemplateRoutes";
 import dimensionRoutes from "./routes/dimensionRoutes";
+import groupLedgerRoutes from "./routes/groupLedgerRoutes";
 import { authenticateToken } from "./middleware/auth";
 import logger, { requestLogger } from "./utils/logger";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
@@ -131,6 +132,9 @@ app.use("/api/dimensions", devAuthBypass, dimensionRoutes);
 
 // Financial Statement Template Designer routes
 app.use("/api/fs-templates", devAuthBypass, fsTemplateRoutes);
+
+// Group Ledger routes (RE and CTA ledgers)
+app.use("/api/group-ledger", devAuthBypass, groupLedgerRoutes);
 
 // ============================================================================
 // ERROR HANDLING (Must be registered last)

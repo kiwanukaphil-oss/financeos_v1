@@ -39,6 +39,10 @@ import {
 import { GroupFinancialSummary } from "./components/GroupFinancialSummary";
 import { ConsolidationResultsViewer } from "./components/ConsolidationResultsViewer";
 import { GroupCOAViewer } from "./components/GroupCOAViewer";
+import { GroupRELedgerViewer } from "./components/GroupRELedgerViewer";
+import { GroupCTALedgerViewer } from "./components/GroupCTALedgerViewer";
+import { ManualREEntryModal } from "./modals/ManualREEntryModal";
+import { OpeningBalanceModal } from "./modals/OpeningBalanceModal";
 
 // API
 import { API_URL, getAuthHeaders } from "../../services/api";
@@ -121,6 +125,13 @@ const GroupManagement = () => {
     useState<ConsolidationResult | null>(null);
   const [showResultsViewer, setShowResultsViewer] = useState(false);
   const [showGroupCOA, setShowGroupCOA] = useState<ConsolidationGroup | null>(null);
+
+  // Ledger state
+  const [activeTab, setActiveTab] = useState<Record<string, string>>({});
+  const [showREOpeningBalanceModal, setShowREOpeningBalanceModal] = useState<ConsolidationGroup | null>(null);
+  const [showCTAOpeningBalanceModal, setShowCTAOpeningBalanceModal] = useState<ConsolidationGroup | null>(null);
+  const [showREManualEntryModal, setShowREManualEntryModal] = useState<ConsolidationGroup | null>(null);
+  const [ledgerRefreshTrigger, setLedgerRefreshTrigger] = useState(0);
 
   // Effects
   useEffect(() => {
@@ -373,6 +384,20 @@ const GroupManagement = () => {
   const handleExport = () => {
     const csvContent = generateGroupCSV(filteredAndSortedGroups);
     downloadCSV(csvContent);
+  };
+
+  // Tab management
+  const getActiveTab = (groupId: string) => {
+    return activeTab[groupId] || "summary";
+  };
+
+  const setGroupTab = (groupId: string, tab: string) => {
+    setActiveTab((prev) => ({ ...prev, [groupId]: tab }));
+  };
+
+  // Ledger success handlers
+  const handleLedgerSuccess = () => {
+    setLedgerRefreshTrigger((prev) => prev + 1);
   };
 
   if (loading) {
@@ -752,17 +777,57 @@ const GroupManagement = () => {
                 {isExpanded && (
                   <div className="border-t border-blue-200 bg-gradient-to-b from-blue-50/50 to-gray-50">
                     <div className="p-6">
-                      <div className="bg-white rounded-lg p-1 mb-4">
-                        <h4 className="text-sm font-medium text-blue-900 mb-4 flex items-center">
-                          <div className="w-2 h-2 bg-blue-600 rounded-full mr-2"></div>
-                          Group Structure
-                        </h4>
+                      {/* Tab Navigation */}
+                      <div className="flex border-b border-gray-200 mb-6">
+                        <button
+                          onClick={() => setGroupTab(group.id, "summary")}
+                          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+                            getActiveTab(group.id) === "summary"
+                              ? "border-blue-600 text-blue-600"
+                              : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+                          }`}
+                        >
+                          Summary
+                        </button>
+                        <button
+                          onClick={() => setGroupTab(group.id, "members")}
+                          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+                            getActiveTab(group.id) === "members"
+                              ? "border-blue-600 text-blue-600"
+                              : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+                          }`}
+                        >
+                          Members
+                        </button>
+                        <button
+                          onClick={() => setGroupTab(group.id, "re-ledger")}
+                          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+                            getActiveTab(group.id) === "re-ledger"
+                              ? "border-indigo-600 text-indigo-600"
+                              : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+                          }`}
+                        >
+                          RE Ledger
+                        </button>
+                        <button
+                          onClick={() => setGroupTab(group.id, "cta-ledger")}
+                          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+                            getActiveTab(group.id) === "cta-ledger"
+                              ? "border-purple-600 text-purple-600"
+                              : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+                          }`}
+                        >
+                          CTA Ledger
+                        </button>
                       </div>
 
-                      {/* Latest Consolidation Results */}
-                      {consolidationResults &&
-                        consolidationResults.groupId === group.id && (
-                          <div className="mt-4 p-4 bg-green-50 border border-green-200 rounded-lg mb-4">
+                      {/* Summary Tab */}
+                      {getActiveTab(group.id) === "summary" && (
+                        <>
+                          {/* Latest Consolidation Results */}
+                          {consolidationResults &&
+                            consolidationResults.groupId === group.id && (
+                              <div className="mt-4 p-4 bg-green-50 border border-green-200 rounded-lg mb-4">
                             <div className="flex items-start justify-between">
                               <div className="flex items-start">
                                 <CheckCircle className="h-5 w-5 text-green-600 mt-0.5 mr-3 flex-shrink-0" />
@@ -829,9 +894,14 @@ const GroupManagement = () => {
                           </div>
                         </div>
                       </div>
+                        </>
+                      )}
 
-                      {/* Active and Historical Members */}
-                      <div className="space-y-4">
+                      {/* Members Tab */}
+                      {getActiveTab(group.id) === "members" && (
+                        <>
+                          {/* Active and Historical Members */}
+                          <div className="space-y-4">
                         {/* Active Members */}
                         {relationships.filter((r) => !r.disposalDate).length >
                           0 && (
@@ -1002,20 +1072,46 @@ const GroupManagement = () => {
                         )}
                       </div>
 
-                      {/* Action Buttons */}
-                      <div className="mt-6 flex items-center space-x-3">
-                        <button
-                          onClick={() => setShowAddMemberModal(group.id)}
-                          className="flex items-center px-3 py-2 text-sm text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
-                        >
-                          <Plus className="h-4 w-4 mr-1" />
-                          Add Member
-                        </button>
-                        <button className="flex items-center px-3 py-2 text-sm text-green-600 bg-green-50 rounded-lg hover:bg-green-100 transition-colors">
-                          <TrendingUp className="h-4 w-4 mr-1" />
-                          Run Consolidation
-                        </button>
-                      </div>
+                          {/* Action Buttons */}
+                          <div className="mt-6 flex items-center space-x-3">
+                            <button
+                              onClick={() => setShowAddMemberModal(group.id)}
+                              className="flex items-center px-3 py-2 text-sm text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
+                            >
+                              <Plus className="h-4 w-4 mr-1" />
+                              Add Member
+                            </button>
+                            <button className="flex items-center px-3 py-2 text-sm text-green-600 bg-green-50 rounded-lg hover:bg-green-100 transition-colors">
+                              <TrendingUp className="h-4 w-4 mr-1" />
+                              Run Consolidation
+                            </button>
+                          </div>
+                        </>
+                      )}
+
+                      {/* RE Ledger Tab */}
+                      {getActiveTab(group.id) === "re-ledger" && (
+                        <GroupRELedgerViewer
+                          key={`re-${group.id}-${ledgerRefreshTrigger}`}
+                          groupId={group.id}
+                          groupName={group.groupName}
+                          consolidationCurrency={group.consolidationCurrency}
+                          onOpeningBalanceClick={() => setShowREOpeningBalanceModal(group)}
+                          onManualEntryClick={() => setShowREManualEntryModal(group)}
+                        />
+                      )}
+
+                      {/* CTA Ledger Tab */}
+                      {getActiveTab(group.id) === "cta-ledger" && (
+                        <GroupCTALedgerViewer
+                          key={`cta-${group.id}-${ledgerRefreshTrigger}`}
+                          groupId={group.id}
+                          groupName={group.groupName}
+                          consolidationCurrency={group.consolidationCurrency}
+                          onOpeningBalanceClick={() => setShowCTAOpeningBalanceModal(group)}
+                          onManualEntryClick={() => {}}
+                        />
+                      )}
                     </div>
                   </div>
                 )}
@@ -1144,6 +1240,43 @@ const GroupManagement = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* RE Ledger Modals */}
+      {showREOpeningBalanceModal && (
+        <OpeningBalanceModal
+          isOpen={true}
+          onClose={() => setShowREOpeningBalanceModal(null)}
+          groupId={showREOpeningBalanceModal.id}
+          groupName={showREOpeningBalanceModal.groupName}
+          consolidationCurrency={showREOpeningBalanceModal.consolidationCurrency}
+          ledgerType="re"
+          onSuccess={handleLedgerSuccess}
+        />
+      )}
+
+      {showREManualEntryModal && (
+        <ManualREEntryModal
+          isOpen={true}
+          onClose={() => setShowREManualEntryModal(null)}
+          groupId={showREManualEntryModal.id}
+          groupName={showREManualEntryModal.groupName}
+          consolidationCurrency={showREManualEntryModal.consolidationCurrency}
+          onSuccess={handleLedgerSuccess}
+        />
+      )}
+
+      {/* CTA Ledger Modals */}
+      {showCTAOpeningBalanceModal && (
+        <OpeningBalanceModal
+          isOpen={true}
+          onClose={() => setShowCTAOpeningBalanceModal(null)}
+          groupId={showCTAOpeningBalanceModal.id}
+          groupName={showCTAOpeningBalanceModal.groupName}
+          consolidationCurrency={showCTAOpeningBalanceModal.consolidationCurrency}
+          ledgerType="cta"
+          onSuccess={handleLedgerSuccess}
+        />
       )}
     </div>
   );

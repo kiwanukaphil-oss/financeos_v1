@@ -344,17 +344,23 @@ export class ConsolidatedTrialBalanceService {
         });
       }
 
-      // Inject consolidated Retained Earnings row (computed through prior year-end)
-      const reEntry = await this.computeConsolidatedRetainedEarnings(
-        companies,
-        periodEndDate,
-        exchangeRates,
-        consolidationCurrency,
-        parentCompany,
-        period
+      // STEP 7: DO NOT auto-post P&L to RE ledger monthly
+      // RE should remain constant throughout the year showing opening balance
+      // Only year-end close process should post annual P&L to RE ledger
+      // This prevents double-counting since Revenue/Expenses are already on the TB
+
+      // STEP 8: Get Opening Retained Earnings from ledger (NOT monthly accumulated)
+      console.log(`\n   💼 STEP 8: Getting Retained Earnings from ledger...`);
+      const reEntry = await this.getRetainedEarningsFromLedger(
+        consolidationGroupId,
+        period,
+        consolidationCurrency
       );
       if (reEntry) {
         consolidatedTB.push(reEntry);
+        console.log(`   ✅ RE added to TB: ${reEntry.accountCode} - ${reEntry.accountName}, Balance: ${reEntry.netBalance.toFixed(2)}`);
+      } else {
+        console.log(`   ⚠️  RE entry is NULL - this should never happen!`);
       }
 
       // Add calculated Deferred Revenue from credit balance on A/R (10050)
@@ -386,18 +392,16 @@ export class ConsolidatedTrialBalanceService {
       const summary = this.calculateSummary(consolidatedTB, companies.length, eliminatedCount);
       const validation = this.validateTrialBalance(consolidatedTB);
 
-      // 9. Add Foreign Exchange Translation Reserve (FX Reserve) as balancing plug
-      // This represents the cumulative translation adjustment needed to balance the TB
-      // In future, this can be enhanced to calculate proper CTA with opening balances
-      const fxReserveEntry = this.computeFXTranslationReserve(
-        validation.variance,
-        consolidationCurrency,
-        period
+      // 9. Get CTA (Foreign Exchange Translation Reserve) from ledger (NOT calculated as plug)
+      const ctaEntry = await this.getCTAFromLedger(
+        consolidationGroupId,
+        period,
+        consolidationCurrency
       );
 
-      if (fxReserveEntry && Math.abs(fxReserveEntry.netBalance) > 0.01) {
-        consolidatedTB.push(fxReserveEntry);
-        console.log(`   💱 Added FX Translation Reserve: ${fxReserveEntry.netBalance.toFixed(2)} ${consolidationCurrency}`);
+      if (ctaEntry && Math.abs(ctaEntry.netBalance) > 0.01) {
+        consolidatedTB.push(ctaEntry);
+        console.log(`   💱 Added CTA from ledger: ${ctaEntry.netBalance.toFixed(2)} ${consolidationCurrency}`);
       }
 
       // 10. Recalculate summary and validation after adding FX reserve
@@ -1296,5 +1300,310 @@ export class ConsolidatedTrialBalanceService {
       errors,
       warnings,
     };
+  }
+
+  /**
+   * Calculate P&L (Net Income) from Trial Balance data
+   * Revenue - Expenses = Net Income
+   */
+  private calculatePLFromTB(consolidatedTB: ConsolidatedTBEntry[]): number {
+    let totalRevenue = 0;
+    let totalExpenses = 0;
+
+    for (const entry of consolidatedTB) {
+      const accountType = entry.accountType.toLowerCase();
+
+      if (accountType === 'revenue' || accountType === 'income') {
+        // Revenue has credit normal balance, so netBalance is positive for credit
+        totalRevenue += entry.netBalance;
+      } else if (accountType === 'expense' || accountType === 'expenses') {
+        // Expenses have debit normal balance, so netBalance is positive for debit
+        totalExpenses += entry.netBalance;
+      }
+    }
+
+    const netIncome = totalRevenue - totalExpenses;
+    console.log(`   💰 P&L calculated from TB: Revenue ${totalRevenue.toFixed(2)} - Expenses ${totalExpenses.toFixed(2)} = Net Income ${netIncome.toFixed(2)}`);
+
+    return netIncome;
+  }
+
+  /**
+   * Auto-post monthly P&L and CTA to ledgers when TB runs
+   * This is called automatically during TB generation
+   */
+  private async autoPostToLedgers(
+    consolidationGroupId: string,
+    period: string,
+    consolidationCurrency: string,
+    plAmount: number
+  ): Promise<void> {
+    console.log(`\n   📝 Auto-posting to ledgers for period ${period}...`);
+
+    try {
+      // Import services (dynamic to avoid circular dependencies)
+      const { GroupRELedgerService } = await import('./GroupRELedgerService');
+      const { GroupCTALedgerService } = await import('./GroupCTALedgerService');
+
+      const reLedger = new GroupRELedgerService();
+      const ctaLedger = new GroupCTALedgerService();
+
+      console.log(`      P&L for period: ${plAmount.toFixed(2)} ${consolidationCurrency}`);
+
+      // Auto-post P&L to RE ledger (idempotent)
+      await reLedger.postMonthlyPL({
+        consolidationGroupId,
+        period,
+        plAmount,
+        sourceReference: `TB-${period}`,
+        createdBy: 'SYSTEM'
+      });
+
+      // Calculate CTA as the variance that will need to balance the TB
+      // For now, we'll calculate it after getting the current variance
+      // In future, this could be more sophisticated with opening balance retranslation
+      const ctaAmount = 0; // Placeholder - will be calculated based on variance
+
+      // Auto-post CTA to ledger (idempotent)
+      await ctaLedger.postMonthlyCTA({
+        consolidationGroupId,
+        period,
+        ctaAmount,
+        sourceReference: `TB-${period}`,
+        createdBy: 'SYSTEM'
+      });
+
+      console.log(`   ✅ Auto-posting complete`);
+    } catch (error) {
+      console.error(`   ❌ Auto-posting failed:`, error);
+      // Don't throw - TB can still work without ledgers in transition period
+    }
+  }
+
+  /**
+   * Get fiscal year start period from current period
+   *
+   * For calendar year (fiscalYearEndMonth = 12):
+   *   - Period 2025-01 to 2025-12 -> FY 2025 starts at 2025-01
+   *
+   * For non-calendar year (e.g., fiscalYearEndMonth = 6):
+   *   - Period 2025-01 to 2025-06 -> FY 2024 starts at 2024-07
+   *   - Period 2025-07 to 2025-12 -> FY 2025 starts at 2025-07
+   */
+  private getFiscalYearStart(period: string, fiscalYearEndMonth: number = 12): string {
+    const [year, month] = period.split('-').map(Number);
+
+    let fiscalYear: number;
+    let startMonth: number;
+
+    if (fiscalYearEndMonth === 12) {
+      // Calendar year fiscal year (Jan-Dec)
+      // Any month in year X belongs to fiscal year X
+      fiscalYear = year;
+      startMonth = 1;
+    } else {
+      // Non-calendar fiscal year
+      startMonth = fiscalYearEndMonth + 1;
+
+      if (month >= startMonth) {
+        // After fiscal year start, we're in current year's fiscal year
+        fiscalYear = year;
+      } else {
+        // Before fiscal year start, we're in prior year's fiscal year
+        fiscalYear = year - 1;
+      }
+    }
+
+    return `${fiscalYear}-${String(startMonth).padStart(2, '0')}`;
+  }
+
+  /**
+   * Get Opening Retained Earnings for the fiscal year from ledger
+   * Returns the RE balance at the END of prior fiscal year (= opening for current year)
+   * This balance stays CONSTANT throughout the fiscal year
+   * IMPORTANT: This method ALWAYS returns an entry (never null) to keep TB balanced
+   */
+  private async getRetainedEarningsFromLedger(
+    consolidationGroupId: string,
+    period: string,
+    consolidationCurrency: string
+  ): Promise<ConsolidatedTBEntry> {
+    try {
+      const { GroupRELedgerService } = await import('./GroupRELedgerService');
+      const reLedger = new GroupRELedgerService();
+
+      // Get the fiscal year start period
+      const fiscalYearStart = this.getFiscalYearStart(period);
+      console.log(`   📅 Period: ${period}, Fiscal Year Start: ${fiscalYearStart}`);
+
+      // Get prior period (end of previous fiscal year) for opening balance
+      const [year, month] = fiscalYearStart.split('-').map(Number);
+      const priorPeriod = month === 1
+        ? `${year - 1}-12`
+        : `${year}-${String(month - 1).padStart(2, '0')}`;
+
+      console.log(`   📅 Looking for RE balance as of: ${priorPeriod} (end of prior fiscal year)`);
+
+      // Get opening balance = balance at end of prior fiscal year
+      const balance = await reLedger.getRunningBalance(consolidationGroupId, priorPeriod);
+
+      console.log(`   📒 Opening RE from ledger (as of ${priorPeriod}): ${balance.toFixed(2)} ${consolidationCurrency}`);
+
+      // Present the balance (equity accounts have credit normal balance)
+      const presented = this.presentBalance('credit', balance);
+
+      return {
+        accountCode: '30400',
+        accountName: 'Retained Earnings',
+        accountType: 'Equity',
+        debitBalance: presented.debit,
+        creditBalance: presented.credit,
+        netBalance: balance,
+        companyBreakdown: [
+          {
+            companyId: 'LEDGER',
+            companyName: 'Group RE Ledger',
+            originalCurrency: consolidationCurrency,
+            originalDebit: 0,
+            originalCredit: balance,
+            exchangeRate: 1.0,
+            rateType: 'ledger',
+            translatedDebit: presented.debit,
+            translatedCredit: presented.credit,
+          },
+        ],
+        isEliminated: false,
+      };
+    } catch (error) {
+      console.error(`   ❌ Failed to get RE from ledger:`, error);
+      console.log(`   ⚠️  Returning RE with 0 balance to keep TB balanced`);
+
+      // Return RE with 0 balance to keep TB balanced
+      return {
+        accountCode: '30400',
+        accountName: 'Retained Earnings',
+        accountType: 'Equity',
+        debitBalance: 0,
+        creditBalance: 0,
+        netBalance: 0,
+        companyBreakdown: [
+          {
+            companyId: 'LEDGER',
+            companyName: 'Group RE Ledger (No entries)',
+            originalCurrency: consolidationCurrency,
+            originalDebit: 0,
+            originalCredit: 0,
+            exchangeRate: 1.0,
+            rateType: 'ledger',
+            translatedDebit: 0,
+            translatedCredit: 0,
+          },
+        ],
+        isEliminated: false,
+      };
+    }
+  }
+
+  /**
+   * Get CTA (Foreign Exchange Translation Reserve) from ledger (NOT calculated as plug)
+   * Returns CTA as TB entry with ledger balance
+   */
+  private async getCTAFromLedger(
+    consolidationGroupId: string,
+    period: string,
+    consolidationCurrency: string
+  ): Promise<ConsolidatedTBEntry | null> {
+    try {
+      const { GroupCTALedgerService } = await import('./GroupCTALedgerService');
+      const ctaLedger = new GroupCTALedgerService();
+
+      const balance = await ctaLedger.getRunningBalance(consolidationGroupId, period);
+
+      console.log(`   📒 CTA from ledger: ${balance.toFixed(2)} ${consolidationCurrency}`);
+
+      // Present the balance (equity accounts have credit normal balance)
+      const presented = this.presentBalance('credit', balance);
+
+      return {
+        accountCode: 'FXTR',
+        accountName: 'Foreign Exchange Translation Reserve (CTA)',
+        accountType: 'Equity',
+        debitBalance: presented.debit,
+        creditBalance: presented.credit,
+        netBalance: balance,
+        companyBreakdown: [
+          {
+            companyId: 'LEDGER',
+            companyName: 'Group CTA Ledger',
+            originalCurrency: consolidationCurrency,
+            originalDebit: 0,
+            originalCredit: balance,
+            exchangeRate: 1.0,
+            rateType: 'ledger',
+            translatedDebit: presented.debit,
+            translatedCredit: presented.credit,
+          },
+        ],
+        isEliminated: false,
+      };
+    } catch (error) {
+      console.error(`   ❌ Failed to get CTA from ledger:`, error);
+      return null;
+    }
+  }
+
+  /**
+   * Year-End Close: Post annual P&L to RE Ledger
+   * This should be called ONCE at fiscal year-end to close P&L to RE
+   * @param consolidationGroupId - The group ID
+   * @param fiscalYearEndPeriod - The last period of fiscal year (e.g., "2024-12" for Dec 2024)
+   * @param closedBy - User who is closing the year
+   */
+  async closeYearEndPL(
+    consolidationGroupId: string,
+    fiscalYearEndPeriod: string,
+    closedBy: string = 'SYSTEM'
+  ): Promise<{success: boolean; message: string; plAmount?: number}> {
+    try {
+      console.log(`\n🔒 Year-End Close: Closing P&L to RE for period ${fiscalYearEndPeriod}...`);
+
+      // Generate TB for the year-end period to get Revenue/Expense accounts
+      const tbResult = await this.generateConsolidatedTB(
+        consolidationGroupId,
+        fiscalYearEndPeriod
+      );
+
+      // Calculate annual P&L from TB
+      const plAmount = this.calculatePLFromTB(tbResult.trialBalance);
+
+      console.log(`   💰 Annual P&L for fiscal year: ${plAmount.toFixed(2)}`);
+
+      // Import RE Ledger Service
+      const { GroupRELedgerService } = await import('./GroupRELedgerService');
+      const reLedger = new GroupRELedgerService();
+
+      // Post to RE ledger as year-end close entry
+      await reLedger.postMonthlyPL({
+        consolidationGroupId,
+        period: fiscalYearEndPeriod,
+        plAmount,
+        sourceReference: `YEAR_END_CLOSE_${fiscalYearEndPeriod}`,
+        createdBy: closedBy
+      });
+
+      console.log(`   ✅ Year-end P&L posted to RE ledger`);
+
+      return {
+        success: true,
+        message: `Year-end P&L of ${plAmount.toFixed(2)} posted to RE ledger for period ${fiscalYearEndPeriod}`,
+        plAmount
+      };
+    } catch (error: any) {
+      console.error(`   ❌ Year-end close failed:`, error);
+      return {
+        success: false,
+        message: error.message || 'Year-end close failed'
+      };
+    }
   }
 }

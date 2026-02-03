@@ -12,19 +12,19 @@ datasource db {
 // ============================================================================
 
 model User {
-  id            String    @id @default(cuid())
-  email         String    @unique
-  passwordHash  String
-  name          String
-  role          String    @default("user") // admin, manager, user, viewer
-  isActive      Boolean   @default(true)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  lastLoginAt   DateTime?
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  name         String
+  role         String    @default("user") // admin, manager, user, viewer
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  lastLoginAt  DateTime?
 
   // Optional: Link user to a specific company for company-scoped access
-  companyId     String?
-  company       Company?  @relation(fields: [companyId], references: [id])
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([email])
   @@index([companyId])
@@ -186,7 +186,7 @@ model FinancialTransaction {
   companyId               String
   uploadBatchId           String?
   transactionType         String                    @default("journal_entry")
-  transactionDate         String                    // ISO format YYYY-MM-DD, stored as string to avoid timezone issues
+  transactionDate         String // ISO format YYYY-MM-DD, stored as string to avoid timezone issues
   period                  String
   referenceNumber         String
   description             String
@@ -196,7 +196,7 @@ model FinancialTransaction {
   exchangeRate            Decimal                   @default(1) @db.Decimal(12, 6)
   sourceSystem            String                    @default("gl_upload")
   isPosted                Boolean                   @default(true)
-  postingDate             String?                   // ISO format YYYY-MM-DD
+  postingDate             String? // ISO format YYYY-MM-DD
   businessSegment         String?
   department              String?
   projectCode             String?
@@ -250,13 +250,13 @@ model FinancialTransaction {
 // ============================================================================
 
 enum ExpenseFunction {
-  COGS  // Cost of Revenue / Cost of Goods Sold
-  RD    // R&D (Research & Development)
-  SM    // S&M (Sales & Marketing)
-  GA    // G&A (General & Administrative)
-  INT   // Interest / Finance Expenses
-  DEPR  // Depreciation & Amortization
-  TAX   // Income Tax
+  COGS // Cost of Revenue / Cost of Goods Sold
+  RD // R&D (Research & Development)
+  SM // S&M (Sales & Marketing)
+  GA // G&A (General & Administrative)
+  INT // Interest / Finance Expenses
+  DEPR // Depreciation & Amortization
+  TAX // Income Tax
   OTHER // Other / Miscellaneous
 }
 
@@ -305,17 +305,17 @@ model TransactionLine {
 // ============================================================================
 
 model DimensionValue {
-  id             String    @id @default(cuid())
-  companyId      String
-  company        Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  dimensionType  String    // "revenueType", "department", "projectCode"
-  value          String    // The actual dimension value
-  isActive       Boolean   @default(true)
-  usageCount     Int       @default(0)
-  lastUsedAt     DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
-  createdBy      String?
+  id            String    @id @default(cuid())
+  companyId     String
+  company       Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  dimensionType String // "revenueType", "department", "projectCode"
+  value         String // The actual dimension value
+  isActive      Boolean   @default(true)
+  usageCount    Int       @default(0)
+  lastUsedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  createdBy     String?
 
   @@unique([companyId, dimensionType, value])
   @@index([companyId, dimensionType, isActive])
@@ -813,6 +813,64 @@ model ConsolidationAdjustment {
   @@map("consolidation_adjustments")
 }
 
+// ============================================================================
+// GROUP LEDGERS - RE and CTA
+// ============================================================================
+
+model GroupRELedger {
+  id                   String    @id @default(cuid())
+  consolidationGroupId String
+  period               String // "2024-12"
+  postingDate          DateTime
+  description          String
+  debit                Decimal   @default(0) @db.Decimal(15, 2)
+  credit               Decimal   @default(0) @db.Decimal(15, 2)
+  runningBalance       Decimal   @db.Decimal(15, 2)
+  postingType          String // "monthly_pl", "opening_balance", "manual_adjustment", "dividend"
+  sourceReference      String?
+  isLocked             Boolean   @default(false)
+  lockedAt             DateTime?
+  lockedBy             String?
+  createdAt            DateTime  @default(now())
+  createdBy            String
+  updatedAt            DateTime  @updatedAt
+  updatedBy            String?
+  notes                String?   @db.Text
+
+  @@index([consolidationGroupId, period])
+  @@index([consolidationGroupId, postingType])
+  @@index([period])
+  @@map("group_re_ledger")
+}
+
+model GroupCTALedger {
+  id                      String    @id @default(cuid())
+  consolidationGroupId    String
+  period                  String
+  postingDate             DateTime
+  description             String
+  debit                   Decimal   @default(0) @db.Decimal(15, 2)
+  credit                  Decimal   @default(0) @db.Decimal(15, 2)
+  runningBalance          Decimal   @db.Decimal(15, 2)
+  openingRetranslationCTA Decimal?  @db.Decimal(15, 2)
+  currentPeriodCTA        Decimal?  @db.Decimal(15, 2)
+  postingType             String // "monthly_cta", "opening_balance", "manual_adjustment"
+  sourceReference         String?
+  isLocked                Boolean   @default(false)
+  lockedAt                DateTime?
+  lockedBy                String?
+  createdAt               DateTime  @default(now())
+  createdBy               String
+  updatedAt               DateTime  @updatedAt
+  updatedBy               String?
+  notes                   String?   @db.Text
+
+  @@index([consolidationGroupId, period])
+  @@index([consolidationGroupId, postingType])
+  @@index([period])
+  @@map("group_cta_ledger")
+}
+
 model Jurisdiction {
   id                    String   @id @default(cuid())
   code                  String   @unique
@@ -1287,24 +1345,24 @@ model EntityMappingRule {
 // ============================================================
 
 enum FSTemplateType {
-  SOFP      // Statement of Financial Position (Balance Sheet)
-  PL        // Profit & Loss / Income Statement
+  SOFP // Statement of Financial Position (Balance Sheet)
+  PL // Profit & Loss / Income Statement
   CASH_FLOW // Statement of Cash Flows
-  EQUITY    // Statement of Changes in Equity
+  EQUITY // Statement of Changes in Equity
 }
 
 enum FSLineItemType {
-  HEADER   // Section header (no amounts)
-  DETAIL   // Detail line with account mapping
+  HEADER // Section header (no amounts)
+  DETAIL // Detail line with account mapping
   SUBTOTAL // Calculated subtotal
-  TOTAL    // Calculated total
-  BLANK    // Spacer/blank line
-  FORMULA  // Custom formula line
+  TOTAL // Calculated total
+  BLANK // Spacer/blank line
+  FORMULA // Custom formula line
 }
 
 enum FSTemplateScope {
   COMPANY // Company-specific template
-  GROUP   // Consolidation group template
+  GROUP // Consolidation group template
 }
 
 model FSTemplate {
@@ -1322,12 +1380,12 @@ model FSTemplate {
   versionNotes         String?
 
   // Default formatting
-  defaultFontFamily String @default("Arial")
-  defaultFontSize   Int    @default(10)
-  numberFormat      String @default("#,##0.00")
-  negativeFormat    String @default("(#,##0.00)") // Parentheses for negatives
+  defaultFontFamily String  @default("Arial")
+  defaultFontSize   Int     @default(10)
+  numberFormat      String  @default("#,##0.00")
+  negativeFormat    String  @default("(#,##0.00)") // Parentheses for negatives
   showCentsInTotals Boolean @default(true)
-  indentPixels      Int    @default(20)
+  indentPixels      Int     @default(20)
 
   // Relations
   sections         FSTemplateSection[]

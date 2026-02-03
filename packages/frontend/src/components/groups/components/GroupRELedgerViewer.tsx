@@ -1,0 +1,408 @@
+import React, { useState, useEffect } from "react";
+import {
+  Plus,
+  Download,
+  Lock,
+  Unlock,
+  Filter,
+  Calendar,
+  DollarSign,
+  FileText,
+  AlertCircle,
+} from "lucide-react";
+import { API_URL, getAuthHeaders } from "../../../services/api";
+
+interface RELedgerEntry {
+  id: string;
+  consolidationGroupId: string;
+  period: string;
+  postingDate: string;
+  description: string;
+  debit: number;
+  credit: number;
+  runningBalance: number;
+  postingType: string;
+  sourceReference: string | null;
+  isLocked: boolean;
+  lockedAt: string | null;
+  lockedBy: string | null;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  updatedBy: string | null;
+  notes: string | null;
+}
+
+interface GroupRELedgerViewerProps {
+  groupId: string;
+  groupName: string;
+  consolidationCurrency: string;
+  onOpeningBalanceClick?: () => void;
+  onManualEntryClick?: () => void;
+}
+
+export const GroupRELedgerViewer: React.FC<GroupRELedgerViewerProps> = ({
+  groupId,
+  groupName,
+  consolidationCurrency,
+  onOpeningBalanceClick,
+  onManualEntryClick,
+}) => {
+  const [entries, setEntries] = useState<RELedgerEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [periodStart, setPeriodStart] = useState<string>("");
+  const [periodEnd, setPeriodEnd] = useState<string>("");
+  const [postingTypeFilter, setPostingTypeFilter] = useState<string>("all");
+  const [runningBalance, setRunningBalance] = useState<number>(0);
+
+  useEffect(() => {
+    fetchLedgerEntries();
+  }, [groupId, periodStart, periodEnd, postingTypeFilter]);
+
+  const fetchLedgerEntries = async () => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const params = new URLSearchParams();
+      if (periodStart) params.append("periodStart", periodStart);
+      if (periodEnd) params.append("periodEnd", periodEnd);
+      if (postingTypeFilter !== "all")
+        params.append("postingType", postingTypeFilter);
+
+      const response = await fetch(
+        `${API_URL}/api/group-ledger/re/${groupId}?${params.toString()}`,
+        { headers: getAuthHeaders() }
+      );
+
+      if (!response.ok) {
+        throw new Error(`Failed to fetch RE ledger: ${response.statusText}`);
+      }
+
+      const data = await response.json();
+      setEntries(data.entries || []);
+
+      // Calculate running balance (last entry's running balance)
+      if (data.entries && data.entries.length > 0) {
+        const lastEntry = data.entries[data.entries.length - 1];
+        setRunningBalance(lastEntry.runningBalance);
+      }
+    } catch (err: any) {
+      console.error("Error fetching RE ledger:", err);
+      setError(err.message || "Failed to fetch RE ledger");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const exportToExcel = () => {
+    // Simple CSV export
+    const headers = [
+      "Date",
+      "Period",
+      "Description",
+      "Debit",
+      "Credit",
+      "Balance",
+      "Type",
+      "Status",
+      "Created By",
+      "Notes",
+    ];
+
+    const rows = entries.map((entry) => [
+      new Date(entry.postingDate).toLocaleDateString(),
+      entry.period,
+      entry.description,
+      entry.debit.toFixed(2),
+      entry.credit.toFixed(2),
+      entry.runningBalance.toFixed(2),
+      entry.postingType,
+      entry.isLocked ? "Locked" : "Open",
+      entry.createdBy,
+      entry.notes || "",
+    ]);
+
+    const csv = [headers, ...rows].map((row) => row.join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `RE_Ledger_${groupName}_${new Date().toISOString()}.csv`;
+    a.click();
+  };
+
+  const formatCurrency = (amount: number) => {
+    return new Intl.NumberFormat("en-US", {
+      style: "decimal",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(Math.abs(amount));
+  };
+
+  const getPostingTypeBadge = (type: string) => {
+    const badges: Record<string, { color: string; label: string }> = {
+      opening_balance: { color: "bg-blue-100 text-blue-800", label: "Opening" },
+      monthly_pl: { color: "bg-green-100 text-green-800", label: "P&L" },
+      manual_adjustment: {
+        color: "bg-yellow-100 text-yellow-800",
+        label: "Adjustment",
+      },
+      dividend: { color: "bg-purple-100 text-purple-800", label: "Dividend" },
+    };
+
+    const badge = badges[type] || {
+      color: "bg-gray-100 text-gray-800",
+      label: type,
+    };
+    return (
+      <span
+        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${badge.color}`}
+      >
+        {badge.label}
+      </span>
+    );
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="text-center">
+          <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+          <p className="mt-2 text-sm text-gray-500">Loading RE Ledger...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="rounded-md bg-red-50 p-4">
+        <div className="flex">
+          <AlertCircle className="h-5 w-5 text-red-400" />
+          <div className="ml-3">
+            <h3 className="text-sm font-medium text-red-800">Error</h3>
+            <p className="mt-2 text-sm text-red-700">{error}</p>
+            <button
+              onClick={fetchLedgerEntries}
+              className="mt-3 text-sm font-medium text-red-800 hover:text-red-900"
+            >
+              Try again
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-lg font-semibold text-gray-900">
+            Retained Earnings Ledger
+          </h2>
+          <p className="text-sm text-gray-500">{groupName}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onOpeningBalanceClick}
+            className="inline-flex items-center px-3 py-2 border border-gray-300 shadow-sm text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50"
+          >
+            <Plus className="h-4 w-4 mr-2" />
+            Opening Balance
+          </button>
+          <button
+            onClick={onManualEntryClick}
+            className="inline-flex items-center px-3 py-2 border border-gray-300 shadow-sm text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50"
+          >
+            <FileText className="h-4 w-4 mr-2" />
+            Manual Entry
+          </button>
+          <button
+            onClick={exportToExcel}
+            className="inline-flex items-center px-3 py-2 border border-gray-300 shadow-sm text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50"
+          >
+            <Download className="h-4 w-4 mr-2" />
+            Export
+          </button>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Period Start
+            </label>
+            <input
+              type="month"
+              value={periodStart}
+              onChange={(e) => setPeriodStart(e.target.value)}
+              className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Period End
+            </label>
+            <input
+              type="month"
+              value={periodEnd}
+              onChange={(e) => setPeriodEnd(e.target.value)}
+              className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Posting Type
+            </label>
+            <select
+              value={postingTypeFilter}
+              onChange={(e) => setPostingTypeFilter(e.target.value)}
+              className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+            >
+              <option value="all">All Types</option>
+              <option value="opening_balance">Opening Balance</option>
+              <option value="monthly_pl">Monthly P&L</option>
+              <option value="manual_adjustment">Manual Adjustments</option>
+              <option value="dividend">Dividends</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Ledger Table */}
+      <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-gray-200">
+            <thead className="bg-gray-50">
+              <tr>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Date
+                </th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Period
+                </th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Description
+                </th>
+                <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Debit
+                </th>
+                <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Credit
+                </th>
+                <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Balance
+                </th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Type
+                </th>
+                <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Status
+                </th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Created By
+                </th>
+              </tr>
+            </thead>
+            <tbody className="bg-white divide-y divide-gray-200">
+              {entries.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={9}
+                    className="px-4 py-8 text-center text-sm text-gray-500"
+                  >
+                    No ledger entries found. Click "Opening Balance" to start.
+                  </td>
+                </tr>
+              ) : (
+                entries.map((entry) => (
+                  <tr
+                    key={entry.id}
+                    className={`hover:bg-gray-50 ${
+                      entry.isLocked ? "bg-gray-50" : ""
+                    }`}
+                  >
+                    <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
+                      {new Date(entry.postingDate).toLocaleDateString()}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
+                      {entry.period}
+                    </td>
+                    <td className="px-4 py-3 text-sm text-gray-900">
+                      {entry.description}
+                      {entry.notes && (
+                        <p className="text-xs text-gray-500 mt-1">
+                          {entry.notes}
+                        </p>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap text-sm text-right text-gray-900 font-mono">
+                      {entry.debit > 0
+                        ? formatCurrency(entry.debit)
+                        : ""}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap text-sm text-right text-gray-900 font-mono">
+                      {entry.credit > 0
+                        ? formatCurrency(entry.credit)
+                        : ""}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap text-sm text-right font-semibold font-mono">
+                      <span
+                        className={
+                          entry.runningBalance >= 0
+                            ? "text-green-600"
+                            : "text-red-600"
+                        }
+                      >
+                        {formatCurrency(entry.runningBalance)}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap text-sm">
+                      {getPostingTypeBadge(entry.postingType)}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap text-center">
+                      {entry.isLocked ? (
+                        <Lock className="h-4 w-4 text-gray-400 inline" />
+                      ) : (
+                        <Unlock className="h-4 w-4 text-green-500 inline" />
+                      )}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">
+                      {entry.createdBy}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Running Balance Summary */}
+      <div className="bg-gradient-to-r from-indigo-50 to-blue-50 rounded-lg p-4 border border-indigo-200">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center">
+            <DollarSign className="h-5 w-5 text-indigo-600 mr-2" />
+            <span className="text-sm font-medium text-gray-700">
+              Running Balance
+            </span>
+          </div>
+          <div className="text-right">
+            <div className="text-2xl font-bold text-indigo-900 font-mono">
+              {formatCurrency(runningBalance)} {consolidationCurrency}
+            </div>
+            <div className="text-xs text-indigo-600">
+              {entries.length} ledger entries
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
