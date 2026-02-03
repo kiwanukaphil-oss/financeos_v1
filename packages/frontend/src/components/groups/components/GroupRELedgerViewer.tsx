@@ -9,8 +9,12 @@ import {
   DollarSign,
   FileText,
   AlertCircle,
+  Edit,
+  Trash2,
 } from "lucide-react";
 import { API_URL, getAuthHeaders } from "../../../services/api";
+import { EditREEntryModal } from "../modals/EditREEntryModal";
+import { DeleteREEntryModal } from "../modals/DeleteREEntryModal";
 
 interface RELedgerEntry {
   id: string;
@@ -55,6 +59,8 @@ export const GroupRELedgerViewer: React.FC<GroupRELedgerViewerProps> = ({
   const [periodEnd, setPeriodEnd] = useState<string>("");
   const [postingTypeFilter, setPostingTypeFilter] = useState<string>("all");
   const [runningBalance, setRunningBalance] = useState<number>(0);
+  const [editingEntry, setEditingEntry] = useState<RELedgerEntry | null>(null);
+  const [deletingEntry, setDeletingEntry] = useState<RELedgerEntry | null>(null);
 
   useEffect(() => {
     fetchLedgerEntries();
@@ -150,6 +156,7 @@ export const GroupRELedgerViewer: React.FC<GroupRELedgerViewerProps> = ({
         label: "Adjustment",
       },
       dividend: { color: "bg-purple-100 text-purple-800", label: "Dividend" },
+      year_end_close: { color: "bg-indigo-100 text-indigo-800", label: "Year-End" },
     };
 
     const badge = badges[type] || {
@@ -163,6 +170,16 @@ export const GroupRELedgerViewer: React.FC<GroupRELedgerViewerProps> = ({
         {badge.label}
       </span>
     );
+  };
+
+  const handleEditSuccess = () => {
+    setEditingEntry(null);
+    fetchLedgerEntries(); // Refresh the list
+  };
+
+  const handleDeleteSuccess = () => {
+    setDeletingEntry(null);
+    fetchLedgerEntries(); // Refresh the list
   };
 
   if (loading) {
@@ -308,13 +325,16 @@ export const GroupRELedgerViewer: React.FC<GroupRELedgerViewerProps> = ({
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Created By
                 </th>
+                <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Actions
+                </th>
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
               {entries.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={10}
                     className="px-4 py-8 text-center text-sm text-gray-500"
                   >
                     No ledger entries found. Click "Opening Balance" to start.
@@ -376,6 +396,29 @@ export const GroupRELedgerViewer: React.FC<GroupRELedgerViewerProps> = ({
                     <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">
                       {entry.createdBy}
                     </td>
+                    <td className="px-4 py-3 whitespace-nowrap text-center text-sm">
+                      {!entry.isLocked && (
+                        <div className="flex items-center justify-center gap-2">
+                          <button
+                            onClick={() => setEditingEntry(entry)}
+                            className="text-indigo-600 hover:text-indigo-900"
+                            title="Edit entry"
+                          >
+                            <Edit className="h-4 w-4" />
+                          </button>
+                          <button
+                            onClick={() => setDeletingEntry(entry)}
+                            className="text-red-600 hover:text-red-900"
+                            title="Delete entry"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      )}
+                      {entry.isLocked && (
+                        <span className="text-xs text-gray-400 italic">Locked</span>
+                      )}
+                    </td>
                   </tr>
                 ))
               )}
@@ -403,6 +446,28 @@ export const GroupRELedgerViewer: React.FC<GroupRELedgerViewerProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Edit Entry Modal */}
+      {editingEntry && (
+        <EditREEntryModal
+          isOpen={!!editingEntry}
+          onClose={() => setEditingEntry(null)}
+          entry={editingEntry}
+          consolidationCurrency={consolidationCurrency}
+          onSuccess={handleEditSuccess}
+        />
+      )}
+
+      {/* Delete Entry Modal */}
+      {deletingEntry && (
+        <DeleteREEntryModal
+          isOpen={!!deletingEntry}
+          onClose={() => setDeletingEntry(null)}
+          entry={deletingEntry}
+          consolidationCurrency={consolidationCurrency}
+          onSuccess={handleDeleteSuccess}
+        />
+      )}
     </div>
   );
 };

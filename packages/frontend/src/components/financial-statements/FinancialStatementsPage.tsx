@@ -13,6 +13,7 @@ import {
   Wallet,
   PieChart,
   LayoutTemplate,
+  BookOpen,
 } from "lucide-react";
 
 import { API_URL, getAuthHeaders } from "../../services/api";
@@ -26,8 +27,11 @@ import EquityStatementTab from "./tabs/EquityStatementTab";
 import TemplatesTab from "./tabs/TemplatesTab";
 import DimensionalPLTab from "./tabs/DimensionalPLTab";
 import DimensionalBSTab from "./tabs/DimensionalBSTab";
+import { GroupRELedgerViewer } from "../groups/components/GroupRELedgerViewer";
+import { OpeningBalanceModal } from "../groups/modals/OpeningBalanceModal";
+import { ManualREEntryModal } from "../groups/modals/ManualREEntryModal";
 
-type FSTab = "trial-balance" | "balance-sheet" | "income-statement" | "cash-flow" | "equity" | "templates" | "dimensional-pl" | "dimensional-bs";
+type FSTab = "trial-balance" | "balance-sheet" | "income-statement" | "cash-flow" | "equity" | "templates" | "dimensional-pl" | "dimensional-bs" | "re-ledger";
 type View = "entity-type-selection" | "group-selection" | "company-selection" | "fs-workspace";
 type EntityType = "group" | "company";
 
@@ -100,6 +104,11 @@ const FinancialStatementsPage: React.FC = () => {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [loadingGroups, setLoadingGroups] = useState(false);
   const [loadingCompanies, setLoadingCompanies] = useState(false);
+
+  // RE Ledger modal states
+  const [isOpeningBalanceModalOpen, setIsOpeningBalanceModalOpen] = useState(false);
+  const [isManualEntryModalOpen, setIsManualEntryModalOpen] = useState(false);
+  const [reLedgerRefreshTrigger, setReLedgerRefreshTrigger] = useState(0);
 
   // Trial Balance state - persists across tab switches
   const [trialBalanceState, setTrialBalanceState] = useState<TrialBalanceState>({
@@ -192,6 +201,13 @@ const FinancialStatementsPage: React.FC = () => {
       name: "Equity",
       icon: PieChart,
       description: "Changes in equity",
+    },
+    {
+      id: "re-ledger" as FSTab,
+      name: "RE Ledger",
+      icon: BookOpen,
+      description: "Retained Earnings ledger",
+      groupOnly: true,
     },
     {
       id: "templates" as FSTab,
@@ -294,6 +310,20 @@ const FinancialStatementsPage: React.FC = () => {
         return <CashFlowTab {...commonProps} />;
       case "equity":
         return <EquityStatementTab {...commonProps} />;
+      case "re-ledger":
+        if (entityType !== "group" || !selectedGroupId) {
+          return <div className="text-center text-gray-500">RE Ledger is only available for consolidation groups</div>;
+        }
+        return (
+          <GroupRELedgerViewer
+            key={reLedgerRefreshTrigger}
+            groupId={selectedGroupId}
+            groupName={selectedGroup?.groupName || ""}
+            consolidationCurrency={selectedGroup?.consolidationCurrency || "USD"}
+            onOpeningBalanceClick={() => setIsOpeningBalanceModalOpen(true)}
+            onManualEntryClick={() => setIsManualEntryModalOpen(true)}
+          />
+        );
       case "templates":
         return <TemplatesTab />;
       default:
@@ -628,38 +658,75 @@ const FinancialStatementsPage: React.FC = () => {
       <div className="bg-white rounded-lg shadow">
         <div className="border-b border-gray-200">
           <nav className="flex space-x-2 p-2 overflow-x-auto" aria-label="Tabs">
-            {tabs.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
+            {tabs
+              .filter((tab) => {
+                // Filter out group-only tabs when viewing a company
+                if ((tab as any).groupOnly && entityType !== "group") {
+                  return false;
+                }
+                return true;
+              })
+              .map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeTab === tab.id;
 
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`relative flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
-                    isActive
-                      ? "bg-blue-50 text-blue-700 border border-blue-200"
-                      : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
-                  }`}
-                >
-                  <Icon
-                    className={`mr-2 h-4 w-4 flex-shrink-0 ${isActive ? "text-blue-600" : "text-gray-400"}`}
-                  />
-                  <div className="text-left">
-                    <div>{tab.name}</div>
-                    {isActive && (
-                      <div className="text-xs text-gray-500 mt-0.5">{tab.description}</div>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`relative flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                      isActive
+                        ? "bg-blue-50 text-blue-700 border border-blue-200"
+                        : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                    }`}
+                  >
+                    <Icon
+                      className={`mr-2 h-4 w-4 flex-shrink-0 ${isActive ? "text-blue-600" : "text-gray-400"}`}
+                    />
+                    <div className="text-left">
+                      <div>{tab.name}</div>
+                      {isActive && (
+                        <div className="text-xs text-gray-500 mt-0.5">{tab.description}</div>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
           </nav>
         </div>
 
         {/* Tab Content */}
         <div className="p-6">{renderTabContent()}</div>
       </div>
+
+      {/* RE Ledger Modals */}
+      {activeTab === "re-ledger" && selectedGroupId && (
+        <>
+          <OpeningBalanceModal
+            isOpen={isOpeningBalanceModalOpen}
+            onClose={() => setIsOpeningBalanceModalOpen(false)}
+            groupId={selectedGroupId}
+            groupName={selectedGroup?.groupName || ""}
+            consolidationCurrency={selectedGroup?.consolidationCurrency || "USD"}
+            ledgerType="re"
+            onSuccess={() => {
+              setIsOpeningBalanceModalOpen(false);
+              setReLedgerRefreshTrigger(prev => prev + 1);
+            }}
+          />
+          <ManualREEntryModal
+            isOpen={isManualEntryModalOpen}
+            onClose={() => setIsManualEntryModalOpen(false)}
+            groupId={selectedGroupId}
+            groupName={selectedGroup?.groupName || ""}
+            consolidationCurrency={selectedGroup?.consolidationCurrency || "USD"}
+            onSuccess={() => {
+              setIsManualEntryModalOpen(false);
+              setReLedgerRefreshTrigger(prev => prev + 1);
+            }}
+          />
+        </>
+      )}
     </div>
   );
 };

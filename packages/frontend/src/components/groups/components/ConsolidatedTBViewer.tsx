@@ -76,7 +76,7 @@ export const ConsolidatedTBViewer: React.FC<ConsolidatedTBViewerProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expandedAccounts, setExpandedAccounts] = useState<Set<string>>(
-    new Set()
+    new Set(),
   );
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedAccountType, setSelectedAccountType] = useState<string>("all");
@@ -94,7 +94,7 @@ export const ConsolidatedTBViewer: React.FC<ConsolidatedTBViewerProps> = ({
     try {
       const response = await fetch(
         `${API_URL}/api/companies/consolidation-groups/${groupId}/trial-balance?period=${period}`,
-        { headers: getAuthHeaders() }
+        { headers: getAuthHeaders() },
       );
 
       if (!response.ok) {
@@ -104,9 +104,7 @@ export const ConsolidatedTBViewer: React.FC<ConsolidatedTBViewerProps> = ({
       const data = await response.json();
       setTbData(data.trialBalance);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Unknown error occurred"
-      );
+      setError(err instanceof Error ? err.message : "Unknown error occurred");
     } finally {
       setLoading(false);
     }
@@ -158,9 +156,12 @@ export const ConsolidatedTBViewer: React.FC<ConsolidatedTBViewerProps> = ({
         Math.abs(account.debitBalance) < 0.01 &&
         Math.abs(account.creditBalance) < 0.01 &&
         Math.abs(account.netBalance) < 0.01;
-      const matchesZeroBalance = !hideZeroBalance || !isZeroBalance || account.isEliminated;
+      const matchesZeroBalance =
+        !hideZeroBalance || !isZeroBalance || account.isEliminated;
 
-      return matchesSearch && matchesType && matchesElimination && matchesZeroBalance;
+      return (
+        matchesSearch && matchesType && matchesElimination && matchesZeroBalance
+      );
     });
   };
 
@@ -233,7 +234,9 @@ export const ConsolidatedTBViewer: React.FC<ConsolidatedTBViewerProps> = ({
       <div className="flex items-center justify-center h-64">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
-          <p className="mt-4 text-gray-600">Loading consolidated trial balance...</p>
+          <p className="mt-4 text-gray-600">
+            Loading consolidated trial balance...
+          </p>
         </div>
       </div>
     );
@@ -245,7 +248,9 @@ export const ConsolidatedTBViewer: React.FC<ConsolidatedTBViewerProps> = ({
         <div className="flex items-start">
           <XCircle className="w-6 h-6 text-red-600 mr-3 flex-shrink-0 mt-0.5" />
           <div>
-            <h3 className="text-red-800 font-semibold mb-1">Error Loading Trial Balance</h3>
+            <h3 className="text-red-800 font-semibold mb-1">
+              Error Loading Trial Balance
+            </h3>
             <p className="text-red-700 text-sm">{error}</p>
             <button
               onClick={fetchConsolidatedTB}
@@ -271,7 +276,7 @@ export const ConsolidatedTBViewer: React.FC<ConsolidatedTBViewerProps> = ({
   const groupedAccounts = groupByAccountType(filteredAccounts);
   // Sort account types in financial statement order: Assets → Liabilities → Equity → Revenue → Expenses
   const accountTypes = Object.keys(groupedAccounts).sort(
-    (a, b) => getAccountTypeOrder(a) - getAccountTypeOrder(b)
+    (a, b) => getAccountTypeOrder(a) - getAccountTypeOrder(b),
   );
 
   return (
@@ -284,7 +289,8 @@ export const ConsolidatedTBViewer: React.FC<ConsolidatedTBViewerProps> = ({
               Consolidated Trial Balance
             </h2>
             <p className="text-gray-600 mt-1">
-              {groupName} • Period: {period} • Currency: {tbData.consolidationCurrency}
+              {groupName} • Period: {period} • Currency:{" "}
+              {tbData.consolidationCurrency}
             </p>
           </div>
           <div className="flex gap-2">
@@ -331,7 +337,11 @@ export const ConsolidatedTBViewer: React.FC<ConsolidatedTBViewerProps> = ({
             </h3>
             {!tbData.validation.isBalanced && (
               <p className="text-red-700 text-sm">
-                Variance: {formatCurrency(tbData.validation.variance, tbData.consolidationCurrency)}
+                Variance:{" "}
+                {formatCurrency(
+                  tbData.validation.variance,
+                  tbData.consolidationCurrency,
+                )}
               </p>
             )}
             {tbData.validation.errors.length > 0 && (
@@ -358,25 +368,39 @@ export const ConsolidatedTBViewer: React.FC<ConsolidatedTBViewerProps> = ({
         {/* Summary Cards */}
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mt-6">
           <div className="bg-blue-50 rounded-lg p-4 border border-blue-100">
-            <p className="text-blue-700 text-sm font-medium mb-1">Total Debits</p>
+            <p className="text-blue-700 text-sm font-medium mb-1">
+              Total Debits
+            </p>
             <p className="text-blue-900 text-xl font-bold">
-              {formatCurrency(tbData.summary.totalDebits, tbData.consolidationCurrency)}
+              {formatCurrency(
+                tbData.summary.totalDebits,
+                tbData.consolidationCurrency,
+              )}
             </p>
           </div>
           <div className="bg-purple-50 rounded-lg p-4 border border-purple-100">
-            <p className="text-purple-700 text-sm font-medium mb-1">Total Credits</p>
+            <p className="text-purple-700 text-sm font-medium mb-1">
+              Total Credits
+            </p>
             <p className="text-purple-900 text-xl font-bold">
-              {formatCurrency(tbData.summary.totalCredits, tbData.consolidationCurrency)}
+              {formatCurrency(
+                tbData.summary.totalCredits,
+                tbData.consolidationCurrency,
+              )}
             </p>
           </div>
           <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
-            <p className="text-gray-700 text-sm font-medium mb-1">Total Accounts</p>
+            <p className="text-gray-700 text-sm font-medium mb-1">
+              Total Accounts
+            </p>
             <p className="text-gray-900 text-xl font-bold">
               {tbData.summary.totalAccounts}
             </p>
           </div>
           <div className="bg-amber-50 rounded-lg p-4 border border-amber-100">
-            <p className="text-amber-700 text-sm font-medium mb-1">Eliminated</p>
+            <p className="text-amber-700 text-sm font-medium mb-1">
+              Eliminated
+            </p>
             <p className="text-amber-900 text-xl font-bold">
               {tbData.summary.eliminatedAccounts}
             </p>
@@ -579,7 +603,10 @@ export const ConsolidatedTBViewer: React.FC<ConsolidatedTBViewerProps> = ({
                             className="bg-blue-50"
                           >
                             <td className="px-4 py-2"></td>
-                            <td className="px-4 py-2 text-xs text-gray-600" colSpan={2}>
+                            <td
+                              className="px-4 py-2 text-xs text-gray-600"
+                              colSpan={2}
+                            >
                               <span className="ml-4 flex items-center gap-2">
                                 <span className="font-semibold text-blue-700">
                                   {company.companyName}
@@ -589,7 +616,8 @@ export const ConsolidatedTBViewer: React.FC<ConsolidatedTBViewerProps> = ({
                                 </span>
                                 {company.rateType !== "none" && (
                                   <span className="text-gray-500">
-                                    @ {formatNumber(company.exchangeRate)} ({company.rateType})
+                                    @ {formatNumber(company.exchangeRate)} (
+                                    {company.rateType})
                                   </span>
                                 )}
                               </span>
@@ -604,7 +632,11 @@ export const ConsolidatedTBViewer: React.FC<ConsolidatedTBViewerProps> = ({
                               {formatNumber(company.originalCredit)}
                             </td>
                             <td className="px-4 py-2 text-xs text-right font-mono text-blue-700 font-semibold">
-                              Translated: {formatNumber(company.translatedDebit - company.translatedCredit)}
+                              Translated:{" "}
+                              {formatNumber(
+                                company.translatedDebit -
+                                  company.translatedCredit,
+                              )}
                             </td>
                             <td></td>
                           </tr>
@@ -621,24 +653,24 @@ export const ConsolidatedTBViewer: React.FC<ConsolidatedTBViewerProps> = ({
                       {formatNumber(
                         groupedAccounts[accountType].reduce(
                           (sum, acc) => sum + acc.debitBalance,
-                          0
-                        )
+                          0,
+                        ),
                       )}
                     </td>
                     <td className="px-4 py-2 text-sm text-right font-mono text-gray-900">
                       {formatNumber(
                         groupedAccounts[accountType].reduce(
                           (sum, acc) => sum + acc.creditBalance,
-                          0
-                        )
+                          0,
+                        ),
                       )}
                     </td>
                     <td className="px-4 py-2 text-sm text-right font-mono font-bold text-gray-900">
                       {formatNumber(
                         groupedAccounts[accountType].reduce(
                           (sum, acc) => sum + acc.netBalance,
-                          0
-                        )
+                          0,
+                        ),
                       )}
                     </td>
                     <td></td>
@@ -659,7 +691,9 @@ export const ConsolidatedTBViewer: React.FC<ConsolidatedTBViewerProps> = ({
                 </td>
                 <td
                   className={`px-4 py-3 text-sm text-right font-mono ${
-                    tbData.summary.isBalanced ? "text-green-300" : "text-red-300"
+                    tbData.summary.isBalanced
+                      ? "text-green-300"
+                      : "text-red-300"
                   }`}
                 >
                   {formatNumber(tbData.summary.outOfBalance)}

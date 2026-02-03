@@ -11,9 +11,11 @@ import {
   ChevronDown,
   ChevronRight,
   Info,
+  Lock,
 } from "lucide-react";
 import { API_URL, getAuthHeaders } from "../../../services/api";
 import { formatCurrency } from "../../../utils/currencyUtils";
+import { YearEndCloseModal } from "../modals/YearEndCloseModal";
 
 interface DimensionalPLTabProps {
   entityType: "group" | "company";
@@ -102,6 +104,7 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
   const [expandedLineItems, setExpandedLineItems] = useState<Set<string>>(
     new Set()
   );
+  const [isYearEndModalOpen, setIsYearEndModalOpen] = useState(false);
 
   function getCurrentPeriod(): string {
     const now = new Date();
@@ -163,6 +166,17 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
       newExpanded.add(dimensionValue);
     }
     setExpandedLineItems(newExpanded);
+  };
+
+  const handleYearEndCloseSuccess = () => {
+    setIsYearEndModalOpen(false);
+    // Optionally refresh the report or show a success message
+    console.log("Year-end close posted successfully");
+  };
+
+  const isFiscalYearEnd = (period: string): boolean => {
+    const [, month] = period.split("-");
+    return month === "12";
   };
 
   const formatPeriod = (period: string): string => {
@@ -357,6 +371,15 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
             <button className="px-4 py-2 border border-gray-300 rounded-md hover:bg-gray-50 flex items-center space-x-2">
               <Download className="w-4 h-4" />
               <span>Export</span>
+            </button>
+          )}
+          {report && entityType === "group" && isFiscalYearEnd(period) && (
+            <button
+              onClick={() => setIsYearEndModalOpen(true)}
+              className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 flex items-center space-x-2"
+            >
+              <Lock className="w-4 h-4" />
+              <span>Year-End Close</span>
             </button>
           )}
         </div>
@@ -599,6 +622,20 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* Year-End Close Modal */}
+      {report && groupId && (
+        <YearEndCloseModal
+          isOpen={isYearEndModalOpen}
+          onClose={() => setIsYearEndModalOpen(false)}
+          netIncome={report.netIncome.current}
+          periodEnd={report.periodEnd}
+          groupId={groupId}
+          groupName="Consolidation Group"
+          currency={report.consolidationCurrency}
+          onSuccess={handleYearEndCloseSuccess}
+        />
       )}
     </div>
   );

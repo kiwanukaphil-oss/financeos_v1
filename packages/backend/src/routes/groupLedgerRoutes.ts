@@ -122,6 +122,54 @@ router.post('/re/:groupId/manual-entry', async (req: Request, res: Response) => 
   }
 });
 
+/**
+ * PUT /api/group-ledger/re/entry/:entryId
+ * Update an RE ledger entry (only if not locked)
+ */
+router.put('/re/entry/:entryId', async (req: Request, res: Response) => {
+  try {
+    const { entryId } = req.params;
+    const { amount, description, notes } = req.body;
+    const updatedBy = req.body.updatedBy || 'USER';
+
+    if (!amount && !description && !notes) {
+      return res.status(400).json({
+        success: false,
+        error: 'At least one field (amount, description, or notes) must be provided'
+      });
+    }
+
+    const entry = await reLedgerService.updateEntry(entryId, {
+      amount,
+      description,
+      notes,
+      updatedBy
+    });
+
+    res.json({ success: true, entry });
+  } catch (error: any) {
+    console.error('Error updating RE ledger entry:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * DELETE /api/group-ledger/re/entry/:entryId
+ * Delete an RE ledger entry (only if not locked)
+ */
+router.delete('/re/entry/:entryId', async (req: Request, res: Response) => {
+  try {
+    const { entryId } = req.params;
+
+    await reLedgerService.deleteEntry(entryId);
+
+    res.json({ success: true, message: 'Entry deleted successfully' });
+  } catch (error: any) {
+    console.error('Error deleting RE ledger entry:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 // ============================================================================
 // CTA Ledger Routes
 // ============================================================================
