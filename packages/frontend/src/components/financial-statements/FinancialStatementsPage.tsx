@@ -28,10 +28,12 @@ import TemplatesTab from "./tabs/TemplatesTab";
 import DimensionalPLTab from "./tabs/DimensionalPLTab";
 import DimensionalBSTab from "./tabs/DimensionalBSTab";
 import { GroupRELedgerViewer } from "../groups/components/GroupRELedgerViewer";
+import { GroupCTALedgerViewer } from "../groups/components/GroupCTALedgerViewer";
 import { OpeningBalanceModal } from "../groups/modals/OpeningBalanceModal";
 import { ManualREEntryModal } from "../groups/modals/ManualREEntryModal";
+import { ManualCTAEntryModal } from "../groups/modals/ManualCTAEntryModal";
 
-type FSTab = "trial-balance" | "balance-sheet" | "income-statement" | "cash-flow" | "equity" | "templates" | "dimensional-pl" | "dimensional-bs" | "re-ledger";
+type FSTab = "trial-balance" | "balance-sheet" | "income-statement" | "cash-flow" | "equity" | "templates" | "dimensional-pl" | "dimensional-bs" | "re-ledger" | "cta-ledger";
 type View = "entity-type-selection" | "group-selection" | "company-selection" | "fs-workspace";
 type EntityType = "group" | "company";
 
@@ -109,6 +111,11 @@ const FinancialStatementsPage: React.FC = () => {
   const [isOpeningBalanceModalOpen, setIsOpeningBalanceModalOpen] = useState(false);
   const [isManualEntryModalOpen, setIsManualEntryModalOpen] = useState(false);
   const [reLedgerRefreshTrigger, setReLedgerRefreshTrigger] = useState(0);
+
+  // CTA Ledger modal states
+  const [isCTAOpeningBalanceModalOpen, setIsCTAOpeningBalanceModalOpen] = useState(false);
+  const [isCTAManualEntryModalOpen, setIsCTAManualEntryModalOpen] = useState(false);
+  const [ctaLedgerRefreshTrigger, setCTALedgerRefreshTrigger] = useState(0);
 
   // Trial Balance state - persists across tab switches
   const [trialBalanceState, setTrialBalanceState] = useState<TrialBalanceState>({
@@ -207,6 +214,13 @@ const FinancialStatementsPage: React.FC = () => {
       name: "RE Ledger",
       icon: BookOpen,
       description: "Retained Earnings ledger",
+      groupOnly: true,
+    },
+    {
+      id: "cta-ledger" as FSTab,
+      name: "CTA Ledger",
+      icon: BookOpen,
+      description: "Cumulative Translation Adjustment ledger",
       groupOnly: true,
     },
     {
@@ -322,6 +336,20 @@ const FinancialStatementsPage: React.FC = () => {
             consolidationCurrency={selectedGroup?.consolidationCurrency || "USD"}
             onOpeningBalanceClick={() => setIsOpeningBalanceModalOpen(true)}
             onManualEntryClick={() => setIsManualEntryModalOpen(true)}
+          />
+        );
+      case "cta-ledger":
+        if (entityType !== "group" || !selectedGroupId) {
+          return <div className="text-center text-gray-500">CTA Ledger is only available for consolidation groups</div>;
+        }
+        return (
+          <GroupCTALedgerViewer
+            key={ctaLedgerRefreshTrigger}
+            groupId={selectedGroupId}
+            groupName={selectedGroup?.groupName || ""}
+            consolidationCurrency={selectedGroup?.consolidationCurrency || "USD"}
+            onOpeningBalanceClick={() => setIsCTAOpeningBalanceModalOpen(true)}
+            onManualEntryClick={() => setIsCTAManualEntryModalOpen(true)}
           />
         );
       case "templates":
@@ -727,8 +755,38 @@ const FinancialStatementsPage: React.FC = () => {
           />
         </>
       )}
+
+      {/* CTA Ledger Modals */}
+      {activeTab === "cta-ledger" && selectedGroupId && (
+        <>
+          <OpeningBalanceModal
+            isOpen={isCTAOpeningBalanceModalOpen}
+            onClose={() => setIsCTAOpeningBalanceModalOpen(false)}
+            groupId={selectedGroupId}
+            groupName={selectedGroup?.groupName || ""}
+            consolidationCurrency={selectedGroup?.consolidationCurrency || "USD"}
+            ledgerType="cta"
+            onSuccess={() => {
+              setIsCTAOpeningBalanceModalOpen(false);
+              setCTALedgerRefreshTrigger(prev => prev + 1);
+            }}
+          />
+          <ManualCTAEntryModal
+            isOpen={isCTAManualEntryModalOpen}
+            onClose={() => setIsCTAManualEntryModalOpen(false)}
+            groupId={selectedGroupId}
+            groupName={selectedGroup?.groupName || ""}
+            consolidationCurrency={selectedGroup?.consolidationCurrency || "USD"}
+            onSuccess={() => {
+              setIsCTAManualEntryModalOpen(false);
+              setCTALedgerRefreshTrigger(prev => prev + 1);
+            }}
+          />
+        </>
+      )}
     </div>
   );
 };
+
 
 export default FinancialStatementsPage;

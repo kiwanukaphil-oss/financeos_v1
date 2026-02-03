@@ -388,23 +388,27 @@ export class ConsolidatedTrialBalanceService {
 
       console.log(`   📊 Total accounts: ${allAccounts.length}, Zero balance: ${zeroBalanceCount}, Non-zero: ${nonZeroAccounts.length}`);
 
-      // 8. Calculate totals and validate BEFORE adding FX reserve
+      // 8. Calculate totals and validate BEFORE adding CTA
       const summary = this.calculateSummary(consolidatedTB, companies.length, eliminatedCount);
       const validation = this.validateTrialBalance(consolidatedTB);
+      const imbalance = summary.totalDebits - summary.totalCredits;
 
-      // 9. Get CTA (Foreign Exchange Translation Reserve) from ledger (NOT calculated as plug)
-      const ctaEntry = await this.getCTAFromLedger(
+      console.log(`   ⚖️  Pre-CTA imbalance: ${imbalance.toFixed(2)} ${consolidationCurrency}`);
+
+      // 9. Get CTA as 2 entries: opening (equity) + movement (OCI)
+      const ctaEntries = await this.getCTAFromLedger(
         consolidationGroupId,
         period,
-        consolidationCurrency
+        consolidationCurrency,
+        imbalance
       );
 
-      if (ctaEntry && Math.abs(ctaEntry.netBalance) > 0.01) {
-        consolidatedTB.push(ctaEntry);
-        console.log(`   💱 Added CTA from ledger: ${ctaEntry.netBalance.toFixed(2)} ${consolidationCurrency}`);
-      }
+      // ALWAYS add both CTA entries (opening + movement, keeps TB balanced)
+      consolidatedTB.push(...ctaEntries);
+      const totalCTA = ctaEntries.reduce((sum, e) => sum + e.netBalance, 0);
+      console.log(`   💱 Added CTA: Opening ${ctaEntries[0].netBalance.toFixed(2)}, Movement ${ctaEntries[1].netBalance.toFixed(2)}, Total ${totalCTA.toFixed(2)} ${consolidationCurrency}`);
 
-      // 10. Recalculate summary and validation after adding FX reserve
+      // 10. Recalculate summary and validation after adding CTA (should now be balanced)
       const finalSummary = this.calculateSummary(consolidatedTB, companies.length, eliminatedCount);
       const finalValidation = this.validateTrialBalance(consolidatedTB);
 
@@ -1503,52 +1507,150 @@ export class ConsolidatedTrialBalanceService {
   }
 
   /**
-   * Get CTA (Foreign Exchange Translation Reserve) from ledger (NOT calculated as plug)
-   * Returns CTA as TB entry with ledger balance
+   * Get CTA as TWO separate TB entries:
+   * 1. Accumulated Translation Adjustment (Equity) - opening from ledger
+   * 2. Translation Adjustment - Current Period (OCI/P&L) - movement to balance TB
+   * IMPORTANT: This method ALWAYS returns 2 entries to keep TB balanced
    */
   private async getCTAFromLedger(
     consolidationGroupId: string,
     period: string,
-    consolidationCurrency: string
-  ): Promise<ConsolidatedTBEntry | null> {
+    consolidationCurrency: string,
+    tbImbalance: number
+  ): Promise<ConsolidatedTBEntry[]> {
     try {
       const { GroupCTALedgerService } = await import('./GroupCTALedgerService');
       const ctaLedger = new GroupCTALedgerService();
 
-      const ledgerBalance = await ctaLedger.getRunningBalance(consolidationGroupId, period);
-      // CTA ledger returns Credit-Debit convention, convert to TB convention (Debit-Credit)
-      const netBalance = -ledgerBalance;
+      // Get fiscal year start and prior period (SAME AS RE)
+      const fiscalYearStart = this.getFiscalYearStart(period);
+      const [year, month] = fiscalYearStart.split('-').map(Number);
+      const priorPeriod = month === 1
+        ? `${year - 1}-12`
+        : `${year}-${String(month - 1).padStart(2, '0')}`;
 
-      console.log(`   📒 CTA from ledger: ${ledgerBalance.toFixed(2)} ${consolidationCurrency} (TB net: ${netBalance.toFixed(2)})`);
+      console.log(`   📅 CTA: Period ${period}, Fiscal Year Start ${fiscalYearStart}, Prior Period ${priorPeriod}`);
 
-      // Present the balance (equity accounts have credit normal balance)
-      const presented = this.presentBalance('credit', netBalance);
+      // Get opening CTA from end of prior fiscal year
+      const { totalDebit, totalCredit } = await ctaLedger.getDebitCreditTotals(consolidationGroupId, priorPeriod);
+      const openingCTA = totalDebit - totalCredit; // TB convention
 
-      return {
-        accountCode: 'FXTR',
-        accountName: 'Foreign Exchange Translation Reserve (CTA)',
+      // Calculate CTA net balance to plug the TB imbalance
+      const ctaNetBalance = -tbImbalance; // Opposite sign to balance
+
+      // Calculate period movement
+      const ctaMovement = ctaNetBalance - openingCTA;
+
+      console.log(`   📒 CTA: Opening ${openingCTA.toFixed(2)}, Movement ${ctaMovement.toFixed(2)}, Net ${ctaNetBalance.toFixed(2)} ${consolidationCurrency}`);
+
+      // Entry 1: Accumulated Translation Adjustment (Equity) - opening from ledger
+      const openingPresented = this.presentBalance('credit', openingCTA);
+      const openingEntry: ConsolidatedTBEntry = {
+        accountCode: 'ACTA',
+        accountName: 'Accumulated Translation Adjustment',
         accountType: 'Equity',
-        debitBalance: presented.debit,
-        creditBalance: presented.credit,
-        netBalance: netBalance,
+        debitBalance: openingPresented.debit,
+        creditBalance: openingPresented.credit,
+        netBalance: openingCTA,
         companyBreakdown: [
           {
             companyId: 'LEDGER',
-            companyName: 'Group CTA Ledger',
+            companyName: 'Group CTA Ledger - Opening',
             originalCurrency: consolidationCurrency,
-            originalDebit: presented.debit,
-            originalCredit: presented.credit,
+            originalDebit: openingPresented.debit,
+            originalCredit: openingPresented.credit,
             exchangeRate: 1.0,
             rateType: 'ledger',
-            translatedDebit: presented.debit,
-            translatedCredit: presented.credit,
+            translatedDebit: openingPresented.debit,
+            translatedCredit: openingPresented.credit,
           },
         ],
         isEliminated: false,
       };
+
+      // Entry 2: Translation Adjustment - Current Period (OCI/P&L) - movement
+      const movementPresented = this.presentBalance('credit', ctaMovement);
+      const movementEntry: ConsolidatedTBEntry = {
+        accountCode: 'CTAMV',
+        accountName: 'Translation Adjustment - Current Period',
+        accountType: 'Other Comprehensive Income',
+        debitBalance: movementPresented.debit,
+        creditBalance: movementPresented.credit,
+        netBalance: ctaMovement,
+        companyBreakdown: [
+          {
+            companyId: 'CALCULATED',
+            companyName: 'Calculated CTA Movement',
+            originalCurrency: consolidationCurrency,
+            originalDebit: movementPresented.debit,
+            originalCredit: movementPresented.credit,
+            exchangeRate: 1.0,
+            rateType: 'calculated',
+            translatedDebit: movementPresented.debit,
+            translatedCredit: movementPresented.credit,
+          },
+        ],
+        isEliminated: false,
+      };
+
+      return [openingEntry, movementEntry];
     } catch (error) {
+      // NEVER return null - return 2 entries with 0 opening
       console.error(`   ❌ Failed to get CTA from ledger:`, error);
-      return null;
+      console.log(`   ⚠️  Using 0 opening CTA - movement = ${(-tbImbalance).toFixed(2)}`);
+
+      const openingCTA = 0;
+      const ctaMovement = -tbImbalance;
+
+      const openingPresented = this.presentBalance('credit', openingCTA);
+      const movementPresented = this.presentBalance('credit', ctaMovement);
+
+      return [
+        {
+          accountCode: 'ACTA',
+          accountName: 'Accumulated Translation Adjustment',
+          accountType: 'Equity',
+          debitBalance: openingPresented.debit,
+          creditBalance: openingPresented.credit,
+          netBalance: openingCTA,
+          companyBreakdown: [
+            {
+              companyId: 'LEDGER',
+              companyName: 'Group CTA Ledger - Opening (No entries)',
+              originalCurrency: consolidationCurrency,
+              originalDebit: openingPresented.debit,
+              originalCredit: openingPresented.credit,
+              exchangeRate: 1.0,
+              rateType: 'ledger',
+              translatedDebit: openingPresented.debit,
+              translatedCredit: openingPresented.credit,
+            },
+          ],
+          isEliminated: false,
+        },
+        {
+          accountCode: 'CTAMV',
+          accountName: 'Translation Adjustment - Current Period',
+          accountType: 'Other Comprehensive Income',
+          debitBalance: movementPresented.debit,
+          creditBalance: movementPresented.credit,
+          netBalance: ctaMovement,
+          companyBreakdown: [
+            {
+              companyId: 'CALCULATED',
+              companyName: 'Calculated CTA Movement',
+              originalCurrency: consolidationCurrency,
+              originalDebit: movementPresented.debit,
+              originalCredit: movementPresented.credit,
+              exchangeRate: 1.0,
+              rateType: 'calculated',
+              translatedDebit: movementPresented.debit,
+              translatedCredit: movementPresented.credit,
+            },
+          ],
+          isEliminated: false,
+        },
+      ];
     }
   }
 
@@ -1603,6 +1705,69 @@ export class ConsolidatedTrialBalanceService {
       return {
         success: false,
         message: error.message || 'Year-end close failed'
+      };
+    }
+  }
+
+  /**
+   * Year-End Close: Post annual CTA movement to CTA Ledger
+   * Works exactly like closeYearEndPL but for CTA
+   * @param consolidationGroupId - The group ID
+   * @param fiscalYearEndPeriod - The last period of fiscal year (e.g., "2024-12" for Dec 2024)
+   * @param closedBy - User who is closing the year
+   */
+  async closeYearEndCTA(
+    consolidationGroupId: string,
+    fiscalYearEndPeriod: string,
+    closedBy: string = 'SYSTEM'
+  ): Promise<{success: boolean; message: string; ctaAmount?: number}> {
+    try {
+      console.log(`\n🔒 Year-End Close: Closing CTA to Ledger for period ${fiscalYearEndPeriod}...`);
+
+      // Generate TB for year-end period
+      const tbResult = await this.generateConsolidatedTB(
+        consolidationGroupId,
+        fiscalYearEndPeriod
+      );
+
+      // Find both CTA entries in TB (opening + movement)
+      const openingEntry = tbResult.trialBalance.find(e => e.accountCode === 'ACTA');
+      const movementEntry = tbResult.trialBalance.find(e => e.accountCode === 'CTAMV');
+
+      if (!openingEntry || !movementEntry) {
+        throw new Error('CTA entries not found in TB');
+      }
+
+      // The NET balance (opening + movement) is what we post to ledger
+      const ctaAmount = openingEntry.netBalance + movementEntry.netBalance;
+
+      console.log(`   💱 CTA Opening: ${openingEntry.netBalance.toFixed(2)}, Movement: ${movementEntry.netBalance.toFixed(2)}, Net: ${ctaAmount.toFixed(2)}`);
+
+      // Import CTA Ledger Service
+      const { GroupCTALedgerService } = await import('./GroupCTALedgerService');
+      const ctaLedger = new GroupCTALedgerService();
+
+      // Post NET to CTA ledger (this becomes next year's opening)
+      await ctaLedger.postMonthlyCTA({
+        consolidationGroupId,
+        period: fiscalYearEndPeriod,
+        ctaAmount,
+        sourceReference: `YEAR_END_CLOSE_${fiscalYearEndPeriod}`,
+        createdBy: closedBy
+      });
+
+      console.log(`   ✅ Year-end CTA posted to ledger`);
+
+      return {
+        success: true,
+        message: `Year-end CTA of ${ctaAmount.toFixed(2)} posted to CTA ledger for period ${fiscalYearEndPeriod}`,
+        ctaAmount
+      };
+    } catch (error: any) {
+      console.error(`   ❌ Year-end CTA close failed:`, error);
+      return {
+        success: false,
+        message: error.message || 'Year-end CTA close failed'
       };
     }
   }

@@ -128,6 +128,32 @@ export class GroupCTALedgerService {
   }
 
   /**
+   * Get debit and credit totals as of a specific period
+   * Returns the cumulative sum of debits and credits separately
+   * (Mirrors GroupRELedgerService.getDebitCreditTotals)
+   */
+  async getDebitCreditTotals(
+    consolidationGroupId: string,
+    asOfPeriod: string
+  ): Promise<{ totalDebit: number; totalCredit: number }> {
+    const result = await prisma.groupCTALedger.aggregate({
+      where: {
+        consolidationGroupId,
+        period: { lte: asOfPeriod }
+      },
+      _sum: {
+        credit: true,
+        debit: true
+      }
+    });
+
+    const totalCredit = Number(result._sum.credit || 0);
+    const totalDebit = Number(result._sum.debit || 0);
+
+    return { totalDebit, totalCredit };
+  }
+
+  /**
    * Auto-post monthly CTA to ledger (IDEMPOTENT)
    * If entry exists and unlocked: UPDATE
    * If entry exists and locked: ERROR
@@ -421,5 +447,157 @@ export class GroupCTALedgerService {
 
     console.log(`[GroupCTALedger] Deleted ${result.count} entries`);
     return result.count;
+  }
+
+  /**
+   * Update an individual ledger entry (only if not locked)
+   */
+  async updateEntry(
+    entryId: string,
+    updates: {
+      amount?: number;
+      description?: string;
+      notes?: string;
+      updatedBy: string;
+    }
+  ): Promise<CTALedgerEntry> {
+    // First check if entry exists and is not locked
+    const existingEntry = await prisma.groupCTALedger.findUnique({
+      where: { id: entryId }
+    });
+
+    if (!existingEntry) {
+      throw new Error('Ledger entry not found');
+    }
+
+    if (existingEntry.isLocked) {
+      throw new Error('Cannot update locked ledger entry. Period must be reopened first.');
+    }
+
+    // Prepare update data
+    const updateData: any = {
+      updatedBy: updates.updatedBy,
+      updatedAt: new Date()
+    };
+
+    if (updates.description !== undefined) {
+      updateData.description = updates.description;
+    }
+
+    if (updates.notes !== undefined) {
+      updateData.notes = updates.notes;
+    }
+
+    // If amount is being updated, recalculate debit/credit
+    if (updates.amount !== undefined) {
+      if (updates.amount >= 0) {
+        updateData.credit = updates.amount;
+        updateData.debit = 0;
+      } else {
+        updateData.debit = Math.abs(updates.amount);
+        updateData.credit = 0;
+      }
+    }
+
+    // Update the entry
+    const updatedEntry = await prisma.groupCTALedger.update({
+      where: { id: entryId },
+      data: updateData
+    });
+
+    // If amount changed, recalculate running balances for all subsequent entries
+    if (updates.amount !== undefined) {
+      await this.recalculateRunningBalances(
+        existingEntry.consolidationGroupId,
+        existingEntry.period
+      );
+    }
+
+    console.log(`[GroupCTALedger] Updated entry ${entryId}`);
+
+    return {
+      ...updatedEntry,
+      debit: Number(updatedEntry.debit),
+      credit: Number(updatedEntry.credit),
+      runningBalance: Number(updatedEntry.runningBalance),
+      openingRetranslationCTA: updatedEntry.openingRetranslationCTA ? Number(updatedEntry.openingRetranslationCTA) : null,
+      currentPeriodCTA: updatedEntry.currentPeriodCTA ? Number(updatedEntry.currentPeriodCTA) : null
+    };
+  }
+
+  /**
+   * Delete an individual ledger entry (only if not locked)
+   */
+  async deleteEntry(entryId: string): Promise<void> {
+    // First check if entry exists and is not locked
+    const existingEntry = await prisma.groupCTALedger.findUnique({
+      where: { id: entryId }
+    });
+
+    if (!existingEntry) {
+      throw new Error('Ledger entry not found');
+    }
+
+    if (existingEntry.isLocked) {
+      throw new Error('Cannot delete locked ledger entry. Period must be reopened first.');
+    }
+
+    // Delete the entry
+    await prisma.groupCTALedger.delete({
+      where: { id: entryId }
+    });
+
+    // Recalculate running balances for remaining entries
+    await this.recalculateRunningBalances(
+      existingEntry.consolidationGroupId,
+      existingEntry.period
+    );
+
+    console.log(`[GroupCTALedger] Deleted entry ${entryId}`);
+  }
+
+  /**
+   * Recalculate running balances for all entries from a given period onwards
+   */
+  private async recalculateRunningBalances(
+    consolidationGroupId: string,
+    fromPeriod: string
+  ): Promise<void> {
+    // Get all entries from this period onwards, ordered correctly
+    const entries = await prisma.groupCTALedger.findMany({
+      where: {
+        consolidationGroupId,
+        period: { gte: fromPeriod }
+      },
+      orderBy: [
+        { period: 'asc' },
+        { postingDate: 'asc' },
+        { createdAt: 'asc' }
+      ]
+    });
+
+    if (entries.length === 0) return;
+
+    // Get balance before this period
+    const priorBalance = await this.getRunningBalance(
+      consolidationGroupId,
+      this.getPriorPeriod(fromPeriod)
+    );
+
+    let runningBalance = priorBalance;
+
+    // Update running balances
+    for (const entry of entries) {
+      const credit = Number(entry.credit);
+      const debit = Number(entry.debit);
+      runningBalance = runningBalance + credit - debit;
+
+      await prisma.groupCTALedger.update({
+        where: { id: entry.id },
+        data: { runningBalance }
+      });
+    }
+
+    console.log(`[GroupCTALedger] Recalculated running balances from ${fromPeriod}`);
   }
 }

@@ -283,6 +283,54 @@ router.post('/cta/:groupId/manual-entry', async (req: Request, res: Response) =>
   }
 });
 
+/**
+ * PUT /api/group-ledger/cta/entry/:entryId
+ * Update a CTA ledger entry (only if not locked)
+ */
+router.put('/cta/entry/:entryId', async (req: Request, res: Response) => {
+  try {
+    const { entryId } = req.params;
+    const { amount, description, notes } = req.body;
+    const updatedBy = req.body.updatedBy || 'USER';
+
+    if (!amount && !description && !notes) {
+      return res.status(400).json({
+        success: false,
+        error: 'At least one field (amount, description, or notes) must be provided'
+      });
+    }
+
+    const entry = await ctaLedgerService.updateEntry(entryId, {
+      amount,
+      description,
+      notes,
+      updatedBy
+    });
+
+    res.json({ success: true, entry });
+  } catch (error: any) {
+    console.error('Error updating CTA ledger entry:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * DELETE /api/group-ledger/cta/entry/:entryId
+ * Delete a CTA ledger entry (only if not locked)
+ */
+router.delete('/cta/entry/:entryId', async (req: Request, res: Response) => {
+  try {
+    const { entryId } = req.params;
+
+    await ctaLedgerService.deleteEntry(entryId);
+
+    res.json({ success: true, message: 'Entry deleted successfully' });
+  } catch (error: any) {
+    console.error('Error deleting CTA ledger entry:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 // ============================================================================
 // Period Close Routes
 // ============================================================================

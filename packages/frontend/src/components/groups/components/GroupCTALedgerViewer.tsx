@@ -7,8 +7,12 @@ import {
   FileText,
   AlertCircle,
   TrendingUp,
+  Edit,
+  Trash2,
 } from "lucide-react";
 import { API_URL, getAuthHeaders } from "../../../services/api";
+import { EditCTAEntryModal } from "../modals/EditCTAEntryModal";
+import { DeleteCTAEntryModal } from "../modals/DeleteCTAEntryModal";
 
 interface CTALedgerEntry {
   id: string;
@@ -55,6 +59,8 @@ export const GroupCTALedgerViewer: React.FC<GroupCTALedgerViewerProps> = ({
   const [periodEnd, setPeriodEnd] = useState<string>("");
   const [postingTypeFilter, setPostingTypeFilter] = useState<string>("all");
   const [runningBalance, setRunningBalance] = useState<number>(0);
+  const [editingEntry, setEditingEntry] = useState<CTALedgerEntry | null>(null);
+  const [deletingEntry, setDeletingEntry] = useState<CTALedgerEntry | null>(null);
 
   useEffect(() => {
     fetchLedgerEntries();
@@ -165,6 +171,16 @@ export const GroupCTALedgerViewer: React.FC<GroupCTALedgerViewerProps> = ({
         {badge.label}
       </span>
     );
+  };
+
+  const handleEditSuccess = () => {
+    setEditingEntry(null);
+    fetchLedgerEntries(); // Refresh the list
+  };
+
+  const handleDeleteSuccess = () => {
+    setDeletingEntry(null);
+    fetchLedgerEntries(); // Refresh the list
   };
 
   if (loading) {
@@ -309,13 +325,16 @@ export const GroupCTALedgerViewer: React.FC<GroupCTALedgerViewerProps> = ({
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Created By
                 </th>
+                <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Actions
+                </th>
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
               {entries.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={10}
                     className="px-4 py-8 text-center text-sm text-gray-500"
                   >
                     No CTA ledger entries found. CTA will be auto-posted when TB runs.
@@ -391,6 +410,29 @@ export const GroupCTALedgerViewer: React.FC<GroupCTALedgerViewerProps> = ({
                     <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">
                       {entry.createdBy}
                     </td>
+                    <td className="px-4 py-3 whitespace-nowrap text-center text-sm">
+                      {!entry.isLocked && (
+                        <div className="flex items-center justify-center gap-2">
+                          <button
+                            onClick={() => setEditingEntry(entry)}
+                            className="text-purple-600 hover:text-purple-900"
+                            title="Edit entry"
+                          >
+                            <Edit className="h-4 w-4" />
+                          </button>
+                          <button
+                            onClick={() => setDeletingEntry(entry)}
+                            className="text-red-600 hover:text-red-900"
+                            title="Delete entry"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      )}
+                      {entry.isLocked && (
+                        <span className="text-xs text-gray-400 italic">Locked</span>
+                      )}
+                    </td>
                   </tr>
                 ))
               )}
@@ -418,6 +460,28 @@ export const GroupCTALedgerViewer: React.FC<GroupCTALedgerViewerProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Edit Entry Modal */}
+      {editingEntry && (
+        <EditCTAEntryModal
+          isOpen={!!editingEntry}
+          onClose={() => setEditingEntry(null)}
+          entry={editingEntry}
+          consolidationCurrency={consolidationCurrency}
+          onSuccess={handleEditSuccess}
+        />
+      )}
+
+      {/* Delete Entry Modal */}
+      {deletingEntry && (
+        <DeleteCTAEntryModal
+          isOpen={!!deletingEntry}
+          onClose={() => setDeletingEntry(null)}
+          entry={deletingEntry}
+          consolidationCurrency={consolidationCurrency}
+          onSuccess={handleDeleteSuccess}
+        />
+      )}
     </div>
   );
 };
