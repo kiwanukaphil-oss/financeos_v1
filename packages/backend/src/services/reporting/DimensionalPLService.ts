@@ -509,20 +509,6 @@ export class DimensionalPLService {
       );
     }
 
-    // Add reconciliation warnings
-    if (!reconciliation.isReconciled) {
-      validation.warnings.push(
-        `Revenue variance: ${reconciliation.revenueVariance.toFixed(
-          2
-        )} - Some transactions may be untagged or incorrectly classified`
-      );
-      validation.warnings.push(
-        `Expense variance: ${reconciliation.expenseVariance.toFixed(
-          2
-        )} - Some transactions may be untagged or incorrectly classified`
-      );
-    }
-
     console.log("   ✅ Dimensional P&L generation complete\n");
 
     return {
