@@ -1747,11 +1747,17 @@ export class ConsolidatedTrialBalanceService {
       const { GroupCTALedgerService } = await import('./GroupCTALedgerService');
       const ctaLedger = new GroupCTALedgerService();
 
+      // IMPORTANT: Negate ctaAmount when posting to ledger
+      // TB convention: positive = debit, negative = credit
+      // Ledger: we store debits as debits, credits as credits
+      // So we need to flip the sign to maintain correct balance
+      const ledgerAmount = -ctaAmount;
+
       // Post NET to CTA ledger (this becomes next year's opening)
       await ctaLedger.postMonthlyCTA({
         consolidationGroupId,
         period: fiscalYearEndPeriod,
-        ctaAmount,
+        ctaAmount: ledgerAmount,
         sourceReference: `YEAR_END_CLOSE_${fiscalYearEndPeriod}`,
         createdBy: closedBy
       });
