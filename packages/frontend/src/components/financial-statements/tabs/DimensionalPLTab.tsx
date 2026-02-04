@@ -213,6 +213,33 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
     return `${sign}${percent.toFixed(1)}%`;
   };
 
+  // Get variance color class
+  // For revenue/profit: positive = green (good), negative = red (bad)
+  // For expenses: negative = green (good - spending less), positive = red (bad - spending more)
+  const getVarianceColor = (variance: number | undefined, isExpense: boolean): string => {
+    if (variance === undefined || Math.abs(variance) < 0.01) return "text-gray-700";
+
+    if (isExpense) {
+      // For expenses: negative variance (spending less) is good
+      return variance < 0 ? "text-green-600" : "text-red-600";
+    } else {
+      // For revenue/profit: positive variance is good
+      return variance > 0 ? "text-green-600" : "text-red-600";
+    }
+  };
+
+  // Map expense function codes to readable names
+  const expenseFunctionNames: Record<string, string> = {
+    COGS: "Cost of Goods Sold (COGS)",
+    RD: "Research & Development (R&D)",
+    SM: "Sales & Marketing (S&M)",
+    GA: "General & Administrative (G&A)",
+    DEPR: "Depreciation & Amortization",
+    INT: "Interest Expense",
+    TAX: "Income Tax Expense",
+    OTHER: "Other Expenses",
+  };
+
   const renderCompanyBreakdown = (breakdown: CompanyBreakdown[]) => {
     return (
       <div className="ml-8 mt-2 mb-3 border-l-2 border-gray-300 pl-4">
@@ -250,12 +277,72 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
     );
   };
 
+  // Render calculated line (Gross Profit, EBIT, etc.) with margin
+  const renderCalculatedLine = (
+    label: string,
+    data: {
+      currentAmount: number;
+      comparativeAmount?: number;
+      variance?: number;
+      variancePercent?: number;
+      currentMargin?: number;
+      comparativeMargin?: number;
+    },
+    bgColor: string = "bg-green-50",
+    borderColor: string = "border-green-500"
+  ) => {
+    const varianceColor = getVarianceColor(data.variance, false); // Profit lines: higher is better
+
+    return (
+      <div className={`border-t-2 ${borderColor}`}>
+        <div className={`${bgColor} px-4 py-3`}>
+          <div className="grid grid-cols-5 gap-4 items-center">
+            <div className="font-bold text-base">{label}</div>
+            <div className="text-right">
+              <div className="font-mono font-bold">
+                {formatCurrency(data.currentAmount)}
+              </div>
+              {data.currentMargin !== undefined && (
+                <div className="text-xs text-gray-600">
+                  {data.currentMargin.toFixed(1)}% margin
+                </div>
+              )}
+            </div>
+            <div className="text-right font-mono font-semibold">
+              {data.comparativeAmount !== undefined
+                ? formatCurrency(data.comparativeAmount)
+                : "-"}
+              {data.comparativeMargin !== undefined && (
+                <div className="text-xs text-gray-600">
+                  {data.comparativeMargin.toFixed(1)}% margin
+                </div>
+              )}
+            </div>
+            <div className={`text-right font-mono font-semibold ${varianceColor}`}>
+              {data.variance !== undefined
+                ? formatVariance(data.variance)
+                : "-"}
+            </div>
+            <div className={`text-right font-mono font-semibold ${varianceColor}`}>
+              {data.variancePercent !== undefined
+                ? formatVariancePercent(data.variancePercent)
+                : "-"}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   const renderLineItem = (
     item: DimensionalPLLineItem,
-    isUnclassified: boolean = false
+    isUnclassified: boolean = false,
+    isExpense: boolean = false
   ) => {
     const isExpanded = expandedLineItems.has(item.dimensionValue);
     const hasBreakdown = item.companyBreakdown.length > 0;
+    const displayName = expenseFunctionNames[item.dimensionValue] || item.dimensionValue;
+    const varianceColor = getVarianceColor(item.variance, isExpense);
 
     return (
       <div
@@ -264,7 +351,7 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
           isUnclassified ? "bg-yellow-50 border-l-4 border-yellow-400" : ""
         }`}
       >
-        <div className="grid grid-cols-5 gap-4 py-2 px-4 hover:bg-gray-50">
+        <div className="grid grid-cols-5 gap-4 items-center py-2 px-4 hover:bg-gray-50">
           <div className="flex items-center">
             {hasBreakdown && (
               <button
@@ -279,41 +366,29 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
               </button>
             )}
             <span
-              className={`${isUnclassified ? "font-medium text-yellow-700" : ""}`}
+              className={`${isUnclassified ? "font-medium text-yellow-700" : "text-gray-700"}`}
             >
               {isUnclassified && "⚠ "}
-              {item.dimensionValue}
+              {displayName}
             </span>
           </div>
           <div className="text-right font-mono">
             {formatCurrency(item.currentAmount)}
           </div>
-          <div className="text-right font-mono text-gray-600">
+          <div className="text-right font-mono">
             {item.comparativeAmount !== undefined
               ? formatCurrency(item.comparativeAmount)
               : "-"}
           </div>
-          <div
-            className={`text-right font-mono ${
-              item.variance !== undefined && item.variance > 0
-                ? "text-green-600"
-                : item.variance !== undefined && item.variance < 0
-                ? "text-red-600"
-                : ""
-            }`}
-          >
-            {formatVariance(item.variance)}
+          <div className={`text-right font-mono ${varianceColor}`}>
+            {item.variance !== undefined
+              ? formatVariance(item.variance)
+              : "-"}
           </div>
-          <div
-            className={`text-right font-mono ${
-              item.variancePercent !== undefined && item.variancePercent > 0
-                ? "text-green-600"
-                : item.variancePercent !== undefined && item.variancePercent < 0
-                ? "text-red-600"
-                : ""
-            }`}
-          >
-            {formatVariancePercent(item.variancePercent)}
+          <div className={`text-right font-mono ${varianceColor}`}>
+            {item.variancePercent !== undefined
+              ? formatVariancePercent(item.variancePercent)
+              : "-"}
           </div>
         </div>
         {isExpanded && renderCompanyBreakdown(item.companyBreakdown)}
@@ -459,10 +534,10 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
             </div>
           )}
 
-          {/* Revenue Section */}
+          {/* REVENUE */}
           <div className="mb-6">
             <div className="bg-blue-50 border-b-2 border-blue-600 p-3 mb-2">
-              <h4 className="font-bold text-lg">REVENUE BY TYPE</h4>
+              <h4 className="font-bold text-lg">REVENUE</h4>
             </div>
             <div className="grid grid-cols-5 gap-4 px-4 py-2 bg-gray-100 font-semibold text-sm">
               <div>Revenue Type</div>
@@ -471,46 +546,87 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
               <div className="text-right">Variance</div>
               <div className="text-right">Var %</div>
             </div>
-            {report.sections.revenue.lineItems.map((item) =>
-              renderLineItem(item)
+            {report.revenue.lineItems.map((item) =>
+              renderLineItem(item, false, false)
             )}
-            {renderLineItem(report.sections.revenue.unclassified, true)}
-            <div className="grid grid-cols-5 gap-4 px-4 py-3 bg-gray-200 font-bold border-t-2 border-gray-400">
-              <div>Total Revenue</div>
-              <div className="text-right font-mono">
-                {formatCurrency(report.sections.revenue.sectionTotal)}
-              </div>
-              <div className="text-right font-mono">
-                {report.sections.revenue.comparativeSectionTotal !== undefined
-                  ? formatCurrency(report.sections.revenue.comparativeSectionTotal)
-                  : "-"}
-              </div>
-              <div className="text-right font-mono">
-                {report.sections.revenue.comparativeSectionTotal !== undefined
-                  ? formatVariance(
-                      report.sections.revenue.sectionTotal -
-                        report.sections.revenue.comparativeSectionTotal
-                    )
-                  : "-"}
-              </div>
-              <div className="text-right font-mono">
-                {report.sections.revenue.comparativeSectionTotal !== undefined &&
-                report.sections.revenue.comparativeSectionTotal !== 0
-                  ? formatVariancePercent(
-                      ((report.sections.revenue.sectionTotal -
-                        report.sections.revenue.comparativeSectionTotal) /
-                        Math.abs(report.sections.revenue.comparativeSectionTotal)) *
-                        100
-                    )
-                  : "-"}
+            {report.revenue.unclassified && Math.abs(report.revenue.unclassified.currentAmount) > 0.01 &&
+              renderLineItem(report.revenue.unclassified, true, false)}
+            <div className="border-t-2 border-blue-400 bg-blue-100 px-4 py-3">
+              <div className="grid grid-cols-5 gap-4 items-center">
+                <div className="font-bold text-base">Total Revenue</div>
+                <div className="text-right font-mono font-bold">
+                  {formatCurrency(report.revenue.sectionTotal)}
+                </div>
+                <div className="text-right font-mono font-bold">
+                  {report.revenue.comparativeSectionTotal !== undefined
+                    ? formatCurrency(report.revenue.comparativeSectionTotal)
+                    : "-"}
+                </div>
+                <div className={`text-right font-mono font-bold ${
+                  report.revenue.comparativeSectionTotal !== undefined
+                    ? getVarianceColor(
+                        report.revenue.sectionTotal - report.revenue.comparativeSectionTotal,
+                        false
+                      )
+                    : ""
+                }`}>
+                  {report.revenue.comparativeSectionTotal !== undefined
+                    ? formatVariance(
+                        report.revenue.sectionTotal - report.revenue.comparativeSectionTotal
+                      )
+                    : "-"}
+                </div>
+                <div className={`text-right font-mono font-bold ${
+                  report.revenue.comparativeSectionTotal !== undefined
+                    ? getVarianceColor(
+                        report.revenue.sectionTotal - report.revenue.comparativeSectionTotal,
+                        false
+                      )
+                    : ""
+                }`}>
+                  {report.revenue.comparativeSectionTotal !== undefined &&
+                  report.revenue.comparativeSectionTotal !== 0
+                    ? formatVariancePercent(
+                        ((report.revenue.sectionTotal - report.revenue.comparativeSectionTotal) /
+                          Math.abs(report.revenue.comparativeSectionTotal)) * 100
+                      )
+                    : "-"}
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Expenses Section */}
+          {/* COST OF REVENUE */}
           <div className="mb-6">
+            <div className="bg-amber-50 border-b-2 border-amber-600 p-3 mb-2">
+              <h4 className="font-bold text-lg">COST OF REVENUE</h4>
+            </div>
+            <div className="grid grid-cols-5 gap-4 px-4 py-2 bg-gray-100 font-semibold text-sm">
+              <div>Expense Type</div>
+              <div className="text-right">Current</div>
+              <div className="text-right">Comparative</div>
+              <div className="text-right">Variance</div>
+              <div className="text-right">Var %</div>
+            </div>
+            {report.costOfRevenue.lineItems.map((item) =>
+              renderLineItem(item, false, true)
+            )}
+            {report.costOfRevenue.unclassified && Math.abs(report.costOfRevenue.unclassified.currentAmount) > 0.01 &&
+              renderLineItem(report.costOfRevenue.unclassified, true, true)}
+          </div>
+
+          {/* GROSS PROFIT */}
+          {renderCalculatedLine(
+            "Gross Profit",
+            report.grossProfit,
+            "bg-green-50",
+            "border-green-500"
+          )}
+
+          {/* OPERATING EXPENSES */}
+          <div className="mb-6 mt-6">
             <div className="bg-red-50 border-b-2 border-red-600 p-3 mb-2">
-              <h4 className="font-bold text-lg">EXPENSES BY FUNCTION</h4>
+              <h4 className="font-bold text-lg">OPERATING EXPENSES</h4>
             </div>
             <div className="grid grid-cols-5 gap-4 px-4 py-2 bg-gray-100 font-semibold text-sm">
               <div>Expense Function</div>
@@ -519,62 +635,69 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
               <div className="text-right">Variance</div>
               <div className="text-right">Var %</div>
             </div>
-            {report.sections.expenses.lineItems.map((item) =>
-              renderLineItem(item)
+            {report.operatingExpenses.lineItems.map((item) =>
+              renderLineItem(item, false, true)
             )}
-            {renderLineItem(report.sections.expenses.unclassified, true)}
-            <div className="grid grid-cols-5 gap-4 px-4 py-3 bg-gray-200 font-bold border-t-2 border-gray-400">
-              <div>Total Expenses</div>
-              <div className="text-right font-mono">
-                {formatCurrency(report.sections.expenses.sectionTotal)}
-              </div>
-              <div className="text-right font-mono">
-                {report.sections.expenses.comparativeSectionTotal !== undefined
-                  ? formatCurrency(report.sections.expenses.comparativeSectionTotal)
-                  : "-"}
-              </div>
-              <div className="text-right font-mono">
-                {report.sections.expenses.comparativeSectionTotal !== undefined
-                  ? formatVariance(
-                      report.sections.expenses.sectionTotal -
-                        report.sections.expenses.comparativeSectionTotal
-                    )
-                  : "-"}
-              </div>
-              <div className="text-right font-mono">
-                {report.sections.expenses.comparativeSectionTotal !== undefined &&
-                report.sections.expenses.comparativeSectionTotal !== 0
-                  ? formatVariancePercent(
-                      ((report.sections.expenses.sectionTotal -
-                        report.sections.expenses.comparativeSectionTotal) /
-                        Math.abs(report.sections.expenses.comparativeSectionTotal)) *
-                        100
-                    )
-                  : "-"}
-              </div>
-            </div>
+            {report.operatingExpenses.unclassified && Math.abs(report.operatingExpenses.unclassified.currentAmount) > 0.01 &&
+              renderLineItem(report.operatingExpenses.unclassified, true, true)}
           </div>
 
-          {/* Net Income */}
-          <div className="mb-6">
-            <div className="grid grid-cols-5 gap-4 px-4 py-4 bg-green-100 border-2 border-green-600 font-bold text-lg rounded">
-              <div>NET INCOME</div>
-              <div className="text-right font-mono">
-                {formatCurrency(report.netIncome.current)}
-              </div>
-              <div className="text-right font-mono">
-                {report.netIncome.comparative !== undefined
-                  ? formatCurrency(report.netIncome.comparative)
-                  : "-"}
-              </div>
-              <div className="text-right font-mono">
-                {formatVariance(report.netIncome.variance)}
-              </div>
-              <div className="text-right font-mono">
-                {formatVariancePercent(report.netIncome.variancePercent)}
+          {/* EBIT (Operating Income) */}
+          {renderCalculatedLine(
+            "EBIT (Operating Income)",
+            report.ebit,
+            "bg-blue-50",
+            "border-blue-500"
+          )}
+
+          {/* NON-OPERATING ITEMS */}
+          <div className="mb-6 mt-6">
+            <div className="bg-purple-50 border-b-2 border-purple-600 p-3 mb-2">
+              <h4 className="font-bold text-lg">NON-OPERATING ITEMS</h4>
+            </div>
+            <div className="grid grid-cols-5 gap-4 px-4 py-2 bg-gray-100 font-semibold text-sm">
+              <div>Item</div>
+              <div className="text-right">Current</div>
+              <div className="text-right">Comparative</div>
+              <div className="text-right">Variance</div>
+              <div className="text-right">Var %</div>
+            </div>
+            {report.nonOperatingItems.lineItems.map((item) =>
+              renderLineItem(item, false, true)
+            )}
+            {report.nonOperatingItems.unclassified && Math.abs(report.nonOperatingItems.unclassified.currentAmount) > 0.01 &&
+              renderLineItem(report.nonOperatingItems.unclassified, true, true)}
+          </div>
+
+          {/* EBT (Earnings Before Tax) */}
+          {renderCalculatedLine(
+            "Earnings Before Tax (EBT)",
+            report.ebt,
+            "bg-indigo-50",
+            "border-indigo-500"
+          )}
+
+          {/* Income Tax (if exists as separate line) */}
+          {report.incomeTax && (
+            <div className="mb-6 mt-6">
+              <div className="bg-gray-50 border-b border-gray-400 p-3">
+                <div className="flex justify-between items-center">
+                  <div className="font-semibold">Income Tax Expense</div>
+                  <div className="font-mono">
+                    {formatCurrency(report.incomeTax.currentAmount)}
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
+          )}
+
+          {/* NET INCOME */}
+          {renderCalculatedLine(
+            "NET INCOME",
+            report.netIncome,
+            "bg-green-100",
+            "border-green-600"
+          )}
 
           {/* Reconciliation */}
           {showReconciliation && (
@@ -660,7 +783,7 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
         <YearEndCloseModal
           isOpen={isYearEndModalOpen}
           onClose={() => setIsYearEndModalOpen(false)}
-          netIncome={report.netIncome.current}
+          netIncome={report.netIncome.currentAmount}
           periodEnd={report.periodEnd}
           groupId={groupId}
           groupName="Consolidation Group"
