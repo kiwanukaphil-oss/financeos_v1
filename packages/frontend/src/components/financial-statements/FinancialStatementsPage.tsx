@@ -8,23 +8,15 @@ import {
   ArrowLeft,
   CheckCircle,
   FileSpreadsheet,
-  Scale,
   TrendingUp,
-  Wallet,
   PieChart,
-  LayoutTemplate,
   BookOpen,
 } from "lucide-react";
 
 import { API_URL, getAuthHeaders } from "../../services/api";
 
-// Tab components (will be created)
+// Tab components
 import TrialBalanceTab from "./tabs/TrialBalanceTab";
-import BalanceSheetTab from "./tabs/BalanceSheetTab";
-import IncomeStatementTab from "./tabs/IncomeStatementTab";
-import CashFlowTab from "./tabs/CashFlowTab";
-import EquityStatementTab from "./tabs/EquityStatementTab";
-import TemplatesTab from "./tabs/TemplatesTab";
 import DimensionalPLTab from "./tabs/DimensionalPLTab";
 import DimensionalBSTab from "./tabs/DimensionalBSTab";
 import { GroupRELedgerViewer } from "../groups/components/GroupRELedgerViewer";
@@ -33,7 +25,7 @@ import { OpeningBalanceModal } from "../groups/modals/OpeningBalanceModal";
 import { ManualREEntryModal } from "../groups/modals/ManualREEntryModal";
 import { ManualCTAEntryModal } from "../groups/modals/ManualCTAEntryModal";
 
-type FSTab = "trial-balance" | "balance-sheet" | "income-statement" | "cash-flow" | "equity" | "templates" | "dimensional-pl" | "dimensional-bs" | "re-ledger" | "cta-ledger";
+type FSTab = "trial-balance" | "dimensional-pl" | "dimensional-bs" | "re-ledger" | "cta-ledger";
 type View = "entity-type-selection" | "group-selection" | "company-selection" | "fs-workspace";
 type EntityType = "group" | "company";
 
@@ -219,14 +211,8 @@ const FinancialStatementsPage: React.FC = () => {
     {
       id: "trial-balance" as FSTab,
       name: "Trial Balance",
-      icon: Scale,
-      description: "Comparative trial balance",
-    },
-    {
-      id: "balance-sheet" as FSTab,
-      name: "Balance Sheet",
       icon: FileSpreadsheet,
-      description: "Statement of financial position",
+      description: "Comparative trial balance",
     },
     {
       id: "dimensional-bs" as FSTab,
@@ -235,28 +221,10 @@ const FinancialStatementsPage: React.FC = () => {
       description: "BS by balanceSheetCategory tags",
     },
     {
-      id: "income-statement" as FSTab,
-      name: "Income Statement",
-      icon: TrendingUp,
-      description: "Profit and loss statement",
-    },
-    {
       id: "dimensional-pl" as FSTab,
       name: "Dimensional P&L",
       icon: PieChart,
       description: "P&L by expense function & revenue type",
-    },
-    {
-      id: "cash-flow" as FSTab,
-      name: "Cash Flow",
-      icon: Wallet,
-      description: "Statement of cash flows",
-    },
-    {
-      id: "equity" as FSTab,
-      name: "Equity",
-      icon: PieChart,
-      description: "Changes in equity",
     },
     {
       id: "re-ledger" as FSTab,
@@ -271,12 +239,6 @@ const FinancialStatementsPage: React.FC = () => {
       icon: BookOpen,
       description: "Cumulative Translation Adjustment ledger",
       groupOnly: true,
-    },
-    {
-      id: "templates" as FSTab,
-      name: "Templates",
-      icon: LayoutTemplate,
-      description: "Manage statement templates",
     },
   ];
 
@@ -361,8 +323,6 @@ const FinancialStatementsPage: React.FC = () => {
             onStateChange={setTrialBalanceState}
           />
         );
-      case "balance-sheet":
-        return <BalanceSheetTab {...commonProps} />;
       case "dimensional-bs":
         return (
           <DimensionalBSTab
@@ -371,8 +331,6 @@ const FinancialStatementsPage: React.FC = () => {
             onStateChange={setDimensionalBSState}
           />
         );
-      case "income-statement":
-        return <IncomeStatementTab {...commonProps} />;
       case "dimensional-pl":
         return (
           <DimensionalPLTab
@@ -381,10 +339,6 @@ const FinancialStatementsPage: React.FC = () => {
             onStateChange={setDimensionalPLState}
           />
         );
-      case "cash-flow":
-        return <CashFlowTab {...commonProps} />;
-      case "equity":
-        return <EquityStatementTab {...commonProps} />;
       case "re-ledger":
         if (entityType !== "group" || !selectedGroupId) {
           return <div className="text-center text-gray-500">RE Ledger is only available for consolidation groups</div>;
@@ -413,8 +367,6 @@ const FinancialStatementsPage: React.FC = () => {
             onManualEntryClick={() => setIsCTAManualEntryModalOpen(true)}
           />
         );
-      case "templates":
-        return <TemplatesTab />;
       default:
         return (
           <TrialBalanceTab
