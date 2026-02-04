@@ -96,6 +96,35 @@ export interface TrialBalanceState {
   compareToIdx: number;
 }
 
+export interface DimensionalBSState {
+  periodEnd: string;
+  comparativePeriodEnd: string;
+  report: any | null;
+  loading: boolean;
+  error: string | null;
+}
+
+export interface DimensionalPLState {
+  period: string;
+  comparativePeriod: string;
+  report: any | null;
+  loading: boolean;
+  error: string | null;
+  showReconciliation: boolean;
+  expandedLineItems: Set<string>;
+}
+
+// Helper functions for default periods
+function getCurrentPeriod(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${(now.getMonth() + 1).toString().padStart(2, "0")}`;
+}
+
+function getPriorYearPeriod(): string {
+  const now = new Date();
+  return `${now.getFullYear() - 1}-${(now.getMonth() + 1).toString().padStart(2, "0")}`;
+}
+
 const FinancialStatementsPage: React.FC = () => {
   const [view, setView] = useState<View>("entity-type-selection");
   const [activeTab, setActiveTab] = useState<FSTab>("trial-balance");
@@ -128,6 +157,26 @@ const FinancialStatementsPage: React.FC = () => {
     hideZeroBalances: false,
     compareFromIdx: 0,
     compareToIdx: 1,
+  });
+
+  // Dimensional BS state - persists across tab switches
+  const [dimensionalBSState, setDimensionalBSState] = useState<DimensionalBSState>({
+    periodEnd: getCurrentPeriod(),
+    comparativePeriodEnd: getPriorYearPeriod(),
+    report: null,
+    loading: false,
+    error: null,
+  });
+
+  // Dimensional PL state - persists across tab switches
+  const [dimensionalPLState, setDimensionalPLState] = useState<DimensionalPLState>({
+    period: getCurrentPeriod(),
+    comparativePeriod: getPriorYearPeriod(),
+    report: null,
+    loading: false,
+    error: null,
+    showReconciliation: false,
+    expandedLineItems: new Set(),
   });
 
   // Load consolidation groups
@@ -315,11 +364,23 @@ const FinancialStatementsPage: React.FC = () => {
       case "balance-sheet":
         return <BalanceSheetTab {...commonProps} />;
       case "dimensional-bs":
-        return <DimensionalBSTab {...commonProps} />;
+        return (
+          <DimensionalBSTab
+            {...commonProps}
+            dimensionalBSState={dimensionalBSState}
+            onStateChange={setDimensionalBSState}
+          />
+        );
       case "income-statement":
         return <IncomeStatementTab {...commonProps} />;
       case "dimensional-pl":
-        return <DimensionalPLTab {...commonProps} />;
+        return (
+          <DimensionalPLTab
+            {...commonProps}
+            dimensionalPLState={dimensionalPLState}
+            onStateChange={setDimensionalPLState}
+          />
+        );
       case "cash-flow":
         return <CashFlowTab {...commonProps} />;
       case "equity":

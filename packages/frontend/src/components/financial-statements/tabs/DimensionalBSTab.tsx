@@ -1,7 +1,7 @@
 // FILE: packages/frontend/src/components/financial-statements/tabs/DimensionalBSTab.tsx
 // Dimensional Balance Sheet Tab - BS by balanceSheetCategory tags
 
-import React, { useState } from "react";
+import React from "react";
 import {
   FileSpreadsheet,
   Download,
@@ -10,12 +10,15 @@ import {
 } from "lucide-react";
 import { API_URL, getAuthHeaders } from "../../../services/api";
 import { StructuredBSViewer } from "../../groups/components/StructuredBSViewer";
+import { DimensionalBSState } from "../FinancialStatementsPage";
 
 interface DimensionalBSTabProps {
   entityType: "group" | "company";
   groupId?: string;
   companyId?: string;
   currency: string;
+  dimensionalBSState: DimensionalBSState;
+  onStateChange: (state: DimensionalBSState) => void;
 }
 
 const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
@@ -23,33 +26,25 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
   groupId,
   companyId,
   currency,
+  dimensionalBSState,
+  onStateChange,
 }) => {
-  const [periodEnd, setPeriodEnd] = useState(getCurrentPeriod());
-  const [comparativePeriodEnd, setComparativePeriodEnd] = useState(
-    getPriorYearPeriod()
-  );
-  const [report, setReport] = useState<any | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  function getCurrentPeriod(): string {
-    const now = new Date();
-    return `${now.getFullYear()}-${(now.getMonth() + 1).toString().padStart(2, "0")}`;
-  }
-
-  function getPriorYearPeriod(): string {
-    const now = new Date();
-    return `${now.getFullYear() - 1}-${(now.getMonth() + 1).toString().padStart(2, "0")}`;
-  }
+  const { periodEnd, comparativePeriodEnd, report, loading, error } = dimensionalBSState;
 
   const generateReport = async () => {
     if (!groupId && !companyId) {
-      setError("Please select a consolidation group or company");
+      onStateChange({
+        ...dimensionalBSState,
+        error: "Please select a consolidation group or company",
+      });
       return;
     }
 
-    setLoading(true);
-    setError(null);
+    onStateChange({
+      ...dimensionalBSState,
+      loading: true,
+      error: null,
+    });
 
     try {
       const response = await fetch(
@@ -69,18 +64,28 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
       const data = await response.json();
 
       if (data.success) {
-        setReport(data.report);
-        setError(null);
+        onStateChange({
+          ...dimensionalBSState,
+          report: data.report,
+          error: null,
+          loading: false,
+        });
       } else {
-        setError(data.message || "Failed to generate balance sheet");
-        setReport(null);
+        onStateChange({
+          ...dimensionalBSState,
+          error: data.message || "Failed to generate balance sheet",
+          report: null,
+          loading: false,
+        });
       }
     } catch (err: any) {
       console.error("Error generating balance sheet:", err);
-      setError(err.message || "Failed to generate balance sheet");
-      setReport(null);
-    } finally {
-      setLoading(false);
+      onStateChange({
+        ...dimensionalBSState,
+        error: err.message || "Failed to generate balance sheet",
+        report: null,
+        loading: false,
+      });
     }
   };
 
@@ -116,7 +121,12 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
             <input
               type="month"
               value={periodEnd}
-              onChange={(e) => setPeriodEnd(e.target.value)}
+              onChange={(e) =>
+                onStateChange({
+                  ...dimensionalBSState,
+                  periodEnd: e.target.value,
+                })
+              }
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
             <p className="text-xs text-gray-500 mt-1">
@@ -131,7 +141,12 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
             <input
               type="month"
               value={comparativePeriodEnd}
-              onChange={(e) => setComparativePeriodEnd(e.target.value)}
+              onChange={(e) =>
+                onStateChange({
+                  ...dimensionalBSState,
+                  comparativePeriodEnd: e.target.value,
+                })
+              }
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
             {comparativePeriodEnd && (

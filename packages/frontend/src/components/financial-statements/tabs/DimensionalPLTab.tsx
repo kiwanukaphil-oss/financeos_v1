@@ -16,12 +16,15 @@ import {
 import { API_URL, getAuthHeaders } from "../../../services/api";
 import { formatCurrency } from "../../../utils/currencyUtils";
 import { YearEndCloseModal } from "../modals/YearEndCloseModal";
+import { DimensionalPLState } from "../FinancialStatementsPage";
 
 interface DimensionalPLTabProps {
   entityType: "group" | "company";
   groupId?: string;
   companyId?: string;
   currency: string;
+  dimensionalPLState: DimensionalPLState;
+  onStateChange: (state: DimensionalPLState) => void;
 }
 
 interface CompanyBreakdown {
@@ -94,36 +97,36 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
   groupId,
   companyId,
   currency,
+  dimensionalPLState,
+  onStateChange,
 }) => {
-  const [period, setPeriod] = useState(getCurrentPeriod());
-  const [comparativePeriod, setComparativePeriod] = useState(getPriorYearPeriod());
-  const [report, setReport] = useState<DimensionalPLResult | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [showReconciliation, setShowReconciliation] = useState(true);
-  const [expandedLineItems, setExpandedLineItems] = useState<Set<string>>(
-    new Set()
-  );
+  const {
+    period,
+    comparativePeriod,
+    report,
+    loading,
+    error,
+    showReconciliation,
+    expandedLineItems,
+  } = dimensionalPLState;
+
+  // Local state for modal (not persisted)
   const [isYearEndModalOpen, setIsYearEndModalOpen] = useState(false);
-
-  function getCurrentPeriod(): string {
-    const now = new Date();
-    return `${now.getFullYear()}-${(now.getMonth() + 1).toString().padStart(2, "0")}`;
-  }
-
-  function getPriorYearPeriod(): string {
-    const now = new Date();
-    return `${now.getFullYear() - 1}-${(now.getMonth() + 1).toString().padStart(2, "0")}`;
-  }
 
   const handleGenerate = async () => {
     if (!groupId && !companyId) {
-      setError("No entity selected");
+      onStateChange({
+        ...dimensionalPLState,
+        error: "No entity selected",
+      });
       return;
     }
 
-    setLoading(true);
-    setError(null);
+    onStateChange({
+      ...dimensionalPLState,
+      loading: true,
+      error: null,
+    });
 
     try {
       const response = await fetch(
@@ -143,18 +146,28 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
       const data = await response.json();
 
       if (data.success) {
-        setReport(data.report);
+        onStateChange({
+          ...dimensionalPLState,
+          report: data.report,
+          loading: false,
+        });
         if (data.report.validation.warnings.length > 0) {
           console.warn("Report warnings:", data.report.validation.warnings);
         }
       } else {
-        setError(data.message || "Failed to generate report");
+        onStateChange({
+          ...dimensionalPLState,
+          error: data.message || "Failed to generate report",
+          loading: false,
+        });
       }
     } catch (err: any) {
       console.error("Error generating dimensional P&L:", err);
-      setError(err.message || "An error occurred");
-    } finally {
-      setLoading(false);
+      onStateChange({
+        ...dimensionalPLState,
+        error: err.message || "An error occurred",
+        loading: false,
+      });
     }
   };
 
@@ -165,7 +178,10 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
     } else {
       newExpanded.add(dimensionValue);
     }
-    setExpandedLineItems(newExpanded);
+    onStateChange({
+      ...dimensionalPLState,
+      expandedLineItems: newExpanded,
+    });
   };
 
   const handleYearEndCloseSuccess = () => {
@@ -328,7 +344,12 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
             <input
               type="month"
               value={period}
-              onChange={(e) => setPeriod(e.target.value)}
+              onChange={(e) =>
+                onStateChange({
+                  ...dimensionalPLState,
+                  period: e.target.value,
+                })
+              }
               className="w-full px-3 py-2 border border-gray-300 rounded-md"
             />
           </div>
@@ -339,7 +360,12 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
             <input
               type="month"
               value={comparativePeriod}
-              onChange={(e) => setComparativePeriod(e.target.value)}
+              onChange={(e) =>
+                onStateChange({
+                  ...dimensionalPLState,
+                  comparativePeriod: e.target.value,
+                })
+              }
               className="w-full px-3 py-2 border border-gray-300 rounded-md"
             />
           </div>
@@ -348,7 +374,12 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
               <input
                 type="checkbox"
                 checked={showReconciliation}
-                onChange={(e) => setShowReconciliation(e.target.checked)}
+                onChange={(e) =>
+                  onStateChange({
+                    ...dimensionalPLState,
+                    showReconciliation: e.target.checked,
+                  })
+                }
                 className="rounded"
               />
               <span className="text-sm text-gray-700">
