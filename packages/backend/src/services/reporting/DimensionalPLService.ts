@@ -11,7 +11,6 @@ import {
   type MonthlyBalance,
   type TranslatedBalance,
 } from "./MonthlyFXTranslator";
-import { ConsolidatedTrialBalanceService } from "../ConsolidatedTrialBalanceService";
 
 /**
  * Request parameters for dimensional P&L generation
@@ -941,28 +940,97 @@ export class DimensionalPLService {
     let trialBalanceRevenue = 0;
     let trialBalanceExpenses = 0;
 
-    if (isGroup) {
-      // Get consolidated trial balance
-      const tbService = new ConsolidatedTrialBalanceService();
-      const tbResult = await tbService.generateConsolidatedTB(entityId, period);
+    // Parse period to get actual date range (for both group and company)
+    const { startDate, endDate } = this.parsePeriodToDateRange(period);
+    const periodStart = startDate.toISOString().split("T")[0];
+    const periodEndDate = endDate.toISOString().split("T")[0];
 
-      // Sum revenue and expense totals from trial balance
-      for (const entry of tbResult.trialBalance) {
-        if (entry.accountType === "Revenue") {
-          trialBalanceRevenue += entry.netBalance; // Revenue is credit balance (positive)
-        } else if (
-          entry.accountType === "Expense" ||
-          entry.accountType === "Cost of Revenue"
-        ) {
-          trialBalanceExpenses += Math.abs(entry.netBalance); // Expense is debit balance
-        }
+    if (isGroup) {
+      // Get consolidated trial balance for the period
+      // Query all companies in the group
+      const group = await prisma.consolidationGroup.findUnique({
+        where: { id: entityId },
+        include: {
+          parentCompany: true,
+          members: {
+            where: { memberStatus: "active" },
+            include: { company: true },
+          },
+        },
+      });
+
+      if (!group) {
+        throw new Error(`Consolidation group ${entityId} not found`);
+      }
+
+      const companies = [group.parentCompany, ...group.members.map(m => m.company)];
+      const companyIds = companies.map(c => c.id);
+
+      // Get exchange rates for translation
+      const exchangeRates = await this.getExchangeRates(period, group.consolidationCurrency);
+
+      // Query revenue for all companies in the period
+      for (const company of companies) {
+        const revenueQuery = `
+          SELECT
+            SUM(COALESCE(tl."creditAmountFunctional", 0) - COALESCE(tl."debitAmountFunctional", 0))::TEXT as sum
+          FROM transaction_lines tl
+          JOIN financial_transactions ft ON tl."transactionId" = ft.id
+          JOIN accounts a ON tl."accountId" = a.id
+          WHERE ft."companyId" = '${company.id}'
+            AND ft."transactionDate" >= '${periodStart}'
+            AND ft."transactionDate" <= '${periodEndDate}'
+            AND ft."isPosted" = true
+            AND a."accountType" = 'Revenue'
+            AND a."isIntercompany" = false
+        `;
+
+        const revenueResult: Array<{ sum: string }> = await prisma.$queryRawUnsafe(revenueQuery);
+        const revenueInFunctional = parseFloat(revenueResult[0]?.sum || "0");
+
+        // Translate to consolidation currency
+        const monthlyBalances = [{ month: period, debit: 0, credit: revenueInFunctional }];
+        const translated = translateBalanceMonthly(
+          monthlyBalances,
+          company.functionalCurrency,
+          group.consolidationCurrency,
+          exchangeRates,
+          company.name
+        );
+        trialBalanceRevenue += (translated.credit - translated.debit);
+
+        // Query expenses
+        const expenseQuery = `
+          SELECT
+            SUM(COALESCE(tl."debitAmountFunctional", 0) - COALESCE(tl."creditAmountFunctional", 0))::TEXT as sum
+          FROM transaction_lines tl
+          JOIN financial_transactions ft ON tl."transactionId" = ft.id
+          JOIN accounts a ON tl."accountId" = a.id
+          WHERE ft."companyId" = '${company.id}'
+            AND ft."transactionDate" >= '${periodStart}'
+            AND ft."transactionDate" <= '${periodEndDate}'
+            AND ft."isPosted" = true
+            AND (a."accountType" = 'Expense' OR a."accountType" = 'Cost of Revenue')
+            AND a."isIntercompany" = false
+        `;
+
+        const expenseResult: Array<{ sum: string }> = await prisma.$queryRawUnsafe(expenseQuery);
+        const expenseInFunctional = parseFloat(expenseResult[0]?.sum || "0");
+
+        // Translate to consolidation currency
+        const expenseMonthlyBalances = [{ month: period, debit: expenseInFunctional, credit: 0 }];
+        const translatedExpense = translateBalanceMonthly(
+          expenseMonthlyBalances,
+          company.functionalCurrency,
+          group.consolidationCurrency,
+          exchangeRates,
+          company.name
+        );
+        trialBalanceExpenses += (translatedExpense.debit - translatedExpense.credit);
       }
     } else {
       // Get company trial balance
       // Query transaction lines for the period
-      const { startDate, endDate } = this.parsePeriodToDateRange(period);
-      const periodStart = startDate.toISOString().split("T")[0];
-      const periodEndDate = endDate.toISOString().split("T")[0];
 
       const revenueTotal: Array<{ sum: string }> = await prisma.$queryRaw`
         SELECT
