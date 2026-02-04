@@ -13,8 +13,5 @@ export * from "./entitySchemas";
 // Journal entry schemas
 export * from "./journalEntrySchemas";
 
-// Financial statement template schemas
-export * from "./fsTemplateSchemas";
-
 // Payroll schemas
 export * from "./payrollSchemas";

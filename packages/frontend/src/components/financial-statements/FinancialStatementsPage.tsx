@@ -9,8 +9,10 @@ import {
   CheckCircle,
   FileSpreadsheet,
   TrendingUp,
+  TrendingDown,
   PieChart,
   BookOpen,
+  DollarSign,
 } from "lucide-react";
 
 import { API_URL, getAuthHeaders } from "../../services/api";
@@ -19,13 +21,15 @@ import { API_URL, getAuthHeaders } from "../../services/api";
 import TrialBalanceTab from "./tabs/TrialBalanceTab";
 import DimensionalPLTab from "./tabs/DimensionalPLTab";
 import DimensionalBSTab from "./tabs/DimensionalBSTab";
+import CashFlowTab, { CashFlowState } from "./tabs/CashFlowTab";
+import CashFlowAdjustmentModal from "./modals/CashFlowAdjustmentModal";
 import { GroupRELedgerViewer } from "../groups/components/GroupRELedgerViewer";
 import { GroupCTALedgerViewer } from "../groups/components/GroupCTALedgerViewer";
 import { OpeningBalanceModal } from "../groups/modals/OpeningBalanceModal";
 import { ManualREEntryModal } from "../groups/modals/ManualREEntryModal";
 import { ManualCTAEntryModal } from "../groups/modals/ManualCTAEntryModal";
 
-type FSTab = "trial-balance" | "dimensional-pl" | "dimensional-bs" | "re-ledger" | "cta-ledger";
+type FSTab = "trial-balance" | "dimensional-pl" | "dimensional-bs" | "cash-flow" | "re-ledger" | "cta-ledger";
 type View = "entity-type-selection" | "group-selection" | "company-selection" | "fs-workspace";
 type EntityType = "group" | "company";
 
@@ -171,6 +175,18 @@ const FinancialStatementsPage: React.FC = () => {
     expandedLineItems: new Set(),
   });
 
+  // Cash Flow state - persists across tab switches
+  const [cashFlowState, setCashFlowState] = useState<CashFlowState>({
+    periodEnd: getCurrentPeriod(),
+    comparativePeriodEnd: getPriorYearPeriod(),
+    report: null,
+    loading: false,
+    error: null,
+    expandedSections: new Set(["Operating Activities"]),
+    showAdjustmentModal: false,
+    selectedSection: null,
+  });
+
   // Load consolidation groups
   const loadGroups = async () => {
     setLoadingGroups(true);
@@ -225,6 +241,12 @@ const FinancialStatementsPage: React.FC = () => {
       name: "Dimensional P&L",
       icon: PieChart,
       description: "P&L by expense function & revenue type",
+    },
+    {
+      id: "cash-flow" as FSTab,
+      name: "Cash Flow",
+      icon: DollarSign,
+      description: "Statement of Cash Flows (Indirect)",
     },
     {
       id: "re-ledger" as FSTab,
@@ -337,6 +359,14 @@ const FinancialStatementsPage: React.FC = () => {
             {...commonProps}
             dimensionalPLState={dimensionalPLState}
             onStateChange={setDimensionalPLState}
+          />
+        );
+      case "cash-flow":
+        return (
+          <CashFlowTab
+            {...commonProps}
+            cashFlowState={cashFlowState}
+            onStateChange={setCashFlowState}
           />
         );
       case "re-ledger":
@@ -796,6 +826,25 @@ const FinancialStatementsPage: React.FC = () => {
             }}
           />
         </>
+      )}
+
+      {/* Cash Flow Adjustment Modal */}
+      {activeTab === "cash-flow" && cashFlowState.showAdjustmentModal && (
+        <CashFlowAdjustmentModal
+          isOpen={cashFlowState.showAdjustmentModal}
+          onClose={() => setCashFlowState({ ...cashFlowState, showAdjustmentModal: false, selectedSection: null })}
+          entityType={entityType!}
+          entityId={entityType === "group" ? selectedGroupId : selectedCompanyId}
+          period={cashFlowState.periodEnd}
+          section={cashFlowState.selectedSection as "Operating" | "Investing" | "Financing"}
+          currency={entityType === "group"
+            ? selectedGroup?.consolidationCurrency || "USD"
+            : selectedCompany?.functionalCurrency || "USD"}
+          onSuccess={() => {
+            setCashFlowState({ ...cashFlowState, showAdjustmentModal: false, selectedSection: null });
+            // Trigger report regeneration would happen here
+          }}
+        />
       )}
     </div>
   );

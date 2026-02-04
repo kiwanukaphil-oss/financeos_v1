@@ -36,6 +36,8 @@ interface Account {
   defaultDepartment: string | null;
   balanceSheetCategory: string | null;
   financialStatementCategory: string | null;
+  cashFlowCategory: string | null;
+  cashFlowLineItem: string | null;
   isIntercompany: boolean;
   intercompanyType: string | null;
   intercompanyCounterparty: string | null;
@@ -53,6 +55,8 @@ interface EditAccountData {
   defaultDepartment: string;
   balanceSheetCategory: string;
   financialStatementCategory: string;
+  cashFlowCategory: string;
+  cashFlowLineItem: string;
   isActive: boolean;
   isIntercompany: boolean;
   intercompanyType: string;
@@ -71,6 +75,8 @@ interface NewAccountData {
   defaultDepartment?: string;
   balanceSheetCategory?: string;
   financialStatementCategory?: string;
+  cashFlowCategory?: string;
+  cashFlowLineItem?: string;
 }
 
 const ChartOfAccounts = () => {
@@ -101,6 +107,8 @@ const ChartOfAccounts = () => {
     defaultDepartment: "",
     balanceSheetCategory: "",
     financialStatementCategory: "",
+    cashFlowCategory: "",
+    cashFlowLineItem: "",
     isActive: true,
     isIntercompany: false,
     intercompanyType: "",
@@ -121,6 +129,8 @@ const ChartOfAccounts = () => {
     defaultDepartment: "",
     balanceSheetCategory: "",
     financialStatementCategory: "",
+    cashFlowCategory: "",
+    cashFlowLineItem: "",
   });
 
   // Delete account modal state
@@ -185,6 +195,25 @@ const ChartOfAccounts = () => {
       "Treasury Stock",
       "Non-Controlling Interest"
     ]
+  };
+
+  // Cash Flow Categories
+  const CASH_FLOW_CATEGORIES = [
+    { value: "OPERATING_ADJUSTMENT", label: "Operating Adjustment" },
+    { value: "WORKING_CAPITAL", label: "Working Capital" },
+    { value: "INVESTING", label: "Investing" },
+    { value: "FINANCING", label: "Financing" },
+    { value: "CASH_EQUIVALENT", label: "Cash Equivalent" },
+    { value: "EXCLUDED", label: "Excluded" },
+  ];
+
+  const CASH_FLOW_LINE_ITEMS: Record<string, string[]> = {
+    OPERATING_ADJUSTMENT: ["Depreciation", "Amortization", "Share-Based Comp", "Interest Expense", "Other"],
+    WORKING_CAPITAL: ["Receivables", "Inventory", "Payables", "Accrued Liabilities", "Deferred Revenue", "Prepaid Expenses", "Other"],
+    INVESTING: ["PPE Purchases", "PPE Disposals", "Intangible Purchases", "Investments", "Other"],
+    FINANCING: ["Debt Proceeds", "Debt Repayments", "Equity Issuance", "Dividends", "Other"],
+    CASH_EQUIVALENT: ["Cash", "Short-term Investments"],
+    EXCLUDED: ["Retained Earnings", "OCI", "Net Income"],
   };
 
   // Fetch companies on mount
@@ -318,6 +347,8 @@ const ChartOfAccounts = () => {
       defaultDepartment: account.defaultDepartment || "",
       balanceSheetCategory: account.balanceSheetCategory || "",
       financialStatementCategory: account.financialStatementCategory || "",
+      cashFlowCategory: account.cashFlowCategory || "",
+      cashFlowLineItem: account.cashFlowLineItem || "",
       isActive: account.isActive,
       isIntercompany: account.isIntercompany || false,
       intercompanyType: account.intercompanyType || "",
@@ -337,6 +368,8 @@ const ChartOfAccounts = () => {
       defaultDepartment: "",
       balanceSheetCategory: "",
       financialStatementCategory: "",
+      cashFlowCategory: "",
+      cashFlowLineItem: "",
       isActive: true,
       isIntercompany: false,
       intercompanyType: "",
@@ -358,6 +391,8 @@ const ChartOfAccounts = () => {
       defaultDepartment: "",
       balanceSheetCategory: "",
       financialStatementCategory: "",
+      cashFlowCategory: "",
+      cashFlowLineItem: "",
     });
   };
 
@@ -374,6 +409,8 @@ const ChartOfAccounts = () => {
       defaultDepartment: "",
       balanceSheetCategory: "",
       financialStatementCategory: "",
+      cashFlowCategory: "",
+      cashFlowLineItem: "",
     });
   };
 
@@ -736,6 +773,9 @@ const ChartOfAccounts = () => {
                       <th className="w-32 px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                         Segment
                       </th>
+                      <th className="w-36 px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        CF Category
+                      </th>
                       <th className="w-32 px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                         IC
                       </th>
@@ -773,6 +813,15 @@ const ChartOfAccounts = () => {
                           </td>
                           <td className="px-4 py-4 text-sm text-gray-700 truncate" title={account.defaultBusinessSegment || ''}>
                             {account.defaultBusinessSegment || (
+                              <span className="text-gray-400 italic">Not set</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-4 text-sm text-gray-700 truncate" title={account.cashFlowCategory || ''}>
+                            {account.cashFlowCategory ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-800">
+                                {CASH_FLOW_CATEGORIES.find(c => c.value === account.cashFlowCategory)?.label || account.cashFlowCategory}
+                              </span>
+                            ) : (
                               <span className="text-gray-400 italic">Not set</span>
                             )}
                           </td>
@@ -1068,6 +1117,66 @@ const ChartOfAccounts = () => {
                       Categorize for structured balance sheet presentation (e.g., "Cash and Cash Equivalents", "Trade Receivables")
                     </p>
                   </div>
+                </div>
+              )}
+
+              {/* Cash Flow Classification - Only for BS accounts */}
+              {(editFormData.accountType === "Assets" ||
+                editFormData.accountType === "Liabilities" ||
+                editFormData.accountType === "Equity") && (
+                <div className="pt-4 border-t border-gray-200 space-y-4">
+                  <h4 className="text-sm font-semibold text-gray-900">
+                    Cash Flow Classification
+                  </h4>
+                  <p className="text-xs text-gray-500">
+                    Tag accounts for automatic cash flow statement generation using the indirect method.
+                  </p>
+
+                  {/* Cash Flow Category Dropdown */}
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Cash Flow Category
+                    </label>
+                    <select
+                      value={editFormData.cashFlowCategory}
+                      onChange={(e) =>
+                        setEditFormData({ ...editFormData, cashFlowCategory: e.target.value, cashFlowLineItem: "" })
+                      }
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    >
+                      <option value="">-- Select Category --</option>
+                      {CASH_FLOW_CATEGORIES.map((cat) => (
+                        <option key={cat.value} value={cat.value}>{cat.label}</option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-xs text-gray-500">
+                      Operating Adjustment = Non-cash items (depreciation), Working Capital = Receivables/Payables, Investing = PPE/Investments, Financing = Debt/Equity
+                    </p>
+                  </div>
+
+                  {/* Cash Flow Line Item Dropdown - Only show if category selected */}
+                  {editFormData.cashFlowCategory && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        Cash Flow Line Item
+                      </label>
+                      <select
+                        value={editFormData.cashFlowLineItem}
+                        onChange={(e) =>
+                          setEditFormData({ ...editFormData, cashFlowLineItem: e.target.value })
+                        }
+                        className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                      >
+                        <option value="">-- Select Line Item --</option>
+                        {CASH_FLOW_LINE_ITEMS[editFormData.cashFlowCategory]?.map((item) => (
+                          <option key={item} value={item}>{item}</option>
+                        ))}
+                      </select>
+                      <p className="mt-1 text-xs text-gray-500">
+                        Specific line item for cash flow statement presentation
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1509,6 +1618,66 @@ const ChartOfAccounts = () => {
                       Categorize for structured balance sheet presentation (e.g., "Cash and Cash Equivalents", "Trade Receivables")
                     </p>
                   </div>
+                </div>
+              )}
+
+              {/* Cash Flow Classification - Only for BS accounts */}
+              {(newAccountData.accountType === "Assets" ||
+                newAccountData.accountType === "Liabilities" ||
+                newAccountData.accountType === "Equity") && (
+                <div className="pt-4 border-t border-gray-200 space-y-4">
+                  <h4 className="text-sm font-semibold text-gray-900">
+                    Cash Flow Classification
+                  </h4>
+                  <p className="text-xs text-gray-500">
+                    Tag accounts for automatic cash flow statement generation using the indirect method.
+                  </p>
+
+                  {/* Cash Flow Category Dropdown */}
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Cash Flow Category
+                    </label>
+                    <select
+                      value={newAccountData.cashFlowCategory || ""}
+                      onChange={(e) =>
+                        setNewAccountData({ ...newAccountData, cashFlowCategory: e.target.value, cashFlowLineItem: "" })
+                      }
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    >
+                      <option value="">-- Select Category --</option>
+                      {CASH_FLOW_CATEGORIES.map((cat) => (
+                        <option key={cat.value} value={cat.value}>{cat.label}</option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-xs text-gray-500">
+                      Operating Adjustment = Non-cash items (depreciation), Working Capital = Receivables/Payables, Investing = PPE/Investments, Financing = Debt/Equity
+                    </p>
+                  </div>
+
+                  {/* Cash Flow Line Item Dropdown - Only show if category selected */}
+                  {newAccountData.cashFlowCategory && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        Cash Flow Line Item
+                      </label>
+                      <select
+                        value={newAccountData.cashFlowLineItem || ""}
+                        onChange={(e) =>
+                          setNewAccountData({ ...newAccountData, cashFlowLineItem: e.target.value })
+                        }
+                        className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                      >
+                        <option value="">-- Select Line Item --</option>
+                        {CASH_FLOW_LINE_ITEMS[newAccountData.cashFlowCategory]?.map((item) => (
+                          <option key={item} value={item}>{item}</option>
+                        ))}
+                      </select>
+                      <p className="mt-1 text-xs text-gray-500">
+                        Specific line item for cash flow statement presentation
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

@@ -412,6 +412,312 @@ router.post("/dimensional-bs/unclassified", authenticateUser, async (req: Reques
 });
 
 // =============================================================================
+// Cash Flow Statement Routes
+// =============================================================================
+
+/**
+ * POST /api/fs-templates/cash-flow-statement/generate
+ * Generate cash flow statement using indirect method
+ *
+ * Body:
+ * - consolidationGroupId or companyId (required)
+ * - periodEnd: YYYY-MM (required)
+ * - comparativePeriodEnd: YYYY-MM (optional)
+ */
+router.post("/cash-flow-statement/generate", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const {
+      consolidationGroupId,
+      companyId,
+      periodEnd,
+      comparativePeriodEnd,
+    } = req.body;
+
+    // Validation
+    if (!consolidationGroupId && !companyId) {
+      return res.status(400).json({
+        success: false,
+        message: "Either consolidationGroupId or companyId is required",
+      });
+    }
+
+    if (!periodEnd) {
+      return res.status(400).json({
+        success: false,
+        message: "periodEnd is required (format: YYYY-MM)",
+      });
+    }
+
+    if (!/^\d{4}-\d{2}$/.test(periodEnd)) {
+      return res.status(400).json({
+        success: false,
+        message: "periodEnd must be in format YYYY-MM",
+      });
+    }
+
+    if (comparativePeriodEnd && !/^\d{4}-\d{2}$/.test(comparativePeriodEnd)) {
+      return res.status(400).json({
+        success: false,
+        message: "comparativePeriodEnd must be in format YYYY-MM",
+      });
+    }
+
+    // Generate cash flow statement
+    const { CashFlowStatementService } = await import("../services/reporting/CashFlowStatementService");
+    const service = new CashFlowStatementService();
+
+    const report = await service.generateCashFlowStatement({
+      consolidationGroupId,
+      companyId,
+      periodEnd,
+      comparativePeriodEnd,
+    });
+
+    res.json({
+      success: true,
+      report,
+    });
+  } catch (error: any) {
+    console.error("Error generating cash flow statement:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to generate cash flow statement",
+      error: process.env.NODE_ENV === "development" ? error.stack : undefined,
+    });
+  }
+});
+
+/**
+ * GET /api/fs-templates/cash-flow-statement/adjustments
+ * Get all adjustments for a period
+ *
+ * Query params:
+ * - entityType: 'group' | 'company' (required)
+ * - entityId: string (required)
+ * - period: YYYY-MM (required)
+ */
+router.get("/cash-flow-statement/adjustments", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { entityType, entityId, period } = req.query;
+
+    if (!entityType || !["group", "company"].includes(entityType as string)) {
+      return res.status(400).json({
+        success: false,
+        message: "entityType must be 'group' or 'company'",
+      });
+    }
+
+    if (!entityId) {
+      return res.status(400).json({
+        success: false,
+        message: "entityId is required",
+      });
+    }
+
+    if (!period || !/^\d{4}-\d{2}$/.test(period as string)) {
+      return res.status(400).json({
+        success: false,
+        message: "period is required (format: YYYY-MM)",
+      });
+    }
+
+    const { CashFlowAdjustmentService } = await import("../services/CashFlowAdjustmentService");
+    const service = new CashFlowAdjustmentService();
+
+    const adjustments = await service.getAdjustments(
+      entityId as string,
+      period as string,
+      entityType === "group"
+    );
+
+    res.json({
+      success: true,
+      adjustments,
+      count: adjustments.length,
+    });
+  } catch (error: any) {
+    console.error("Error fetching cash flow adjustments:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to fetch cash flow adjustments",
+    });
+  }
+});
+
+/**
+ * POST /api/fs-templates/cash-flow-statement/adjustments
+ * Create a new cash flow adjustment
+ *
+ * Body:
+ * - consolidationGroupId or companyId (required)
+ * - period: YYYY-MM (required)
+ * - cashFlowSection: "Operating" | "Investing" | "Financing" (required)
+ * - lineItem: string (required)
+ * - adjustmentType: "override" | "addition" | "reclassification" (required)
+ * - description: string (required)
+ * - amount: number (required)
+ * - currency: string (optional, default: "USD")
+ * - sourceLineItem: string (optional, required for reclassification)
+ * - supportingDocRef: string (optional)
+ */
+router.post("/cash-flow-statement/adjustments", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { CashFlowAdjustmentService } = await import("../services/CashFlowAdjustmentService");
+    const service = new CashFlowAdjustmentService();
+
+    const adjustment = await service.createAdjustment(req.body);
+
+    res.status(201).json({
+      success: true,
+      adjustment,
+    });
+  } catch (error: any) {
+    console.error("Error creating cash flow adjustment:", error);
+    res.status(400).json({
+      success: false,
+      message: error.message || "Failed to create cash flow adjustment",
+    });
+  }
+});
+
+/**
+ * PUT /api/fs-templates/cash-flow-statement/adjustments/:id
+ * Update an existing cash flow adjustment
+ */
+router.put("/cash-flow-statement/adjustments/:id", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+
+    const { CashFlowAdjustmentService } = await import("../services/CashFlowAdjustmentService");
+    const service = new CashFlowAdjustmentService();
+
+    const adjustment = await service.updateAdjustment(id, req.body);
+
+    res.json({
+      success: true,
+      adjustment,
+    });
+  } catch (error: any) {
+    console.error("Error updating cash flow adjustment:", error);
+    res.status(400).json({
+      success: false,
+      message: error.message || "Failed to update cash flow adjustment",
+    });
+  }
+});
+
+/**
+ * DELETE /api/fs-templates/cash-flow-statement/adjustments/:id
+ * Delete a cash flow adjustment
+ */
+router.delete("/cash-flow-statement/adjustments/:id", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+
+    const { CashFlowAdjustmentService } = await import("../services/CashFlowAdjustmentService");
+    const service = new CashFlowAdjustmentService();
+
+    await service.deleteAdjustment(id);
+
+    res.json({
+      success: true,
+      message: "Adjustment deleted successfully",
+    });
+  } catch (error: any) {
+    console.error("Error deleting cash flow adjustment:", error);
+    res.status(400).json({
+      success: false,
+      message: error.message || "Failed to delete cash flow adjustment",
+    });
+  }
+});
+
+/**
+ * POST /api/fs-templates/cash-flow-statement/adjustments/:id/approve
+ * Approve a cash flow adjustment
+ */
+router.post("/cash-flow-statement/adjustments/:id/approve", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { approvedBy } = req.body;
+
+    if (!approvedBy) {
+      return res.status(400).json({
+        success: false,
+        message: "approvedBy is required",
+      });
+    }
+
+    const { CashFlowAdjustmentService } = await import("../services/CashFlowAdjustmentService");
+    const service = new CashFlowAdjustmentService();
+
+    const adjustment = await service.approveAdjustment(id, approvedBy);
+
+    res.json({
+      success: true,
+      adjustment,
+    });
+  } catch (error: any) {
+    console.error("Error approving cash flow adjustment:", error);
+    res.status(400).json({
+      success: false,
+      message: error.message || "Failed to approve cash flow adjustment",
+    });
+  }
+});
+
+/**
+ * GET /api/fs-templates/cash-flow-statement/adjustments/summary
+ * Get adjustments summary by section
+ */
+router.get("/cash-flow-statement/adjustments/summary", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { entityType, entityId, period } = req.query;
+
+    if (!entityType || !["group", "company"].includes(entityType as string)) {
+      return res.status(400).json({
+        success: false,
+        message: "entityType must be 'group' or 'company'",
+      });
+    }
+
+    if (!entityId) {
+      return res.status(400).json({
+        success: false,
+        message: "entityId is required",
+      });
+    }
+
+    if (!period || !/^\d{4}-\d{2}$/.test(period as string)) {
+      return res.status(400).json({
+        success: false,
+        message: "period is required (format: YYYY-MM)",
+      });
+    }
+
+    const { CashFlowAdjustmentService } = await import("../services/CashFlowAdjustmentService");
+    const service = new CashFlowAdjustmentService();
+
+    const summary = await service.getAdjustmentsSummary(
+      entityId as string,
+      period as string,
+      entityType === "group"
+    );
+
+    res.json({
+      success: true,
+      summary,
+    });
+  } catch (error: any) {
+    console.error("Error fetching adjustments summary:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to fetch adjustments summary",
+    });
+  }
+});
+
+// =============================================================================
 // Trial Balance Helper Functions
 // =============================================================================
 

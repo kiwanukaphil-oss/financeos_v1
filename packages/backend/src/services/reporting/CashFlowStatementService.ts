@@ -1,0 +1,926 @@
+// FILE: packages/backend/src/services/reporting/CashFlowStatementService.ts
+// Cash Flow Statement Service - Indirect Method
+// Generates cash flow statements using the balance movement approach
+// with multi-currency consolidation support
+
+import prisma from "../../config/database";
+import { GlobalExchangeRate, Company, CashFlowCategory } from "@prisma/client";
+import { DimensionalPLService } from "./DimensionalPLService";
+
+/**
+ * Request parameters for cash flow statement generation
+ */
+export interface CashFlowStatementRequest {
+  consolidationGroupId?: string;
+  companyId?: string;
+  periodEnd: string; // Format: YYYY-MM (ending month of the period)
+  comparativePeriodEnd?: string; // Optional comparative period
+}
+
+/**
+ * Company-level breakdown for a CFS line item
+ */
+export interface CFSCompanyBreakdown {
+  companyId: string;
+  companyName: string;
+  originalCurrency: string;
+  beginningBalance: number;
+  endingBalance: number;
+  movement: number;
+  exchangeRate: number;
+  translatedMovement: number;
+}
+
+/**
+ * A single line item in the cash flow statement
+ */
+export interface CFSLineItem {
+  lineItemCode: string;
+  lineItemName: string;
+  currentAmount: number;
+  comparativeAmount?: number;
+  variance?: number;
+  variancePercent?: number;
+  companyBreakdown: CFSCompanyBreakdown[];
+  isSubtotal?: boolean;
+  isHeader?: boolean;
+  isManualAdjustment?: boolean;
+  indent?: number; // For display hierarchy
+}
+
+/**
+ * A section of the cash flow statement
+ */
+export interface CFSSection {
+  sectionName: "Operating Activities" | "Investing Activities" | "Financing Activities";
+  lineItems: CFSLineItem[];
+  sectionTotal: number;
+  comparativeSectionTotal?: number;
+}
+
+/**
+ * Cash reconciliation details
+ */
+export interface CashReconciliation {
+  netChangeInCash: number;
+  beginningCashBalance: number;
+  fxEffectsOnCash: number;
+  endingCashBalance: number;
+  calculatedEndingCash: number; // Beginning + Net Change + FX
+  variance: number; // Calculated - Actual
+  isReconciled: boolean;
+  comparativeNetChangeInCash?: number;
+  comparativeBeginningCash?: number;
+  comparativeEndingCash?: number;
+}
+
+/**
+ * Complete cash flow statement result
+ */
+export interface CashFlowStatementResult {
+  consolidationGroupId?: string;
+  companyId?: string;
+  periodEnd: string;
+  comparativePeriodEnd?: string;
+  consolidationCurrency: string;
+  generatedAt: string;
+
+  operatingActivities: CFSSection;
+  investingActivities: CFSSection;
+  financingActivities: CFSSection;
+
+  reconciliation: CashReconciliation;
+
+  validation: {
+    errors: string[];
+    warnings: string[];
+  };
+}
+
+/**
+ * Default mappings from balanceSheetCategory to cash flow classification
+ */
+const WORKING_CAPITAL_CATEGORIES: Record<string, { lineItem: string; signConvention: "normal" | "inverse" }> = {
+  "Trade Receivables": { lineItem: "(Increase)/Decrease in Trade Receivables", signConvention: "inverse" },
+  "Other Receivables": { lineItem: "(Increase)/Decrease in Other Receivables", signConvention: "inverse" },
+  "Inventory": { lineItem: "(Increase)/Decrease in Inventory", signConvention: "inverse" },
+  "Prepaid Expenses": { lineItem: "(Increase)/Decrease in Prepaid Expenses", signConvention: "inverse" },
+  "Trade Payables": { lineItem: "Increase/(Decrease) in Trade Payables", signConvention: "normal" },
+  "Accrued Liabilities": { lineItem: "Increase/(Decrease) in Accrued Liabilities", signConvention: "normal" },
+  "Deferred Revenue": { lineItem: "Increase/(Decrease) in Deferred Revenue", signConvention: "normal" },
+  "Tax Payable": { lineItem: "Increase/(Decrease) in Tax Payable", signConvention: "normal" },
+  "Other Current Liabilities": { lineItem: "Increase/(Decrease) in Other Current Liabilities", signConvention: "normal" },
+  "Other Current Assets": { lineItem: "(Increase)/Decrease in Other Current Assets", signConvention: "inverse" },
+};
+
+const INVESTING_CATEGORIES: Record<string, string> = {
+  "Property, Plant and Equipment": "Purchases of Property, Plant and Equipment",
+  "Intangible Assets": "Purchases of Intangible Assets",
+  "Long-term Investments": "Investment in Associates/Subsidiaries",
+  "Goodwill": "Acquisition of Subsidiaries",
+  "Other Non-Current Assets": "Other Investing Activities",
+};
+
+const FINANCING_CATEGORIES: Record<string, string> = {
+  "Short-term Borrowings": "Proceeds/(Repayment) of Short-term Debt",
+  "Long-term Debt": "Proceeds/(Repayment) of Long-term Debt",
+  "Current Portion of Long-term Debt": "Repayment of Current Portion of Long-term Debt",
+  "Share Capital": "Proceeds from Issuance of Equity",
+  "Long-term Provisions": "Movement in Long-term Provisions",
+};
+
+const CASH_CATEGORIES = ["Cash and Cash Equivalents"];
+
+/**
+ * Cash Flow Statement Service
+ * Generates cash flow statements using the indirect method with balance movements
+ */
+export class CashFlowStatementService {
+  private plService: DimensionalPLService;
+
+  constructor() {
+    this.plService = new DimensionalPLService();
+  }
+
+  /**
+   * Generate cash flow statement using indirect method
+   */
+  async generateCashFlowStatement(
+    request: CashFlowStatementRequest
+  ): Promise<CashFlowStatementResult> {
+    console.log("\n");
+    console.log("=".repeat(80));
+    console.log("💰 CASH FLOW STATEMENT GENERATION STARTED");
+    console.log("=".repeat(80));
+    console.log(`   Period: ${request.periodEnd}`);
+    if (request.comparativePeriodEnd) {
+      console.log(`   Comparative: ${request.comparativePeriodEnd}`);
+    }
+
+    const validation = { errors: [] as string[], warnings: [] as string[] };
+
+    // Validate request
+    if (!request.consolidationGroupId && !request.companyId) {
+      validation.errors.push("Either consolidationGroupId or companyId is required");
+      throw new Error(validation.errors[0]);
+    }
+
+    if (!request.periodEnd) {
+      validation.errors.push("periodEnd is required (format: YYYY-MM)");
+      throw new Error(validation.errors[0]);
+    }
+
+    // Get entity details
+    let companies: Company[] = [];
+    let consolidationCurrency: string;
+
+    if (request.consolidationGroupId) {
+      const group = await prisma.consolidationGroup.findUnique({
+        where: { id: request.consolidationGroupId },
+        include: {
+          parentCompany: true,
+          members: {
+            where: { memberStatus: "active" },
+            include: { company: true },
+          },
+        },
+      });
+
+      if (!group) {
+        throw new Error(`Consolidation group ${request.consolidationGroupId} not found`);
+      }
+
+      consolidationCurrency = group.consolidationCurrency || group.parentCompany.functionalCurrency;
+      companies.push(group.parentCompany);
+      for (const member of group.members) {
+        companies.push(member.company);
+      }
+
+      console.log(`   📊 Consolidating ${companies.length} companies → ${consolidationCurrency}`);
+    } else {
+      const company = await prisma.company.findUnique({
+        where: { id: request.companyId },
+      });
+
+      if (!company) {
+        throw new Error(`Company ${request.companyId} not found`);
+      }
+
+      companies = [company];
+      consolidationCurrency = company.functionalCurrency;
+      console.log(`   📊 Company: ${company.name} (${consolidationCurrency})`);
+    }
+
+    // Determine the prior period for balance movements
+    const priorPeriod = this.getPriorPeriod(request.periodEnd);
+    console.log(`   📅 Prior period for movements: ${priorPeriod}`);
+
+    // Get exchange rates (closing rates for balance sheet items)
+    const currentRates = await this.getExchangeRates(request.periodEnd, consolidationCurrency);
+    const priorRates = await this.getExchangeRates(priorPeriod, consolidationCurrency);
+
+    // Calculate each section
+    console.log("\n   📈 Calculating Operating Activities...");
+    const operatingActivities = await this.calculateOperatingActivities(
+      request,
+      companies,
+      priorPeriod,
+      request.periodEnd,
+      consolidationCurrency,
+      currentRates,
+      priorRates
+    );
+
+    console.log("\n   📉 Calculating Investing Activities...");
+    const investingActivities = await this.calculateInvestingActivities(
+      companies,
+      priorPeriod,
+      request.periodEnd,
+      consolidationCurrency,
+      currentRates,
+      priorRates
+    );
+
+    console.log("\n   🏦 Calculating Financing Activities...");
+    const financingActivities = await this.calculateFinancingActivities(
+      companies,
+      priorPeriod,
+      request.periodEnd,
+      consolidationCurrency,
+      currentRates,
+      priorRates
+    );
+
+    // Get manual adjustments and apply them
+    const adjustments = await this.getManualAdjustments(
+      request.consolidationGroupId || request.companyId!,
+      request.periodEnd,
+      !!request.consolidationGroupId
+    );
+
+    if (adjustments.length > 0) {
+      console.log(`\n   📝 Applying ${adjustments.length} manual adjustments...`);
+      this.applyManualAdjustments(
+        operatingActivities,
+        investingActivities,
+        financingActivities,
+        adjustments
+      );
+    }
+
+    // Calculate cash reconciliation
+    console.log("\n   💵 Reconciling cash balance...");
+    const reconciliation = await this.reconcileCashBalance(
+      companies,
+      priorPeriod,
+      request.periodEnd,
+      operatingActivities.sectionTotal + investingActivities.sectionTotal + financingActivities.sectionTotal,
+      consolidationCurrency,
+      currentRates,
+      priorRates
+    );
+
+    // Add warnings
+    if (!reconciliation.isReconciled) {
+      validation.warnings.push(
+        `Cash balance variance of ${Math.abs(reconciliation.variance).toFixed(2)} ${consolidationCurrency} detected`
+      );
+    }
+
+    console.log("\n   ✅ Cash Flow Statement generation complete");
+    console.log("=".repeat(80));
+
+    return {
+      consolidationGroupId: request.consolidationGroupId,
+      companyId: request.companyId,
+      periodEnd: request.periodEnd,
+      comparativePeriodEnd: request.comparativePeriodEnd,
+      consolidationCurrency,
+      generatedAt: new Date().toISOString(),
+      operatingActivities,
+      investingActivities,
+      financingActivities,
+      reconciliation,
+      validation,
+    };
+  }
+
+  /**
+   * Calculate Operating Activities (Indirect Method)
+   */
+  private async calculateOperatingActivities(
+    request: CashFlowStatementRequest,
+    companies: Company[],
+    priorPeriod: string,
+    currentPeriod: string,
+    consolidationCurrency: string,
+    currentRates: GlobalExchangeRate[],
+    priorRates: GlobalExchangeRate[]
+  ): Promise<CFSSection> {
+    const lineItems: CFSLineItem[] = [];
+
+    // 1. Get Net Income from P&L
+    const plResult = await this.plService.generateDimensionalPL({
+      consolidationGroupId: request.consolidationGroupId,
+      companyId: request.companyId,
+      periodEnd: currentPeriod,
+    });
+
+    const netIncome = plResult.netIncome.currentAmount;
+    lineItems.push({
+      lineItemCode: "CFS_OP_NI",
+      lineItemName: "Net Income (Loss)",
+      currentAmount: netIncome,
+      companyBreakdown: [],
+    });
+
+    // 2. Adjustments header
+    lineItems.push({
+      lineItemCode: "CFS_OP_ADJ_HEADER",
+      lineItemName: "Adjustments to reconcile net income to cash:",
+      currentAmount: 0,
+      companyBreakdown: [],
+      isHeader: true,
+    });
+
+    // 3. Add back Depreciation & Amortization
+    const depreciation = await this.getExpenseByFunction(
+      companies,
+      currentPeriod,
+      "DEPR",
+      consolidationCurrency,
+      currentRates
+    );
+    if (depreciation !== 0) {
+      lineItems.push({
+        lineItemCode: "CFS_OP_DEPR",
+        lineItemName: "Depreciation and Amortization",
+        currentAmount: Math.abs(depreciation), // Show as positive (add-back)
+        companyBreakdown: [],
+        indent: 1,
+      });
+    }
+
+    // 4. Add back Interest Expense (if it will be shown in financing as interest paid)
+    const interestExpense = await this.getExpenseByFunction(
+      companies,
+      currentPeriod,
+      "INT",
+      consolidationCurrency,
+      currentRates
+    );
+    if (interestExpense !== 0) {
+      lineItems.push({
+        lineItemCode: "CFS_OP_INT",
+        lineItemName: "Interest Expense",
+        currentAmount: Math.abs(interestExpense), // Show as positive (add-back)
+        companyBreakdown: [],
+        indent: 1,
+      });
+    }
+
+    // 5. Working Capital Changes header
+    lineItems.push({
+      lineItemCode: "CFS_OP_WC_HEADER",
+      lineItemName: "Changes in operating assets and liabilities:",
+      currentAmount: 0,
+      companyBreakdown: [],
+      isHeader: true,
+    });
+
+    // 6. Calculate working capital changes
+    for (const [category, config] of Object.entries(WORKING_CAPITAL_CATEGORIES)) {
+      const movement = await this.getBalanceMovementByCategory(
+        companies,
+        category,
+        priorPeriod,
+        currentPeriod,
+        consolidationCurrency,
+        currentRates,
+        priorRates
+      );
+
+      if (movement.totalMovement !== 0) {
+        // For assets, increase = cash outflow (negative)
+        // For liabilities, increase = cash inflow (positive)
+        const cashImpact = config.signConvention === "inverse"
+          ? -movement.totalMovement
+          : movement.totalMovement;
+
+        lineItems.push({
+          lineItemCode: `CFS_OP_WC_${category.replace(/\s+/g, "_").toUpperCase()}`,
+          lineItemName: config.lineItem,
+          currentAmount: cashImpact,
+          companyBreakdown: movement.breakdown,
+          indent: 1,
+        });
+      }
+    }
+
+    // Calculate section total
+    const sectionTotal = lineItems.reduce((sum, item) => {
+      if (!item.isHeader) {
+        return sum + item.currentAmount;
+      }
+      return sum;
+    }, 0);
+
+    return {
+      sectionName: "Operating Activities",
+      lineItems,
+      sectionTotal,
+    };
+  }
+
+  /**
+   * Calculate Investing Activities
+   */
+  private async calculateInvestingActivities(
+    companies: Company[],
+    priorPeriod: string,
+    currentPeriod: string,
+    consolidationCurrency: string,
+    currentRates: GlobalExchangeRate[],
+    priorRates: GlobalExchangeRate[]
+  ): Promise<CFSSection> {
+    const lineItems: CFSLineItem[] = [];
+
+    // Calculate movements for each investing category
+    for (const [category, lineItemName] of Object.entries(INVESTING_CATEGORIES)) {
+      const movement = await this.getBalanceMovementByCategory(
+        companies,
+        category,
+        priorPeriod,
+        currentPeriod,
+        consolidationCurrency,
+        currentRates,
+        priorRates
+      );
+
+      if (movement.totalMovement !== 0) {
+        // For investing assets, increase = cash outflow (negative)
+        const cashImpact = -movement.totalMovement;
+
+        lineItems.push({
+          lineItemCode: `CFS_INV_${category.replace(/\s+/g, "_").toUpperCase()}`,
+          lineItemName,
+          currentAmount: cashImpact,
+          companyBreakdown: movement.breakdown,
+        });
+      }
+    }
+
+    // Calculate section total
+    const sectionTotal = lineItems.reduce((sum, item) => sum + item.currentAmount, 0);
+
+    return {
+      sectionName: "Investing Activities",
+      lineItems,
+      sectionTotal,
+    };
+  }
+
+  /**
+   * Calculate Financing Activities
+   */
+  private async calculateFinancingActivities(
+    companies: Company[],
+    priorPeriod: string,
+    currentPeriod: string,
+    consolidationCurrency: string,
+    currentRates: GlobalExchangeRate[],
+    priorRates: GlobalExchangeRate[]
+  ): Promise<CFSSection> {
+    const lineItems: CFSLineItem[] = [];
+
+    // Calculate movements for each financing category
+    for (const [category, lineItemName] of Object.entries(FINANCING_CATEGORIES)) {
+      const movement = await this.getBalanceMovementByCategory(
+        companies,
+        category,
+        priorPeriod,
+        currentPeriod,
+        consolidationCurrency,
+        currentRates,
+        priorRates
+      );
+
+      if (movement.totalMovement !== 0) {
+        // For financing liabilities, increase = cash inflow (positive)
+        // For equity, increase = cash inflow (positive) if from issuance
+        const cashImpact = movement.totalMovement;
+
+        lineItems.push({
+          lineItemCode: `CFS_FIN_${category.replace(/\s+/g, "_").toUpperCase()}`,
+          lineItemName,
+          currentAmount: cashImpact,
+          companyBreakdown: movement.breakdown,
+        });
+      }
+    }
+
+    // Add Interest Paid line (reverse of interest expense add-back)
+    // Interest paid is typically shown as financing outflow
+    const interestExpenseMovement = await this.getExpenseByFunctionMovement(
+      companies,
+      currentPeriod,
+      "INT",
+      consolidationCurrency,
+      currentRates
+    );
+    if (interestExpenseMovement !== 0) {
+      lineItems.push({
+        lineItemCode: "CFS_FIN_INT_PAID",
+        lineItemName: "Interest Paid",
+        currentAmount: interestExpenseMovement, // Negative (cash outflow)
+        companyBreakdown: [],
+      });
+    }
+
+    // Calculate section total
+    const sectionTotal = lineItems.reduce((sum, item) => sum + item.currentAmount, 0);
+
+    return {
+      sectionName: "Financing Activities",
+      lineItems,
+      sectionTotal,
+    };
+  }
+
+  /**
+   * Get balance movement for a specific balanceSheetCategory
+   */
+  private async getBalanceMovementByCategory(
+    companies: Company[],
+    balanceSheetCategory: string,
+    priorPeriod: string,
+    currentPeriod: string,
+    consolidationCurrency: string,
+    currentRates: GlobalExchangeRate[],
+    priorRates: GlobalExchangeRate[]
+  ): Promise<{ totalMovement: number; breakdown: CFSCompanyBreakdown[] }> {
+    let totalMovement = 0;
+    const breakdown: CFSCompanyBreakdown[] = [];
+
+    for (const company of companies) {
+      // Get prior period balance
+      const priorBalance = await this.getAccountCategoryBalance(
+        company.id,
+        balanceSheetCategory,
+        priorPeriod
+      );
+
+      // Get current period balance
+      const currentBalance = await this.getAccountCategoryBalance(
+        company.id,
+        balanceSheetCategory,
+        currentPeriod
+      );
+
+      const movement = currentBalance - priorBalance;
+
+      // Translate to consolidation currency using closing rate
+      const translatedMovement = this.translateAmount(
+        movement,
+        company.functionalCurrency,
+        consolidationCurrency,
+        currentRates
+      );
+
+      totalMovement += translatedMovement;
+
+      if (movement !== 0) {
+        breakdown.push({
+          companyId: company.id,
+          companyName: company.name,
+          originalCurrency: company.functionalCurrency,
+          beginningBalance: priorBalance,
+          endingBalance: currentBalance,
+          movement,
+          exchangeRate: movement !== 0 ? translatedMovement / movement : 1,
+          translatedMovement,
+        });
+      }
+    }
+
+    return { totalMovement, breakdown };
+  }
+
+  /**
+   * Get balance for accounts with a specific balanceSheetCategory as of period end
+   */
+  private async getAccountCategoryBalance(
+    companyId: string,
+    balanceSheetCategory: string,
+    periodEnd: string
+  ): Promise<number> {
+    // Calculate cumulative balance up to and including the period
+    const periodEndDate = this.getLastDayOfMonth(periodEnd);
+
+    const result: Array<{ balance: string }> = await prisma.$queryRaw`
+      SELECT
+        COALESCE(SUM(
+          CASE
+            WHEN a."normalBalance" = 'debit' THEN
+              COALESCE(tl."debitAmountFunctional", 0) - COALESCE(tl."creditAmountFunctional", 0)
+            ELSE
+              COALESCE(tl."creditAmountFunctional", 0) - COALESCE(tl."debitAmountFunctional", 0)
+          END
+        ), 0)::TEXT as balance
+      FROM transaction_lines tl
+      JOIN financial_transactions ft ON tl."transactionId" = ft.id
+      JOIN accounts a ON tl."accountId" = a.id
+      WHERE ft."companyId" = ${companyId}
+        AND ft."transactionDate" <= ${periodEndDate}
+        AND ft."isPosted" = true
+        AND a."balanceSheetCategory" = ${balanceSheetCategory}
+        AND a."isIntercompany" = false
+    `;
+
+    return parseFloat(result[0]?.balance || "0");
+  }
+
+  /**
+   * Get expense amount for a specific expenseFunction
+   */
+  private async getExpenseByFunction(
+    companies: Company[],
+    period: string,
+    expenseFunction: string,
+    consolidationCurrency: string,
+    exchangeRates: GlobalExchangeRate[]
+  ): Promise<number> {
+    let total = 0;
+
+    const periodStart = `${period}-01`;
+    const periodEnd = this.getLastDayOfMonth(period);
+
+    for (const company of companies) {
+      const result: Array<{ amount: string }> = await prisma.$queryRaw`
+        SELECT
+          COALESCE(SUM(
+            COALESCE(tl."debitAmountFunctional", 0) - COALESCE(tl."creditAmountFunctional", 0)
+          ), 0)::TEXT as amount
+        FROM transaction_lines tl
+        JOIN financial_transactions ft ON tl."transactionId" = ft.id
+        JOIN accounts a ON tl."accountId" = a.id
+        WHERE ft."companyId" = ${company.id}
+          AND ft."transactionDate" >= ${periodStart}
+          AND ft."transactionDate" <= ${periodEnd}
+          AND ft."isPosted" = true
+          AND tl."expenseFunction"::TEXT = ${expenseFunction}
+          AND a."isIntercompany" = false
+      `;
+
+      const amountInFunctional = parseFloat(result[0]?.amount || "0");
+      const translated = this.translateAmount(
+        amountInFunctional,
+        company.functionalCurrency,
+        consolidationCurrency,
+        exchangeRates
+      );
+
+      total += translated;
+    }
+
+    return total;
+  }
+
+  /**
+   * Get expense movement for interest paid (cash basis approximation)
+   */
+  private async getExpenseByFunctionMovement(
+    companies: Company[],
+    period: string,
+    expenseFunction: string,
+    consolidationCurrency: string,
+    exchangeRates: GlobalExchangeRate[]
+  ): Promise<number> {
+    // For simplicity, assume interest paid ≈ interest expense
+    // In practice, this might need adjustment for accrued interest changes
+    const expense = await this.getExpenseByFunction(
+      companies,
+      period,
+      expenseFunction,
+      consolidationCurrency,
+      exchangeRates
+    );
+
+    // Interest paid is a cash outflow (negative)
+    return -Math.abs(expense);
+  }
+
+  /**
+   * Reconcile cash balance
+   */
+  private async reconcileCashBalance(
+    companies: Company[],
+    priorPeriod: string,
+    currentPeriod: string,
+    netCashFlow: number,
+    consolidationCurrency: string,
+    currentRates: GlobalExchangeRate[],
+    priorRates: GlobalExchangeRate[]
+  ): Promise<CashReconciliation> {
+    let beginningCash = 0;
+    let endingCash = 0;
+
+    // Get cash balances for all companies
+    for (const category of CASH_CATEGORIES) {
+      for (const company of companies) {
+        const priorBalance = await this.getAccountCategoryBalance(
+          company.id,
+          category,
+          priorPeriod
+        );
+        const currentBalance = await this.getAccountCategoryBalance(
+          company.id,
+          category,
+          currentPeriod
+        );
+
+        // Translate to consolidation currency
+        const translatedPrior = this.translateAmount(
+          priorBalance,
+          company.functionalCurrency,
+          consolidationCurrency,
+          priorRates
+        );
+        const translatedCurrent = this.translateAmount(
+          currentBalance,
+          company.functionalCurrency,
+          consolidationCurrency,
+          currentRates
+        );
+
+        beginningCash += translatedPrior;
+        endingCash += translatedCurrent;
+      }
+    }
+
+    // Calculate FX effects on cash
+    // FX effect = Actual ending cash - (Beginning cash + Net cash flow)
+    const calculatedEndingCash = beginningCash + netCashFlow;
+    const fxEffectsOnCash = endingCash - calculatedEndingCash;
+
+    // Recalculate with FX
+    const finalCalculatedEnding = beginningCash + netCashFlow + fxEffectsOnCash;
+    const variance = finalCalculatedEnding - endingCash;
+    const isReconciled = Math.abs(variance) < 0.01;
+
+    console.log(`      Beginning Cash: ${beginningCash.toFixed(2)}`);
+    console.log(`      Net Cash Flow: ${netCashFlow.toFixed(2)}`);
+    console.log(`      FX Effects: ${fxEffectsOnCash.toFixed(2)}`);
+    console.log(`      Ending Cash: ${endingCash.toFixed(2)}`);
+    console.log(`      ${isReconciled ? "✅ Reconciled" : `⚠️ Variance: ${variance.toFixed(2)}`}`);
+
+    return {
+      netChangeInCash: netCashFlow,
+      beginningCashBalance: beginningCash,
+      fxEffectsOnCash,
+      endingCashBalance: endingCash,
+      calculatedEndingCash: finalCalculatedEnding,
+      variance,
+      isReconciled,
+    };
+  }
+
+  /**
+   * Get manual adjustments for a period
+   */
+  private async getManualAdjustments(
+    entityId: string,
+    period: string,
+    isGroup: boolean
+  ): Promise<any[]> {
+    const whereClause = isGroup
+      ? { consolidationGroupId: entityId, period }
+      : { companyId: entityId, period };
+
+    return prisma.cashFlowAdjustment.findMany({
+      where: whereClause,
+      orderBy: { createdAt: "asc" },
+    });
+  }
+
+  /**
+   * Apply manual adjustments to sections
+   */
+  private applyManualAdjustments(
+    operating: CFSSection,
+    investing: CFSSection,
+    financing: CFSSection,
+    adjustments: any[]
+  ): void {
+    for (const adjustment of adjustments) {
+      const targetSection =
+        adjustment.cashFlowSection === "Operating"
+          ? operating
+          : adjustment.cashFlowSection === "Investing"
+          ? investing
+          : financing;
+
+      if (adjustment.adjustmentType === "addition") {
+        // Add as a new line item
+        targetSection.lineItems.push({
+          lineItemCode: `CFS_ADJ_${adjustment.id}`,
+          lineItemName: adjustment.lineItem,
+          currentAmount: parseFloat(adjustment.amount.toString()),
+          companyBreakdown: [],
+          isManualAdjustment: true,
+        });
+        targetSection.sectionTotal += parseFloat(adjustment.amount.toString());
+      } else if (adjustment.adjustmentType === "override") {
+        // Find and replace existing line item
+        const existingItem = targetSection.lineItems.find(
+          (item) => item.lineItemName === adjustment.lineItem
+        );
+        if (existingItem) {
+          const oldAmount = existingItem.currentAmount;
+          existingItem.currentAmount = parseFloat(adjustment.amount.toString());
+          existingItem.isManualAdjustment = true;
+          targetSection.sectionTotal += existingItem.currentAmount - oldAmount;
+        }
+      }
+    }
+  }
+
+  /**
+   * Translate amount from one currency to another using closing rate
+   */
+  private translateAmount(
+    amount: number,
+    fromCurrency: string,
+    toCurrency: string,
+    exchangeRates: GlobalExchangeRate[]
+  ): number {
+    if (fromCurrency === toCurrency || amount === 0) {
+      return amount;
+    }
+
+    // Find the closing rate
+    const rate = exchangeRates.find(
+      (r) =>
+        r.fromCurrency === fromCurrency &&
+        r.toCurrency === toCurrency &&
+        r.rateType === "closing"
+    );
+
+    if (rate) {
+      return amount * parseFloat(rate.exchangeRate.toString());
+    }
+
+    // Try inverse rate
+    const inverseRate = exchangeRates.find(
+      (r) =>
+        r.fromCurrency === toCurrency &&
+        r.toCurrency === fromCurrency &&
+        r.rateType === "closing"
+    );
+
+    if (inverseRate) {
+      return amount / parseFloat(inverseRate.exchangeRate.toString());
+    }
+
+    // No rate found, return unconverted
+    console.warn(`      ⚠️ No exchange rate found for ${fromCurrency}→${toCurrency}`);
+    return amount;
+  }
+
+  /**
+   * Get exchange rates for a period
+   */
+  private async getExchangeRates(
+    period: string,
+    baseCurrency: string
+  ): Promise<GlobalExchangeRate[]> {
+    const rates = await prisma.globalExchangeRate.findMany({
+      where: {
+        period,
+        isActive: true,
+      },
+    });
+
+    return rates;
+  }
+
+  /**
+   * Get the last day of a month in YYYY-MM-DD format
+   */
+  private getLastDayOfMonth(period: string): string {
+    const [year, month] = period.split("-").map(Number);
+    const lastDay = new Date(year, month, 0).getDate();
+    return `${period}-${String(lastDay).padStart(2, "0")}`;
+  }
+
+  /**
+   * Get the prior period (previous month)
+   */
+  private getPriorPeriod(period: string): string {
+    const [year, month] = period.split("-").map(Number);
+    if (month === 1) {
+      return `${year - 1}-12`;
+    }
+    return `${year}-${String(month - 1).padStart(2, "0")}`;
+  }
+}

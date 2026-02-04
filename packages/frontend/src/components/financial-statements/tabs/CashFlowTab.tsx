@@ -1,0 +1,602 @@
+// FILE: packages/frontend/src/components/financial-statements/tabs/CashFlowTab.tsx
+// Cash Flow Statement Tab - Indirect Method
+
+import React, { useState } from "react";
+import {
+  TrendingUp,
+  TrendingDown,
+  Download,
+  RefreshCw,
+  AlertTriangle,
+  CheckCircle,
+  ChevronDown,
+  ChevronRight,
+  Plus,
+  DollarSign,
+} from "lucide-react";
+import { API_URL, getAuthHeaders } from "../../../services/api";
+import { formatCurrency } from "../../../utils/currencyUtils";
+
+interface CashFlowTabProps {
+  entityType: "group" | "company";
+  groupId?: string;
+  companyId?: string;
+  currency: string;
+  cashFlowState: CashFlowState;
+  onStateChange: (state: CashFlowState) => void;
+}
+
+export interface CashFlowState {
+  periodEnd: string;
+  comparativePeriodEnd: string;
+  report: CashFlowStatementResult | null;
+  loading: boolean;
+  error: string | null;
+  expandedSections: Set<string>;
+  showAdjustmentModal: boolean;
+  selectedSection: string | null;
+}
+
+interface CFSCompanyBreakdown {
+  companyId: string;
+  companyName: string;
+  originalCurrency: string;
+  beginningBalance: number;
+  endingBalance: number;
+  movement: number;
+  exchangeRate: number;
+  translatedMovement: number;
+}
+
+interface CFSLineItem {
+  lineItemCode: string;
+  lineItemName: string;
+  currentAmount: number;
+  comparativeAmount?: number;
+  variance?: number;
+  variancePercent?: number;
+  companyBreakdown: CFSCompanyBreakdown[];
+  isSubtotal?: boolean;
+  isHeader?: boolean;
+  isManualAdjustment?: boolean;
+  indent?: number;
+}
+
+interface CFSSection {
+  sectionName: "Operating Activities" | "Investing Activities" | "Financing Activities";
+  lineItems: CFSLineItem[];
+  sectionTotal: number;
+  comparativeSectionTotal?: number;
+}
+
+interface CashReconciliation {
+  netChangeInCash: number;
+  beginningCashBalance: number;
+  fxEffectsOnCash: number;
+  endingCashBalance: number;
+  calculatedEndingCash: number;
+  variance: number;
+  isReconciled: boolean;
+}
+
+interface CashFlowStatementResult {
+  consolidationGroupId?: string;
+  companyId?: string;
+  periodEnd: string;
+  comparativePeriodEnd?: string;
+  consolidationCurrency: string;
+  generatedAt: string;
+  operatingActivities: CFSSection;
+  investingActivities: CFSSection;
+  financingActivities: CFSSection;
+  reconciliation: CashReconciliation;
+  validation: {
+    errors: string[];
+    warnings: string[];
+  };
+}
+
+const CashFlowTab: React.FC<CashFlowTabProps> = ({
+  entityType,
+  groupId,
+  companyId,
+  currency,
+  cashFlowState,
+  onStateChange,
+}) => {
+  const [expandedLineItems, setExpandedLineItems] = useState<Set<string>>(new Set());
+
+  const generateReport = async () => {
+    onStateChange({ ...cashFlowState, loading: true, error: null });
+
+    try {
+      const response = await fetch(
+        `${API_URL}/api/fs-templates/cash-flow-statement/generate`,
+        {
+          method: "POST",
+          headers: {
+            ...getAuthHeaders(),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            consolidationGroupId: entityType === "group" ? groupId : undefined,
+            companyId: entityType === "company" ? companyId : undefined,
+            periodEnd: cashFlowState.periodEnd,
+            comparativePeriodEnd: cashFlowState.comparativePeriodEnd || undefined,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!data.success) {
+        throw new Error(data.message || "Failed to generate cash flow statement");
+      }
+
+      onStateChange({
+        ...cashFlowState,
+        report: data.report,
+        loading: false,
+        error: null,
+      });
+    } catch (error: any) {
+      onStateChange({
+        ...cashFlowState,
+        loading: false,
+        error: error.message || "An error occurred",
+      });
+    }
+  };
+
+  const toggleSection = (sectionName: string) => {
+    const newExpanded = new Set(cashFlowState.expandedSections);
+    if (newExpanded.has(sectionName)) {
+      newExpanded.delete(sectionName);
+    } else {
+      newExpanded.add(sectionName);
+    }
+    onStateChange({ ...cashFlowState, expandedSections: newExpanded });
+  };
+
+  const toggleLineItemExpand = (lineItemCode: string) => {
+    const newExpanded = new Set(expandedLineItems);
+    if (newExpanded.has(lineItemCode)) {
+      newExpanded.delete(lineItemCode);
+    } else {
+      newExpanded.add(lineItemCode);
+    }
+    setExpandedLineItems(newExpanded);
+  };
+
+  const exportToCSV = () => {
+    if (!cashFlowState.report) return;
+
+    const report = cashFlowState.report;
+    const rows: string[] = [];
+
+    rows.push("Cash Flow Statement");
+    rows.push(`Period: ${report.periodEnd}`);
+    rows.push(`Currency: ${report.consolidationCurrency}`);
+    rows.push("");
+    rows.push("Line Item,Current Period,Comparative Period,Variance");
+
+    const addSection = (section: CFSSection) => {
+      rows.push(`"${section.sectionName}",,, `);
+      section.lineItems.forEach((item) => {
+        const name = item.indent ? `${"  ".repeat(item.indent)}${item.lineItemName}` : item.lineItemName;
+        rows.push(
+          `"${name}",${item.currentAmount.toFixed(2)},${
+            item.comparativeAmount?.toFixed(2) || ""
+          },${item.variance?.toFixed(2) || ""}`
+        );
+      });
+      rows.push(
+        `"Net Cash from ${section.sectionName}",${section.sectionTotal.toFixed(2)},${
+          section.comparativeSectionTotal?.toFixed(2) || ""
+        },`
+      );
+      rows.push("");
+    };
+
+    addSection(report.operatingActivities);
+    addSection(report.investingActivities);
+    addSection(report.financingActivities);
+
+    rows.push("Cash Reconciliation,,,");
+    rows.push(`Net Change in Cash,${report.reconciliation.netChangeInCash.toFixed(2)},,`);
+    rows.push(`Beginning Cash Balance,${report.reconciliation.beginningCashBalance.toFixed(2)},,`);
+    rows.push(`FX Effects on Cash,${report.reconciliation.fxEffectsOnCash.toFixed(2)},,`);
+    rows.push(`Ending Cash Balance,${report.reconciliation.endingCashBalance.toFixed(2)},,`);
+
+    const blob = new Blob([rows.join("\n")], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `cash-flow-statement-${report.periodEnd}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const renderSection = (section: CFSSection, icon: React.ReactNode, colorClass: string) => {
+    const isExpanded = cashFlowState.expandedSections.has(section.sectionName);
+
+    return (
+      <div className="border border-gray-200 rounded-lg mb-4 overflow-hidden">
+        {/* Section Header */}
+        <div
+          className={`flex items-center justify-between p-4 cursor-pointer ${colorClass} hover:opacity-90`}
+          onClick={() => toggleSection(section.sectionName)}
+        >
+          <div className="flex items-center gap-3">
+            {isExpanded ? <ChevronDown className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
+            {icon}
+            <span className="font-semibold text-lg">{section.sectionName}</span>
+          </div>
+          <div className="flex items-center gap-4">
+            <span className={`font-bold text-lg ${section.sectionTotal >= 0 ? "text-green-700" : "text-red-700"}`}>
+              {formatCurrency(section.sectionTotal, currency)}
+            </span>
+          </div>
+        </div>
+
+        {/* Section Content */}
+        {isExpanded && (
+          <div className="p-4 bg-white">
+            <table className="w-full">
+              <thead>
+                <tr className="border-b border-gray-200">
+                  <th className="text-left py-2 px-3 text-sm font-medium text-gray-600">Line Item</th>
+                  <th className="text-right py-2 px-3 text-sm font-medium text-gray-600">Current</th>
+                  {cashFlowState.comparativePeriodEnd && (
+                    <>
+                      <th className="text-right py-2 px-3 text-sm font-medium text-gray-600">Prior</th>
+                      <th className="text-right py-2 px-3 text-sm font-medium text-gray-600">Variance</th>
+                    </>
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {section.lineItems.map((item) => (
+                  <React.Fragment key={item.lineItemCode}>
+                    <tr
+                      className={`border-b border-gray-100 hover:bg-gray-50 ${
+                        item.isHeader ? "bg-gray-50 font-semibold" : ""
+                      } ${item.isManualAdjustment ? "bg-yellow-50" : ""}`}
+                    >
+                      <td className="py-2 px-3">
+                        <div className="flex items-center gap-2">
+                          {item.companyBreakdown.length > 0 && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleLineItemExpand(item.lineItemCode);
+                              }}
+                              className="text-gray-400 hover:text-gray-600"
+                            >
+                              {expandedLineItems.has(item.lineItemCode) ? (
+                                <ChevronDown className="w-4 h-4" />
+                              ) : (
+                                <ChevronRight className="w-4 h-4" />
+                              )}
+                            </button>
+                          )}
+                          <span style={{ paddingLeft: `${(item.indent || 0) * 16}px` }}>
+                            {item.lineItemName}
+                          </span>
+                          {item.isManualAdjustment && (
+                            <span className="text-xs bg-yellow-200 text-yellow-800 px-1 rounded">adj</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className={`text-right py-2 px-3 font-mono ${item.isHeader ? "" : ""}`}>
+                        {item.isHeader ? "" : formatCurrency(item.currentAmount, currency)}
+                      </td>
+                      {cashFlowState.comparativePeriodEnd && (
+                        <>
+                          <td className="text-right py-2 px-3 font-mono text-gray-500">
+                            {item.comparativeAmount !== undefined
+                              ? formatCurrency(item.comparativeAmount, currency)
+                              : ""}
+                          </td>
+                          <td
+                            className={`text-right py-2 px-3 font-mono ${
+                              item.variance && item.variance > 0
+                                ? "text-green-600"
+                                : item.variance && item.variance < 0
+                                ? "text-red-600"
+                                : ""
+                            }`}
+                          >
+                            {item.variance !== undefined ? formatCurrency(item.variance, currency) : ""}
+                          </td>
+                        </>
+                      )}
+                    </tr>
+                    {/* Company Breakdown */}
+                    {expandedLineItems.has(item.lineItemCode) &&
+                      item.companyBreakdown.map((breakdown) => (
+                        <tr key={breakdown.companyId} className="bg-blue-50 text-sm">
+                          <td className="py-1 px-3 pl-12 text-gray-600">
+                            {breakdown.companyName} ({breakdown.originalCurrency})
+                          </td>
+                          <td className="text-right py-1 px-3 font-mono text-gray-600">
+                            {formatCurrency(breakdown.translatedMovement, currency)}
+                          </td>
+                          {cashFlowState.comparativePeriodEnd && (
+                            <>
+                              <td className="text-right py-1 px-3"></td>
+                              <td className="text-right py-1 px-3"></td>
+                            </>
+                          )}
+                        </tr>
+                      ))}
+                  </React.Fragment>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-gray-300 font-bold bg-gray-50">
+                  <td className="py-3 px-3">Net Cash from {section.sectionName}</td>
+                  <td
+                    className={`text-right py-3 px-3 font-mono ${
+                      section.sectionTotal >= 0 ? "text-green-700" : "text-red-700"
+                    }`}
+                  >
+                    {formatCurrency(section.sectionTotal, currency)}
+                  </td>
+                  {cashFlowState.comparativePeriodEnd && (
+                    <>
+                      <td className="text-right py-3 px-3 font-mono text-gray-500">
+                        {section.comparativeSectionTotal !== undefined
+                          ? formatCurrency(section.comparativeSectionTotal, currency)
+                          : ""}
+                      </td>
+                      <td className="text-right py-3 px-3"></td>
+                    </>
+                  )}
+                </tr>
+              </tfoot>
+            </table>
+
+            {/* Add Adjustment Button */}
+            {(section.sectionName === "Investing Activities" ||
+              section.sectionName === "Financing Activities") && (
+              <button
+                onClick={() =>
+                  onStateChange({
+                    ...cashFlowState,
+                    showAdjustmentModal: true,
+                    selectedSection: section.sectionName.split(" ")[0],
+                  })
+                }
+                className="mt-3 flex items-center gap-2 text-sm text-blue-600 hover:text-blue-800"
+              >
+                <Plus className="w-4 h-4" />
+                Add Manual Adjustment
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderReconciliation = () => {
+    if (!cashFlowState.report) return null;
+
+    const rec = cashFlowState.report.reconciliation;
+
+    return (
+      <div className="border border-gray-200 rounded-lg overflow-hidden">
+        <div className="bg-purple-50 p-4">
+          <div className="flex items-center gap-3">
+            <DollarSign className="w-5 h-5 text-purple-600" />
+            <span className="font-semibold text-lg text-purple-900">Cash Reconciliation</span>
+            {rec.isReconciled ? (
+              <CheckCircle className="w-5 h-5 text-green-600" />
+            ) : (
+              <AlertTriangle className="w-5 h-5 text-yellow-600" />
+            )}
+          </div>
+        </div>
+        <div className="p-4 bg-white">
+          <table className="w-full">
+            <tbody>
+              <tr className="border-b border-gray-100">
+                <td className="py-2 px-3 text-gray-700">Net Change in Cash</td>
+                <td
+                  className={`text-right py-2 px-3 font-mono font-semibold ${
+                    rec.netChangeInCash >= 0 ? "text-green-700" : "text-red-700"
+                  }`}
+                >
+                  {formatCurrency(rec.netChangeInCash, currency)}
+                </td>
+              </tr>
+              <tr className="border-b border-gray-100">
+                <td className="py-2 px-3 text-gray-700">Cash and Cash Equivalents at Beginning</td>
+                <td className="text-right py-2 px-3 font-mono">
+                  {formatCurrency(rec.beginningCashBalance, currency)}
+                </td>
+              </tr>
+              <tr className="border-b border-gray-100">
+                <td className="py-2 px-3 text-gray-700">Effect of Exchange Rate Changes on Cash</td>
+                <td
+                  className={`text-right py-2 px-3 font-mono ${
+                    rec.fxEffectsOnCash !== 0
+                      ? rec.fxEffectsOnCash > 0
+                        ? "text-green-600"
+                        : "text-red-600"
+                      : ""
+                  }`}
+                >
+                  {formatCurrency(rec.fxEffectsOnCash, currency)}
+                </td>
+              </tr>
+              <tr className="border-t-2 border-gray-300 font-bold bg-gray-50">
+                <td className="py-3 px-3 text-gray-900">Cash and Cash Equivalents at End of Period</td>
+                <td className="text-right py-3 px-3 font-mono text-lg">
+                  {formatCurrency(rec.endingCashBalance, currency)}
+                </td>
+              </tr>
+              {!rec.isReconciled && (
+                <tr className="bg-yellow-50">
+                  <td className="py-2 px-3 text-yellow-800">
+                    <span className="flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4" />
+                      Variance (calculated - actual)
+                    </span>
+                  </td>
+                  <td className="text-right py-2 px-3 font-mono text-yellow-800">
+                    {formatCurrency(rec.variance, currency)}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Configuration Panel */}
+      <div className="bg-white border border-gray-200 rounded-lg p-4">
+        <div className="flex flex-wrap items-center gap-4">
+          {/* Period Selection */}
+          <div className="flex items-center gap-2">
+            <label className="text-sm font-medium text-gray-700">Period End:</label>
+            <input
+              type="month"
+              value={cashFlowState.periodEnd}
+              onChange={(e) => onStateChange({ ...cashFlowState, periodEnd: e.target.value })}
+              className="px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+            />
+          </div>
+
+          {/* Comparative Period */}
+          <div className="flex items-center gap-2">
+            <label className="text-sm font-medium text-gray-700">Comparative:</label>
+            <input
+              type="month"
+              value={cashFlowState.comparativePeriodEnd}
+              onChange={(e) => onStateChange({ ...cashFlowState, comparativePeriodEnd: e.target.value })}
+              className="px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+            />
+          </div>
+
+          {/* Actions */}
+          <div className="flex items-center gap-2 ml-auto">
+            <button
+              onClick={generateReport}
+              disabled={cashFlowState.loading}
+              className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {cashFlowState.loading ? (
+                <RefreshCw className="w-4 h-4 animate-spin" />
+              ) : (
+                <RefreshCw className="w-4 h-4" />
+              )}
+              Generate
+            </button>
+
+            {cashFlowState.report && (
+              <button
+                onClick={exportToCSV}
+                className="flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
+              >
+                <Download className="w-4 h-4" />
+                Export
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Error Message */}
+      {cashFlowState.error && (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
+          <AlertTriangle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
+          <div>
+            <p className="text-red-800 font-medium">Error generating report</p>
+            <p className="text-red-600 text-sm">{cashFlowState.error}</p>
+          </div>
+        </div>
+      )}
+
+      {/* Validation Warnings */}
+      {cashFlowState.report?.validation.warnings.length > 0 && (
+        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-yellow-600 flex-shrink-0 mt-0.5" />
+            <div>
+              <p className="text-yellow-800 font-medium">Warnings</p>
+              <ul className="text-yellow-700 text-sm mt-1 list-disc list-inside">
+                {cashFlowState.report.validation.warnings.map((warning, i) => (
+                  <li key={i}>{warning}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Report Content */}
+      {cashFlowState.report && (
+        <div className="space-y-4">
+          {/* Report Header */}
+          <div className="text-center mb-6">
+            <h2 className="text-xl font-bold text-gray-900">Statement of Cash Flows</h2>
+            <p className="text-gray-600">
+              For the period ending {cashFlowState.report.periodEnd}
+            </p>
+            <p className="text-sm text-gray-500">
+              ({cashFlowState.report.consolidationCurrency})
+            </p>
+          </div>
+
+          {/* Operating Activities */}
+          {renderSection(
+            cashFlowState.report.operatingActivities,
+            <TrendingUp className="w-5 h-5 text-blue-600" />,
+            "bg-blue-50"
+          )}
+
+          {/* Investing Activities */}
+          {renderSection(
+            cashFlowState.report.investingActivities,
+            <TrendingDown className="w-5 h-5 text-orange-600" />,
+            "bg-orange-50"
+          )}
+
+          {/* Financing Activities */}
+          {renderSection(
+            cashFlowState.report.financingActivities,
+            <DollarSign className="w-5 h-5 text-green-600" />,
+            "bg-green-50"
+          )}
+
+          {/* Cash Reconciliation */}
+          {renderReconciliation()}
+
+          {/* Report Footer */}
+          <div className="text-center text-sm text-gray-500 pt-4">
+            Generated at {new Date(cashFlowState.report.generatedAt).toLocaleString()}
+          </div>
+        </div>
+      )}
+
+      {/* Empty State */}
+      {!cashFlowState.report && !cashFlowState.loading && !cashFlowState.error && (
+        <div className="text-center py-12 bg-gray-50 rounded-lg border border-gray-200">
+          <DollarSign className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+          <h3 className="text-lg font-medium text-gray-900 mb-2">No Report Generated</h3>
+          <p className="text-gray-600 mb-4">
+            Select a period and click "Generate" to create a cash flow statement.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default CashFlowTab;

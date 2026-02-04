@@ -165,6 +165,17 @@ interface DimensionalMonthlyData {
 }
 
 /**
+ * Helper function to format a Date to YYYY-MM-DD string without timezone conversion
+ * This prevents issues where toISOString() shifts dates due to UTC conversion
+ */
+function formatDateForQuery(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/**
  * Service for generating dimensional P&L reports
  */
 export class DimensionalPLService {
@@ -843,8 +854,9 @@ export class DimensionalPLService {
     // Parse period to get actual date range
     const { startDate, endDate } = this.parsePeriodToDateRange(period);
 
-    const periodStart = startDate.toISOString().split("T")[0];
-    const periodEndDate = endDate.toISOString().split("T")[0];
+    // Use helper function to avoid timezone issues with toISOString()
+    const periodStart = formatDateForQuery(startDate);
+    const periodEndDate = formatDateForQuery(endDate);
 
     console.log(
       `         🔍 Querying ${dimensionType} for ${accountCategory} accounts...`
@@ -927,9 +939,10 @@ export class DimensionalPLService {
     let trialBalanceExpenses = 0;
 
     // Parse period to get actual date range (for both group and company)
+    // Use helper function to avoid timezone issues with toISOString()
     const { startDate, endDate } = this.parsePeriodToDateRange(period);
-    const periodStart = startDate.toISOString().split("T")[0];
-    const periodEndDate = endDate.toISOString().split("T")[0];
+    const periodStart = formatDateForQuery(startDate);
+    const periodEndDate = formatDateForQuery(endDate);
 
     if (isGroup) {
       // Get consolidated trial balance for the period
@@ -1094,9 +1107,10 @@ export class DimensionalPLService {
     let companies: any[] = [];
 
     // Parse period to get actual date range
+    // Use helper function to avoid timezone issues with toISOString()
     const { startDate, endDate } = this.parsePeriodToDateRange(request.periodEnd);
-    const periodStart = startDate.toISOString().split("T")[0];
-    const periodEndDate = endDate.toISOString().split("T")[0];
+    const periodStart = formatDateForQuery(startDate);
+    const periodEndDate = formatDateForQuery(endDate);
 
     // Get companies
     if (request.consolidationGroupId) {

@@ -73,6 +73,7 @@ model Company {
   entityMappingRules           EntityMappingRule[]
   users                        User[]
   dimensionValues              DimensionValue[]
+  cashFlowAdjustments          CashFlowAdjustment[]
 
   @@map("companies")
 }
@@ -92,6 +93,8 @@ model Account {
   defaultRevenueType         String?
   financialStatementCategory String?
   balanceSheetCategory       String?
+  cashFlowCategory           CashFlowCategory? // For cash flow statement classification
+  cashFlowLineItem           String? // Specific CFS line item mapping (e.g., "Change in Receivables")
   gaapClassification         String?
   ifrsClassification         String?
   isControlAccount           Boolean           @default(false)
@@ -258,6 +261,15 @@ enum ExpenseFunction {
   DEPR // Depreciation & Amortization
   TAX // Income Tax
   OTHER // Other / Miscellaneous
+}
+
+enum CashFlowCategory {
+  OPERATING_ADJUSTMENT // Non-cash items (depreciation, amortization, provisions)
+  WORKING_CAPITAL // Trade receivables, payables, inventory, prepaid, deferred revenue
+  INVESTING // PPE, intangibles, long-term investments
+  FINANCING // Debt proceeds/repayments, equity issuance, dividends
+  CASH_EQUIVALENT // Cash and cash equivalents (excluded from working capital movements)
+  EXCLUDED // Retained earnings, OCI (flows through net income, not shown separately)
 }
 
 model TransactionLine {
@@ -658,6 +670,7 @@ model ConsolidationGroup {
   consolidationPeriods        ConsolidationPeriod[]
   eliminationRules            IntercompanyEliminationRule[]
   intercompanyTransactions    IntercompanyTransaction[]
+  cashFlowAdjustments         CashFlowAdjustment[]
 
   @@index([parentCompanyId])
   @@index([isActive])
@@ -673,6 +686,8 @@ model ConsolidatedChartOfAccounts {
   normalBalance              String
   financialStatementCategory String?
   balanceSheetCategory       String?
+  cashFlowCategory           CashFlowCategory? // For cash flow statement classification
+  cashFlowLineItem           String? // Specific CFS line item mapping (e.g., "Purchases of PPE")
   reportingLineItem          String?
   parentAccountCode          String?
   accountLevel               Int                @default(0)
@@ -1346,3 +1361,46 @@ model EntityMappingRule {
 // Note: Template-based FS designer has been removed in favor of
 // dimensional reporting (tag-based aggregation using expenseFunction,
 // revenueType, and balanceSheetCategory tags on transaction lines)
+
+// Cash Flow Statement Adjustments
+// Manual adjustments for cash flow statement (e.g., gross flows for investing/financing)
+model CashFlowAdjustment {
+  id                   String  @id @default(cuid())
+  consolidationGroupId String? // For group-level adjustments
+  companyId            String? // For company-level adjustments
+  period               String // "YYYY-MM" format (e.g., "2025-12")
+
+  // Classification
+  cashFlowSection String // "Operating", "Investing", "Financing"
+  lineItem        String // e.g., "Purchases of PPE", "Proceeds from equity issuance"
+  adjustmentType  String // "override" | "addition" | "reclassification"
+
+  // Amounts
+  description String
+  amount      Decimal @db.Decimal(15, 2)
+  currency    String  @default("USD")
+
+  // For reclassification adjustments (moving amounts between lines)
+  sourceLineItem String? // Line item being reclassified FROM
+  targetLineItem String? // Line item being reclassified TO (usually same as lineItem)
+
+  // Supporting documentation
+  supportingDocRef String?
+
+  // Audit trail
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  createdBy  String?
+  approvedBy String?
+  approvedAt DateTime?
+  isApproved Boolean   @default(false)
+
+  // Relations
+  consolidationGroup ConsolidationGroup? @relation(fields: [consolidationGroupId], references: [id], onDelete: Cascade)
+  company            Company?            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([consolidationGroupId, period])
+  @@index([companyId, period])
+  @@index([period, cashFlowSection])
+  @@map("cash_flow_adjustments")
+}

@@ -25,6 +25,8 @@ interface GroupCOAAccount {
   normalBalance: string;
   financialStatementCategory?: string;
   balanceSheetCategory?: string;
+  cashFlowCategory?: string;
+  cashFlowLineItem?: string;
   reportingLineItem?: string;
   parentAccountCode?: string;
   accountLevel: number;
@@ -96,6 +98,7 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
   const [bulkEditFormData, setBulkEditFormData] = useState<{
     financialStatementCategory?: string;
     balanceSheetCategory?: string;
+    cashFlowCategory?: string;
   }>({});
   const [bulkSaving, setBulkSaving] = useState(false);
 
@@ -223,6 +226,8 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
     setEditFormData({
       financialStatementCategory: account.financialStatementCategory || "",
       balanceSheetCategory: account.balanceSheetCategory || "",
+      cashFlowCategory: account.cashFlowCategory || "",
+      cashFlowLineItem: account.cashFlowLineItem || "",
       description: account.description || "",
     });
     setShowEditModal(true);
@@ -246,6 +251,8 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
           body: JSON.stringify({
             financialStatementCategory: editFormData.financialStatementCategory || null,
             balanceSheetCategory: editFormData.balanceSheetCategory || null,
+            cashFlowCategory: editFormData.cashFlowCategory || null,
+            cashFlowLineItem: editFormData.cashFlowLineItem || null,
             description: editFormData.description || null,
           }),
         }
@@ -263,6 +270,8 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                 ...a,
                 financialStatementCategory: editFormData.financialStatementCategory || undefined,
                 balanceSheetCategory: editFormData.balanceSheetCategory || undefined,
+                cashFlowCategory: editFormData.cashFlowCategory || undefined,
+                cashFlowLineItem: editFormData.cashFlowLineItem || undefined,
                 description: editFormData.description || undefined,
               }
             : a
@@ -359,7 +368,7 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
     if (selectedAccountIds.size === 0) return;
 
     // Check if at least one field is being updated
-    if (!bulkEditFormData.financialStatementCategory && !bulkEditFormData.balanceSheetCategory) {
+    if (!bulkEditFormData.financialStatementCategory && !bulkEditFormData.balanceSheetCategory && !bulkEditFormData.cashFlowCategory) {
       alert("Please select at least one field to update");
       return;
     }
@@ -387,6 +396,9 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                 }),
                 ...(bulkEditFormData.balanceSheetCategory && {
                   balanceSheetCategory: bulkEditFormData.balanceSheetCategory,
+                }),
+                ...(bulkEditFormData.cashFlowCategory && {
+                  cashFlowCategory: bulkEditFormData.cashFlowCategory,
                 }),
               }),
             }
@@ -416,6 +428,9 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                 }),
                 ...(bulkEditFormData.balanceSheetCategory && {
                   balanceSheetCategory: bulkEditFormData.balanceSheetCategory,
+                }),
+                ...(bulkEditFormData.cashFlowCategory && {
+                  cashFlowCategory: bulkEditFormData.cashFlowCategory,
                 }),
               }
             : a
@@ -486,6 +501,62 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
     Equity: equityCategories,
   };
 
+  // Cash Flow Statement Categories
+  const CASH_FLOW_CATEGORIES = [
+    { value: "OPERATING_ADJUSTMENT", label: "Operating - Non-Cash Adjustment", description: "Depreciation, amortization, provisions" },
+    { value: "WORKING_CAPITAL", label: "Working Capital", description: "Receivables, payables, inventory changes" },
+    { value: "INVESTING", label: "Investing Activities", description: "PPE, intangibles, investments" },
+    { value: "FINANCING", label: "Financing Activities", description: "Debt, equity, dividends" },
+    { value: "CASH_EQUIVALENT", label: "Cash and Cash Equivalents", description: "Excluded from working capital movements" },
+    { value: "EXCLUDED", label: "Excluded", description: "Retained earnings, OCI (flows through net income)" },
+  ];
+
+  // Cash Flow Line Items by category
+  const CASH_FLOW_LINE_ITEMS: Record<string, string[]> = {
+    OPERATING_ADJUSTMENT: [
+      "Depreciation and Amortization",
+      "Interest Expense",
+      "Provision for Bad Debts",
+      "Share-Based Compensation",
+      "Impairment Charges",
+      "Other Non-Cash Adjustments",
+    ],
+    WORKING_CAPITAL: [
+      "(Increase)/Decrease in Trade Receivables",
+      "(Increase)/Decrease in Other Receivables",
+      "(Increase)/Decrease in Inventory",
+      "(Increase)/Decrease in Prepaid Expenses",
+      "Increase/(Decrease) in Trade Payables",
+      "Increase/(Decrease) in Accrued Liabilities",
+      "Increase/(Decrease) in Deferred Revenue",
+      "Increase/(Decrease) in Other Current Liabilities",
+    ],
+    INVESTING: [
+      "Purchases of Property, Plant and Equipment",
+      "Proceeds from Sale of PPE",
+      "Purchases of Intangible Assets",
+      "Investment in Associates/Subsidiaries",
+      "Proceeds from Sale of Investments",
+      "Loans Made to Related Parties",
+      "Repayment of Loans by Related Parties",
+      "Other Investing Activities",
+    ],
+    FINANCING: [
+      "Proceeds from Issuance of Equity",
+      "Repurchase of Treasury Shares",
+      "Dividends Paid",
+      "Proceeds from Short-term Borrowings",
+      "Repayment of Short-term Borrowings",
+      "Proceeds from Long-term Debt",
+      "Repayment of Long-term Debt",
+      "Lease Payments",
+      "Interest Paid",
+      "Other Financing Activities",
+    ],
+    CASH_EQUIVALENT: [],
+    EXCLUDED: [],
+  };
+
   const exportToCSV = () => {
     const headers = [
       "Account Code",
@@ -494,6 +565,8 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
       "Normal Balance",
       "FS Classification",
       "BS Category",
+      "Cash Flow Category",
+      "Cash Flow Line Item",
       "Eliminate Intercompany",
       "Parent Only",
       "Description",
@@ -505,6 +578,8 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
       acc.normalBalance,
       acc.financialStatementCategory || "",
       acc.balanceSheetCategory || "",
+      acc.cashFlowCategory || "",
+      acc.cashFlowLineItem || "",
       acc.eliminateIntercompany ? "Yes" : "No",
       acc.parentOnlyAccount ? "Yes" : "No",
       acc.description || "",
@@ -803,6 +878,9 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
                   BS Category
                 </th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                  Cash Flow
+                </th>
                 <th className="px-4 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
                   Consolidation Rules
                 </th>
@@ -816,7 +894,7 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                 <React.Fragment key={accountType}>
                   {/* Account Type Header */}
                   <tr className="bg-gray-100">
-                    <td colSpan={9} className="px-4 py-2">
+                    <td colSpan={10} className="px-4 py-2">
                       <h3 className="font-bold text-gray-800 text-sm uppercase">
                         {accountType}
                       </h3>
@@ -868,6 +946,15 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                         {account.balanceSheetCategory ? (
                           <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-teal-100 text-teal-800">
                             {account.balanceSheetCategory}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-gray-400">Not set</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        {account.cashFlowCategory ? (
+                          <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-orange-100 text-orange-800">
+                            {CASH_FLOW_CATEGORIES.find(c => c.value === account.cashFlowCategory)?.label || account.cashFlowCategory}
                           </span>
                         ) : (
                           <span className="text-xs text-gray-400">Not set</span>
@@ -1050,6 +1137,65 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                       These are standard IFRS balance sheet categories
                     </p>
                   </div>
+
+                  {/* Cash Flow Category */}
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Cash Flow Category
+                    </label>
+                    <select
+                      value={editFormData.cashFlowCategory || ""}
+                      onChange={(e) =>
+                        setEditFormData({
+                          ...editFormData,
+                          cashFlowCategory: e.target.value,
+                          cashFlowLineItem: "", // Reset line item when category changes
+                        })
+                      }
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    >
+                      <option value="">-- Select Category --</option>
+                      {CASH_FLOW_CATEGORIES.map((cat) => (
+                        <option key={cat.value} value={cat.value}>
+                          {cat.label}
+                        </option>
+                      ))}
+                    </select>
+                    {editFormData.cashFlowCategory && (
+                      <p className="mt-1 text-xs text-gray-500">
+                        {CASH_FLOW_CATEGORIES.find(c => c.value === editFormData.cashFlowCategory)?.description}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Cash Flow Line Item (optional, only if category selected) */}
+                  {editFormData.cashFlowCategory && CASH_FLOW_LINE_ITEMS[editFormData.cashFlowCategory]?.length > 0 && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        Cash Flow Line Item (Optional)
+                      </label>
+                      <select
+                        value={editFormData.cashFlowLineItem || ""}
+                        onChange={(e) =>
+                          setEditFormData({
+                            ...editFormData,
+                            cashFlowLineItem: e.target.value,
+                          })
+                        }
+                        className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                      >
+                        <option value="">-- Auto-detect from BS Category --</option>
+                        {CASH_FLOW_LINE_ITEMS[editFormData.cashFlowCategory]?.map((item) => (
+                          <option key={item} value={item}>
+                            {item}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="mt-1 text-xs text-gray-500">
+                        Override the automatic line item mapping if needed
+                      </p>
+                    </div>
+                  )}
 
                   {/* Description */}
                   <div>
@@ -1382,6 +1528,33 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                 </p>
               </div>
 
+              {/* Cash Flow Category */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Cash Flow Category
+                </label>
+                <select
+                  value={bulkEditFormData.cashFlowCategory || ""}
+                  onChange={(e) =>
+                    setBulkEditFormData({
+                      ...bulkEditFormData,
+                      cashFlowCategory: e.target.value,
+                    })
+                  }
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                >
+                  <option value="">-- Leave Unchanged --</option>
+                  {CASH_FLOW_CATEGORIES.map((cat) => (
+                    <option key={cat.value} value={cat.value}>
+                      {cat.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-2 text-xs text-gray-500">
+                  Determines how this account is classified in the Cash Flow Statement
+                </p>
+              </div>
+
               {/* Warning Banner */}
               <div className="flex items-start gap-3 p-4 rounded-lg bg-amber-50 border border-amber-200">
                 <AlertCircle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
@@ -1406,7 +1579,7 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
               </button>
               <button
                 onClick={handleBulkSave}
-                disabled={bulkSaving || (!bulkEditFormData.financialStatementCategory && !bulkEditFormData.balanceSheetCategory)}
+                disabled={bulkSaving || (!bulkEditFormData.financialStatementCategory && !bulkEditFormData.balanceSheetCategory && !bulkEditFormData.cashFlowCategory)}
                 className="px-4 py-2 bg-green-600 hover:bg-green-700 disabled:bg-gray-300 text-white rounded-lg font-medium transition-colors"
               >
                 {bulkSaving ? "Updating..." : `Update ${selectedAccountIds.size} Accounts`}

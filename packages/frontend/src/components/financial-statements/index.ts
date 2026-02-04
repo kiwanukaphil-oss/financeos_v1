@@ -17,11 +17,9 @@ export { AccountMapper } from './components/AccountMapper';
 
 // Tabs
 export { default as TrialBalanceTab } from './tabs/TrialBalanceTab';
-export { default as BalanceSheetTab } from './tabs/BalanceSheetTab';
-export { default as IncomeStatementTab } from './tabs/IncomeStatementTab';
+export { default as DimensionalBSTab } from './tabs/DimensionalBSTab';
+export { default as DimensionalPLTab } from './tabs/DimensionalPLTab';
 export { default as CashFlowTab } from './tabs/CashFlowTab';
-export { default as EquityStatementTab } from './tabs/EquityStatementTab';
-export { default as TemplatesTab } from './tabs/TemplatesTab';
 
 // Types
 export * from './types/fsTypes';
