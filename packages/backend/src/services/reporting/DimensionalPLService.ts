@@ -19,8 +19,8 @@ import { ConsolidatedTrialBalanceService } from "../ConsolidatedTrialBalanceServ
 export interface DimensionalPLRequest {
   consolidationGroupId?: string;
   companyId?: string;
-  periodEnd: string; // Format: YYYY-MM
-  comparativePeriodEnd?: string; // Format: YYYY-MM
+  periodEnd: string; // Format: YYYY-MM (month), YYYY-QN (quarter), YYYY (annual), or YYYY-MM:YYYY-MM (range)
+  comparativePeriodEnd?: string; // Format: YYYY-MM (month), YYYY-QN (quarter), YYYY (annual), or YYYY-MM:YYYY-MM (range)
 }
 
 /**
@@ -665,7 +665,7 @@ export class DimensionalPLService {
       console.log(`      📌 Processing ${company.name}...`);
 
       // Get revenue data grouped by revenueType
-      const revenueData = await this.getDimensionalBalancesMonthly(
+      const revenueData = await this.getDimensionalBalancesForPeriod(
         company.id,
         "revenueType",
         "Revenue",
@@ -713,7 +713,7 @@ export class DimensionalPLService {
       }
 
       // Get expense data grouped by expenseFunction
-      const expenseData = await this.getDimensionalBalancesMonthly(
+      const expenseData = await this.getDimensionalBalancesForPeriod(
         company.id,
         "expenseFunction",
         "Expense",
@@ -766,19 +766,100 @@ export class DimensionalPLService {
   }
 
   /**
+   * Parse period string to start and end dates
+   * Supports: YYYY-MM (month), YYYY-QN (quarter), YYYY (annual), YYYY-MM:YYYY-MM (range)
+   */
+  private parsePeriodToDateRange(period: string): {
+    startDate: Date;
+    endDate: Date;
+    months: string[];
+  } {
+    // Month: 2025-03
+    if (/^\d{4}-\d{2}$/.test(period)) {
+      const [year, month] = period.split("-");
+      const startDate = new Date(parseInt(year), parseInt(month) - 1, 1);
+      const endDate = new Date(parseInt(year), parseInt(month), 0); // Last day of month
+      return { startDate, endDate, months: [period] };
+    }
+
+    // Quarter: 2025-Q2
+    if (/^\d{4}-Q[1-4]$/.test(period)) {
+      const [year, quarter] = period.split("-");
+      const q = parseInt(quarter.substring(1));
+      const startMonth = (q - 1) * 3 + 1;
+      const endMonth = q * 3;
+      const startDate = new Date(parseInt(year), startMonth - 1, 1);
+      const endDate = new Date(parseInt(year), endMonth, 0);
+
+      const months = [];
+      for (let m = startMonth; m <= endMonth; m++) {
+        months.push(`${year}-${String(m).padStart(2, "0")}`);
+      }
+      return { startDate, endDate, months };
+    }
+
+    // Annual: 2025
+    if (/^\d{4}$/.test(period)) {
+      const year = parseInt(period);
+      const startDate = new Date(year, 0, 1);
+      const endDate = new Date(year, 11, 31);
+
+      const months = [];
+      for (let m = 1; m <= 12; m++) {
+        months.push(`${period}-${String(m).padStart(2, "0")}`);
+      }
+      return { startDate, endDate, months };
+    }
+
+    // Range: 2025-01:2025-06
+    if (/^\d{4}-\d{2}:\d{4}-\d{2}$/.test(period)) {
+      const [start, end] = period.split(":");
+      const [startYear, startMonth] = start.split("-").map(Number);
+      const [endYear, endMonth] = end.split("-").map(Number);
+
+      const startDate = new Date(startYear, startMonth - 1, 1);
+      const endDate = new Date(endYear, endMonth, 0);
+
+      const months = [];
+      let currentYear = startYear;
+      let currentMonth = startMonth;
+
+      while (
+        currentYear < endYear ||
+        (currentYear === endYear && currentMonth <= endMonth)
+      ) {
+        months.push(
+          `${currentYear}-${String(currentMonth).padStart(2, "0")}`
+        );
+        currentMonth++;
+        if (currentMonth > 12) {
+          currentMonth = 1;
+          currentYear++;
+        }
+      }
+
+      return { startDate, endDate, months };
+    }
+
+    throw new Error(`Invalid period format: ${period}`);
+  }
+
+  /**
    * Get dimensional balances with monthly breakdown for a company
    * Returns Map of dimension value → monthly balances
+   * Now supports all period formats: YYYY-MM, YYYY-QN, YYYY, YYYY-MM:YYYY-MM
    */
-  private async getDimensionalBalancesMonthly(
+  private async getDimensionalBalancesForPeriod(
     companyId: string,
     dimensionType: "expenseFunction" | "revenueType",
     accountCategory: "Revenue" | "Expense",
-    periodEnd: string
+    period: string
   ): Promise<Map<string | null, MonthlyBalance[]>> {
-    // Calculate period start (January 1st of the period year)
-    const [year] = periodEnd.split("-");
-    const periodStart = `${year}-01-01`;
-    const periodEndDate = `${periodEnd}-31`; // Last day of month
+    // Parse period to get actual date range
+    const { startDate, endDate } = this.parsePeriodToDateRange(period);
+
+    const periodStart = startDate.toISOString().split("T")[0];
+    const periodEndDate = endDate.toISOString().split("T")[0];
 
     console.log(
       `         🔍 Querying ${dimensionType} for ${accountCategory} accounts...`
@@ -879,9 +960,9 @@ export class DimensionalPLService {
     } else {
       // Get company trial balance
       // Query transaction lines for the period
-      const [year] = period.split("-");
-      const periodStart = `${year}-01-01`;
-      const periodEndDate = `${period}-31`;
+      const { startDate, endDate } = this.parsePeriodToDateRange(period);
+      const periodStart = startDate.toISOString().split("T")[0];
+      const periodEndDate = endDate.toISOString().split("T")[0];
 
       const revenueTotal: Array<{ sum: string }> = await prisma.$queryRaw`
         SELECT
@@ -957,9 +1038,11 @@ export class DimensionalPLService {
     );
 
     let companies: any[] = [];
-    const [year] = request.periodEnd.split("-");
-    const periodStart = `${year}-01-01`;
-    const periodEndDate = `${request.periodEnd}-31`;
+
+    // Parse period to get actual date range
+    const { startDate, endDate } = this.parsePeriodToDateRange(request.periodEnd);
+    const periodStart = startDate.toISOString().split("T")[0];
+    const periodEndDate = endDate.toISOString().split("T")[0];
 
     // Get companies
     if (request.consolidationGroupId) {

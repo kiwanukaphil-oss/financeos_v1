@@ -17,6 +17,7 @@ import { API_URL, getAuthHeaders } from "../../../services/api";
 import { formatCurrency } from "../../../utils/currencyUtils";
 import { YearEndCloseModal } from "../modals/YearEndCloseModal";
 import { DimensionalPLState } from "../FinancialStatementsPage";
+import { PeriodSelector } from "../../common/PeriodSelector";
 
 interface DimensionalPLTabProps {
   entityType: "group" | "company";
@@ -196,9 +197,59 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
   };
 
   const formatPeriod = (period: string): string => {
-    const [year, month] = period.split("-");
-    const date = new Date(parseInt(year), parseInt(month) - 1);
-    return date.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+    // Month: 2025-03 → "Mar 2025"
+    if (/^\d{4}-\d{2}$/.test(period)) {
+      const [year, month] = period.split("-");
+      const date = new Date(parseInt(year), parseInt(month) - 1);
+      return date.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+    }
+
+    // Quarter: 2025-Q2 → "2025 Q2"
+    if (/^\d{4}-Q[1-4]$/.test(period)) {
+      return period.replace("-", " ");
+    }
+
+    // Annual: 2025 → "Year 2025"
+    if (/^\d{4}$/.test(period)) {
+      return `Year ${period}`;
+    }
+
+    // Range: 2025-01:2025-06 → "Jan 2025 to Jun 2025"
+    if (/^\d{4}-\d{2}:\d{4}-\d{2}$/.test(period)) {
+      const [start, end] = period.split(":");
+      return `${formatPeriod(start)} to ${formatPeriod(end)}`;
+    }
+
+    return period;
+  };
+
+  const getPriorYearPeriod = (period: string): string => {
+    // Month: 2025-03 → 2024-03
+    if (/^\d{4}-\d{2}$/.test(period)) {
+      const [year, month] = period.split("-");
+      return `${parseInt(year) - 1}-${month}`;
+    }
+
+    // Quarter: 2025-Q2 → 2024-Q2
+    if (/^\d{4}-Q[1-4]$/.test(period)) {
+      const [year, quarter] = period.split("-");
+      return `${parseInt(year) - 1}-${quarter}`;
+    }
+
+    // Annual: 2025 → 2024
+    if (/^\d{4}$/.test(period)) {
+      return `${parseInt(period) - 1}`;
+    }
+
+    // Range: 2025-01:2025-06 → 2024-01:2024-06
+    if (/^\d{4}-\d{2}:\d{4}-\d{2}$/.test(period)) {
+      const [start, end] = period.split(":");
+      const [startYear, startMonth] = start.split("-");
+      const [endYear, endMonth] = end.split("-");
+      return `${parseInt(startYear) - 1}-${startMonth}:${parseInt(endYear) - 1}-${endMonth}`;
+    }
+
+    return period;
   };
 
   const formatVariance = (variance: number | undefined): string => {
@@ -413,35 +464,28 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
 
         <div className="grid grid-cols-3 gap-4 mb-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Period
-            </label>
-            <input
-              type="month"
+            <PeriodSelector
+              label="Period"
               value={period}
-              onChange={(e) =>
+              onChange={(newPeriod) => {
                 onStateChange({
                   ...dimensionalPLState,
-                  period: e.target.value,
-                })
-              }
-              className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                  period: newPeriod,
+                  comparativePeriod: getPriorYearPeriod(newPeriod),
+                });
+              }}
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Comparative Period
-            </label>
-            <input
-              type="month"
+            <PeriodSelector
+              label="Comparative Period (Optional)"
               value={comparativePeriod}
-              onChange={(e) =>
+              onChange={(newComparativePeriod) =>
                 onStateChange({
                   ...dimensionalPLState,
-                  comparativePeriod: e.target.value,
+                  comparativePeriod: newComparativePeriod,
                 })
               }
-              className="w-full px-3 py-2 border border-gray-300 rounded-md"
             />
           </div>
           <div className="flex items-end">
