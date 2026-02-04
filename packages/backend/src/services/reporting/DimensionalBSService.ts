@@ -723,12 +723,14 @@ export class DimensionalBSService {
     );
 
     // Compute consolidated retained earnings and add to equity
-    console.log(`\n   💰 Computing Consolidated Retained Earnings...`);
+    // Uses Group RE Ledger (same as Trial Balance) to ensure consistency
+    console.log(`\n   💰 Computing Consolidated Retained Earnings from Ledger...`);
     const retainedEarnings = await this.computeRetainedEarnings(
       companies,
       periodEnd,
       consolidationCurrency,
-      closingRates
+      closingRates,
+      consolidationGroupId
     );
 
     if (retainedEarnings) {
@@ -779,7 +781,7 @@ export class DimensionalBSService {
       console.log(`      → Current period net income is zero or could not be computed`);
     }
 
-    // Calculate section totals
+    // Calculate PRE-CTA section totals to determine imbalance
     const currentAssetsTotal =
       currentAssetsLineItems.reduce(
         (sum, item) => sum + item.currentAmount,
@@ -804,6 +806,48 @@ export class DimensionalBSService {
         0
       ) + unclassifiedNonCurrentLiabilities;
 
+    const equityTotalBeforeCTA =
+      equityLineItems.reduce((sum, item) => sum + item.currentAmount, 0) +
+      unclassifiedEquity;
+
+    // Calculate pre-CTA imbalance
+    const totalAssetsPreCTA = currentAssetsTotal + nonCurrentAssetsTotal;
+    const totalLiabilitiesPreCTA = currentLiabilitiesTotal + nonCurrentLiabilitiesTotal;
+    const preCTAImbalance = totalAssetsPreCTA - totalLiabilitiesPreCTA - equityTotalBeforeCTA;
+
+    console.log(`\n   💱 Computing CTA (Cumulative Translation Adjustment)...`);
+    console.log(`      Pre-CTA: Assets ${totalAssetsPreCTA.toFixed(2)}, Liabilities ${totalLiabilitiesPreCTA.toFixed(2)}, Equity ${equityTotalBeforeCTA.toFixed(2)}`);
+    console.log(`      Pre-CTA Imbalance: ${preCTAImbalance.toFixed(2)} ${consolidationCurrency}`);
+
+    // Get CTA entries from ledger (same approach as Trial Balance)
+    const ctaEntries = await this.getCTAFromLedger(
+      consolidationGroupId,
+      periodEnd,
+      consolidationCurrency,
+      preCTAImbalance
+    );
+
+    // Add Opening CTA (Accumulated Translation Adjustment - Equity)
+    if (Math.abs(ctaEntries.openingCTA.translatedAmount) >= 0.01) {
+      console.log(`      ✓ Opening CTA (ACTA): ${ctaEntries.openingCTA.translatedAmount.toFixed(2)} ${consolidationCurrency}`);
+      equityLineItems.push({
+        categoryValue: "Accumulated Translation Adjustment",
+        currentAmount: ctaEntries.openingCTA.translatedAmount,
+        companyBreakdown: ctaEntries.openingCTA.companyBreakdown,
+      });
+    }
+
+    // Add CTA Movement (Translation Adjustment - Current Period)
+    if (Math.abs(ctaEntries.ctaMovement.translatedAmount) >= 0.01) {
+      console.log(`      ✓ CTA Movement (CTAMV): ${ctaEntries.ctaMovement.translatedAmount.toFixed(2)} ${consolidationCurrency}`);
+      equityLineItems.push({
+        categoryValue: "Translation Adjustment - Current Period",
+        currentAmount: ctaEntries.ctaMovement.translatedAmount,
+        companyBreakdown: ctaEntries.ctaMovement.companyBreakdown,
+      });
+    }
+
+    // Recalculate equity total WITH CTA
     const equityTotal =
       equityLineItems.reduce((sum, item) => sum + item.currentAmount, 0) +
       unclassifiedEquity;
@@ -1196,122 +1240,252 @@ export class DimensionalBSService {
   }
 
   /**
-   * Compute consolidated retained earnings from prior year P&L
-   * This includes all revenue and expense transactions through the prior year end
+   * Get fiscal year start period from current period
+   * For calendar year fiscal year: period 2025-03 -> fiscal year starts 2025-01
    */
-  private async computeRetainedEarnings(
-    companies: Company[],
+  private getFiscalYearStart(period: string, fiscalYearEndMonth: number = 12): string {
+    const [year, month] = period.split('-').map(Number);
+
+    let fiscalYear: number;
+    let startMonth: number;
+
+    if (fiscalYearEndMonth === 12) {
+      // Calendar year fiscal year (Jan-Dec)
+      fiscalYear = year;
+      startMonth = 1;
+    } else {
+      // Non-calendar fiscal year
+      startMonth = fiscalYearEndMonth + 1;
+      if (month >= startMonth) {
+        fiscalYear = year;
+      } else {
+        fiscalYear = year - 1;
+      }
+    }
+
+    return `${fiscalYear}-${String(startMonth).padStart(2, '0')}`;
+  }
+
+  /**
+   * Get Retained Earnings from Group RE Ledger
+   * This matches the Trial Balance implementation exactly:
+   * - RE = closing balance from prior fiscal year-end (opening for current year)
+   * - RE stays CONSTANT throughout the fiscal year
+   * - Only changes at year-end close
+   */
+  private async getRetainedEarningsFromLedger(
+    consolidationGroupId: string | undefined,
     periodEnd: string,
-    consolidationCurrency: string,
-    closingRates: GlobalExchangeRate[]
+    consolidationCurrency: string
   ): Promise<{
     translatedAmount: number;
     companyBreakdown: CompanyBreakdown[];
   } | null> {
     try {
-      // Parse period to determine prior year end
-      const [year, month] = periodEnd.split("-");
-      const periodYear = parseInt(year);
-      const priorYear = periodYear - 1;
-      const priorYearEndStr = `${priorYear}-12-31`;
+      // Import the RE Ledger service (same as TB uses)
+      const { GroupRELedgerService } = await import('../GroupRELedgerService');
+      const reLedger = new GroupRELedgerService();
 
-      console.log(`      Computing RE through ${priorYearEndStr}...`);
+      // Get the fiscal year start period
+      const fiscalYearStart = this.getFiscalYearStart(periodEnd);
+      console.log(`      📅 Period: ${periodEnd}, Fiscal Year Start: ${fiscalYearStart}`);
 
-      let totalTranslatedAmount = 0;
-      const companyBreakdown: CompanyBreakdown[] = [];
+      // Get prior period (end of previous fiscal year) for opening balance
+      const [year, month] = fiscalYearStart.split('-').map(Number);
+      const priorPeriod = month === 1
+        ? `${year - 1}-12`
+        : `${year}-${String(month - 1).padStart(2, '0')}`;
 
-      for (const company of companies) {
-        // Get prior year revenue
-        const revenueResult = await prisma.$queryRaw<Array<{ netAmount: string }>>`
-          SELECT COALESCE(SUM(COALESCE(tl."creditAmountFunctional",0) - COALESCE(tl."debitAmountFunctional",0)), 0) AS "netAmount"
-          FROM "transaction_lines" tl
-          JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
-          JOIN "accounts" a ON tl."accountId" = a.id
-          WHERE ft."companyId" = ${company.id}
-            AND ft."transactionDate" <= ${priorYearEndStr}
-            AND ft."isPosted" = true
-            AND a."isActive" = true
-            AND a."accountType" != 'Retained Earnings'
-            AND a."isIntercompany" = false
-            AND (
-              LOWER(a."accountType") LIKE '%revenue%'
-              OR LOWER(a."accountType") LIKE '%income%'
-              OR LOWER(a."financialStatementCategory") = 'revenue'
-              OR a."accountCode" LIKE '4%'
-            )
-        `;
+      console.log(`      📅 Looking for RE balance as of: ${priorPeriod} (end of prior fiscal year)`);
 
-        // Get prior year expenses
-        const expenseResult = await prisma.$queryRaw<Array<{ netAmount: string }>>`
-          SELECT COALESCE(SUM(COALESCE(tl."debitAmountFunctional",0) - COALESCE(tl."creditAmountFunctional",0)), 0) AS "netAmount"
-          FROM "transaction_lines" tl
-          JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
-          JOIN "accounts" a ON tl."accountId" = a.id
-          WHERE ft."companyId" = ${company.id}
-            AND ft."transactionDate" <= ${priorYearEndStr}
-            AND ft."isPosted" = true
-            AND a."isActive" = true
-            AND a."accountType" != 'Retained Earnings'
-            AND a."isIntercompany" = false
-            AND (
-              LOWER(a."accountType") LIKE '%expense%'
-              OR LOWER(a."accountType") LIKE '%cost%'
-              OR LOWER(a."accountType") LIKE '%cogs%'
-              OR LOWER(a."financialStatementCategory") = 'expenses'
-              OR a."accountCode" LIKE '5%'
-              OR a."accountCode" LIKE '6%'
-              OR a."accountCode" LIKE '7%'
-            )
-        `;
-
-        const revenueNet = Number(revenueResult[0]?.netAmount || 0);
-        const expenseNet = Number(expenseResult[0]?.netAmount || 0);
-        const netRetained = revenueNet - expenseNet; // Positive = credit (profit)
-
-        console.log(`      ${company.name}: Revenue ${revenueNet.toFixed(2)}, Expenses ${expenseNet.toFixed(2)}, Net ${netRetained.toFixed(2)} ${company.functionalCurrency}`);
-
-        // Translate to consolidation currency using closing rate
-        const originalAmount = netRetained;
-        const translated = this.translateBalanceClosingRate(
-          netRetained >= 0
-            ? { debit: 0, credit: Math.abs(netRetained) }
-            : { debit: Math.abs(netRetained), credit: 0 },
-          company.functionalCurrency,
-          consolidationCurrency,
-          closingRates,
-          periodEnd
-        );
-
-        // Calculate net translated amount (equity has credit normal balance)
-        const translatedNet = this.calculateNetBalance(
-          translated.debit,
-          translated.credit,
-          "credit"
-        );
-
-        totalTranslatedAmount += translatedNet;
-
-        companyBreakdown.push({
-          companyId: company.id,
-          companyName: company.name,
-          originalCurrency: company.functionalCurrency,
-          originalAmount,
-          closingExchangeRate: translated.exchangeRate,
-          translatedAmount: translatedNet,
-        });
+      if (!consolidationGroupId) {
+        console.log(`      ⚠️ No consolidation group ID - cannot fetch RE from ledger`);
+        return null;
       }
 
-      if (Math.abs(totalTranslatedAmount) < 0.01) {
+      // Get debit and credit totals from ledger = totals at end of prior fiscal year
+      const { totalDebit, totalCredit } = await reLedger.getDebitCreditTotals(consolidationGroupId, priorPeriod);
+
+      // RE is equity with credit normal balance, so credit > debit means positive RE
+      const balance = totalCredit - totalDebit;
+
+      console.log(`      📒 Opening RE from ledger (as of ${priorPeriod}): Debit ${totalDebit.toFixed(2)}, Credit ${totalCredit.toFixed(2)}, Net ${balance.toFixed(2)} ${consolidationCurrency}`);
+
+      if (Math.abs(balance) < 0.01) {
         return null; // No retained earnings
       }
 
       return {
-        translatedAmount: totalTranslatedAmount,
-        companyBreakdown,
+        translatedAmount: balance,
+        companyBreakdown: [
+          {
+            companyId: 'LEDGER',
+            companyName: 'Group RE Ledger',
+            originalCurrency: consolidationCurrency,
+            originalAmount: balance,
+            closingExchangeRate: 1.0,
+            translatedAmount: balance,
+          },
+        ],
       };
     } catch (error) {
-      console.error(`      ❌ Failed to compute retained earnings:`, error);
+      console.error(`      ❌ Failed to get RE from ledger:`, error);
       return null;
+    }
+  }
+
+  /**
+   * Compute consolidated retained earnings - LEDGER-BASED
+   * This method now uses the Group RE Ledger (same as Trial Balance)
+   * to ensure consistency between reports.
+   */
+  private async computeRetainedEarnings(
+    companies: Company[],
+    periodEnd: string,
+    consolidationCurrency: string,
+    closingRates: GlobalExchangeRate[],
+    consolidationGroupId?: string
+  ): Promise<{
+    translatedAmount: number;
+    companyBreakdown: CompanyBreakdown[];
+  } | null> {
+    console.log(`      Computing RE from Group RE Ledger (same as TB)...`);
+
+    // Use the ledger-based approach (same as Trial Balance)
+    return this.getRetainedEarningsFromLedger(
+      consolidationGroupId,
+      periodEnd,
+      consolidationCurrency
+    );
+  }
+
+  /**
+   * Get CTA (Cumulative Translation Adjustment) entries from Group CTA Ledger
+   * This matches the Trial Balance implementation exactly:
+   * Returns TWO entries:
+   * 1. ACTA - Accumulated Translation Adjustment (Equity) - opening from ledger
+   * 2. CTAMV - Translation Adjustment - Current Period (OCI) - movement to balance
+   */
+  private async getCTAFromLedger(
+    consolidationGroupId: string | undefined,
+    periodEnd: string,
+    consolidationCurrency: string,
+    bsImbalance: number
+  ): Promise<{
+    openingCTA: { translatedAmount: number; companyBreakdown: CompanyBreakdown[] };
+    ctaMovement: { translatedAmount: number; companyBreakdown: CompanyBreakdown[] };
+  }> {
+    try {
+      // Import the CTA Ledger service (same as TB uses)
+      const { GroupCTALedgerService } = await import('../GroupCTALedgerService');
+      const ctaLedger = new GroupCTALedgerService();
+
+      // Get the fiscal year start period
+      const fiscalYearStart = this.getFiscalYearStart(periodEnd);
+      const [year, month] = fiscalYearStart.split('-').map(Number);
+      const priorPeriod = month === 1
+        ? `${year - 1}-12`
+        : `${year}-${String(month - 1).padStart(2, '0')}`;
+
+      console.log(`      📅 CTA: Period ${periodEnd}, Fiscal Year Start ${fiscalYearStart}, Prior Period ${priorPeriod}`);
+
+      if (!consolidationGroupId) {
+        console.log(`      ⚠️ No consolidation group ID - using 0 opening CTA`);
+        const ctaMovement = bsImbalance; // Plug to balance (BS convention: positive = need more equity)
+        return {
+          openingCTA: {
+            translatedAmount: 0,
+            companyBreakdown: [{
+              companyId: 'LEDGER',
+              companyName: 'Group CTA Ledger - Opening (No group)',
+              originalCurrency: consolidationCurrency,
+              originalAmount: 0,
+              closingExchangeRate: 1.0,
+              translatedAmount: 0,
+            }],
+          },
+          ctaMovement: {
+            translatedAmount: ctaMovement,
+            companyBreakdown: [{
+              companyId: 'CALCULATED',
+              companyName: 'Calculated CTA Movement',
+              originalCurrency: consolidationCurrency,
+              originalAmount: ctaMovement,
+              closingExchangeRate: 1.0,
+              translatedAmount: ctaMovement,
+            }],
+          },
+        };
+      }
+
+      // Get opening CTA from end of prior fiscal year
+      const { totalDebit, totalCredit } = await ctaLedger.getDebitCreditTotals(consolidationGroupId, priorPeriod);
+      // BS convention for equity: credit = positive, debit = negative (opposite of TB)
+      const openingCTA = totalCredit - totalDebit;
+
+      // Calculate total CTA needed to balance the BS (in BS convention)
+      // If bsImbalance > 0 (more assets than L+E), we need MORE equity (positive CTA)
+      // If bsImbalance < 0 (less assets than L+E), we need LESS equity (negative CTA)
+      const ctaNetBalance = bsImbalance;
+
+      // Calculate period movement
+      const ctaMovement = ctaNetBalance - openingCTA;
+
+      console.log(`      📒 CTA: Opening ${openingCTA.toFixed(2)}, Movement ${ctaMovement.toFixed(2)}, Net ${ctaNetBalance.toFixed(2)} ${consolidationCurrency}`);
+
+      return {
+        openingCTA: {
+          translatedAmount: openingCTA,
+          companyBreakdown: [{
+            companyId: 'LEDGER',
+            companyName: 'Group CTA Ledger - Opening',
+            originalCurrency: consolidationCurrency,
+            originalAmount: openingCTA,
+            closingExchangeRate: 1.0,
+            translatedAmount: openingCTA,
+          }],
+        },
+        ctaMovement: {
+          translatedAmount: ctaMovement,
+          companyBreakdown: [{
+            companyId: 'CALCULATED',
+            companyName: 'Calculated CTA Movement',
+            originalCurrency: consolidationCurrency,
+            originalAmount: ctaMovement,
+            closingExchangeRate: 1.0,
+            translatedAmount: ctaMovement,
+          }],
+        },
+      };
+    } catch (error) {
+      console.error(`      ❌ Failed to get CTA from ledger:`, error);
+      console.log(`      ⚠️ Using 0 opening CTA - movement = ${bsImbalance.toFixed(2)}`);
+
+      const ctaMovement = bsImbalance; // BS convention: positive = need more equity
+      return {
+        openingCTA: {
+          translatedAmount: 0,
+          companyBreakdown: [{
+            companyId: 'LEDGER',
+            companyName: 'Group CTA Ledger - Opening (Error)',
+            originalCurrency: consolidationCurrency,
+            originalAmount: 0,
+            closingExchangeRate: 1.0,
+            translatedAmount: 0,
+          }],
+        },
+        ctaMovement: {
+          translatedAmount: ctaMovement,
+          companyBreakdown: [{
+            companyId: 'CALCULATED',
+            companyName: 'Calculated CTA Movement',
+            originalCurrency: consolidationCurrency,
+            originalAmount: ctaMovement,
+            closingExchangeRate: 1.0,
+            translatedAmount: ctaMovement,
+          }],
+        },
+      };
     }
   }
 
@@ -1334,18 +1508,24 @@ export class DimensionalBSService {
       // Instantiate P&L service
       const plService = new DimensionalPLService();
 
-      // Generate P&L with same parameters
+      // Generate P&L with YTD range (Balance Sheet needs cumulative net income for the year)
+      // Convert periodEnd "2025-12" to YTD range "2025-01:2025-12"
+      const year = periodEnd.substring(0, 4);
+      const ytdPeriod = `${year}-01:${periodEnd}`;
+
+      console.log(`      Using YTD period for net income: ${ytdPeriod}`);
+
       const plResult = await plService.generateDimensionalPL({
         consolidationGroupId,
         companyId,
-        periodEnd,
+        periodEnd: ytdPeriod,
         // No comparative period needed
       });
 
       // Extract consolidated net income (already translated)
       const translatedAmount = plResult.netIncome.currentAmount;
 
-      console.log(`      P&L Net Income: ${translatedAmount.toFixed(2)} ${consolidationCurrency}`);
+      console.log(`      P&L YTD Net Income (${ytdPeriod}): ${translatedAmount.toFixed(2)} ${consolidationCurrency}`);
 
       // Build company breakdown by aggregating revenue and expense breakdowns
       const companyMap = new Map<string, CompanyBreakdown>();

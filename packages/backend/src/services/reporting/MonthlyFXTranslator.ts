@@ -141,15 +141,41 @@ export function translateBalanceMonthly(
  * Get year-to-date periods (months) from January to the specified period
  * Used for fetching exchange rates for month-by-month P&L translation
  *
- * @param period - Period string in format YYYY, YYYY-QN, or YYYY-MM
+ * @param period - Period string in format YYYY, YYYY-QN, YYYY-MM, or YYYY-MM:YYYY-MM (range)
  * @returns Array of month strings in YYYY-MM format
  *
  * Examples:
  * - "2025" → ["2025-01", "2025-02", ..., "2025-12"]
  * - "2025-Q2" → ["2025-01", "2025-02", ..., "2025-06"]
  * - "2025-03" → ["2025-01", "2025-02", "2025-03"]
+ * - "2025-01:2025-06" → ["2025-01", "2025-02", ..., "2025-06"]
  */
 export function getYTDPeriods(period: string): string[] {
+  // For range format "2025-01:2025-12" - return all months in the range
+  if (/^\d{4}-\d{2}:\d{4}-\d{2}$/.test(period)) {
+    const [start, end] = period.split(":");
+    const [startYear, startMonth] = start.split("-").map(Number);
+    const [endYear, endMonth] = end.split("-").map(Number);
+
+    const months: string[] = [];
+    let currentYear = startYear;
+    let currentMonth = startMonth;
+
+    while (
+      currentYear < endYear ||
+      (currentYear === endYear && currentMonth <= endMonth)
+    ) {
+      months.push(`${currentYear}-${String(currentMonth).padStart(2, "0")}`);
+      currentMonth++;
+      if (currentMonth > 12) {
+        currentMonth = 1;
+        currentYear++;
+      }
+    }
+
+    return months;
+  }
+
   // For yearly "2025" - return all 12 months
   if (/^\d{4}$/.test(period)) {
     const year = period;

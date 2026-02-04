@@ -211,9 +211,13 @@ export class CashFlowStatementService {
       console.log(`   📊 Company: ${company.name} (${consolidationCurrency})`);
     }
 
-    // Determine the prior period for balance movements
-    const priorPeriod = this.getPriorPeriod(request.periodEnd);
-    console.log(`   📅 Prior period for movements: ${priorPeriod}`);
+    // Calculate YTD period range for P&L (January to selected month)
+    const ytdPeriod = this.getYTDPeriodRange(request.periodEnd);
+    console.log(`   📅 YTD period for P&L: ${ytdPeriod}`);
+
+    // Determine the prior period for balance movements (December of prior year)
+    const priorPeriod = this.getYearStartPriorPeriod(request.periodEnd);
+    console.log(`   📅 Prior period for balance movements: ${priorPeriod}`);
 
     // Get exchange rates (closing rates for balance sheet items)
     const currentRates = await this.getExchangeRates(request.periodEnd, consolidationCurrency);
@@ -226,6 +230,7 @@ export class CashFlowStatementService {
       companies,
       priorPeriod,
       request.periodEnd,
+      ytdPeriod, // YTD range for P&L (Net Income, Depreciation, Interest)
       consolidationCurrency,
       currentRates,
       priorRates
@@ -246,6 +251,7 @@ export class CashFlowStatementService {
       companies,
       priorPeriod,
       request.periodEnd,
+      ytdPeriod, // YTD range for interest paid
       consolidationCurrency,
       currentRates,
       priorRates
@@ -313,20 +319,26 @@ export class CashFlowStatementService {
     companies: Company[],
     priorPeriod: string,
     currentPeriod: string,
+    ytdPeriod: string, // YTD range for P&L calculations (e.g., "2025-01:2025-12")
     consolidationCurrency: string,
     currentRates: GlobalExchangeRate[],
     priorRates: GlobalExchangeRate[]
   ): Promise<CFSSection> {
     const lineItems: CFSLineItem[] = [];
 
-    // 1. Get Net Income from P&L
+    // 1. Get Net Income from P&L using YTD period range
+    console.log(`      📊 Getting Net Income for YTD period: ${ytdPeriod}`);
+    console.log(`      📊 Request: consolidationGroupId=${request.consolidationGroupId}, companyId=${request.companyId}`);
     const plResult = await this.plService.generateDimensionalPL({
       consolidationGroupId: request.consolidationGroupId,
       companyId: request.companyId,
-      periodEnd: currentPeriod,
+      periodEnd: ytdPeriod, // Pass YTD range for full period P&L
     });
 
     const netIncome = plResult.netIncome.currentAmount;
+    console.log(`      📊 Net Income from P&L: ${netIncome}`);
+    console.log(`      📊 Total Revenue: ${plResult.revenue.sectionTotal}`);
+    console.log(`      📊 Total Expenses: ${plResult.operatingExpenses.sectionTotal + plResult.costOfRevenue.sectionTotal + plResult.nonOperatingItems.sectionTotal}`);
     lineItems.push({
       lineItemCode: "CFS_OP_NI",
       lineItemName: "Net Income (Loss)",
@@ -343,10 +355,10 @@ export class CashFlowStatementService {
       isHeader: true,
     });
 
-    // 3. Add back Depreciation & Amortization
+    // 3. Add back Depreciation & Amortization (using YTD period)
     const depreciation = await this.getExpenseByFunction(
       companies,
-      currentPeriod,
+      ytdPeriod, // Use YTD period for full year depreciation
       "DEPR",
       consolidationCurrency,
       currentRates
@@ -364,7 +376,7 @@ export class CashFlowStatementService {
     // 4. Add back Interest Expense (if it will be shown in financing as interest paid)
     const interestExpense = await this.getExpenseByFunction(
       companies,
-      currentPeriod,
+      ytdPeriod, // Use YTD period for full year interest
       "INT",
       consolidationCurrency,
       currentRates
@@ -487,6 +499,7 @@ export class CashFlowStatementService {
     companies: Company[],
     priorPeriod: string,
     currentPeriod: string,
+    ytdPeriod: string, // YTD range for interest paid calculation
     consolidationCurrency: string,
     currentRates: GlobalExchangeRate[],
     priorRates: GlobalExchangeRate[]
@@ -523,7 +536,7 @@ export class CashFlowStatementService {
     // Interest paid is typically shown as financing outflow
     const interestExpenseMovement = await this.getExpenseByFunctionMovement(
       companies,
-      currentPeriod,
+      ytdPeriod, // Use YTD period for full year interest
       "INT",
       consolidationCurrency,
       currentRates
@@ -642,6 +655,7 @@ export class CashFlowStatementService {
 
   /**
    * Get expense amount for a specific expenseFunction
+   * Supports both single month (YYYY-MM) and range (YYYY-MM:YYYY-MM) formats
    */
   private async getExpenseByFunction(
     companies: Company[],
@@ -652,8 +666,8 @@ export class CashFlowStatementService {
   ): Promise<number> {
     let total = 0;
 
-    const periodStart = `${period}-01`;
-    const periodEnd = this.getLastDayOfMonth(period);
+    // Parse period - handle both single month and range formats
+    const { periodStart, periodEnd } = this.parsePeriodToDates(period);
 
     for (const company of companies) {
       const result: Array<{ amount: string }> = await prisma.$queryRaw`
@@ -914,7 +928,7 @@ export class CashFlowStatementService {
   }
 
   /**
-   * Get the prior period (previous month)
+   * Get the prior period (previous month) - kept for backwards compatibility
    */
   private getPriorPeriod(period: string): string {
     const [year, month] = period.split("-").map(Number);
@@ -922,5 +936,47 @@ export class CashFlowStatementService {
       return `${year - 1}-12`;
     }
     return `${year}-${String(month - 1).padStart(2, "0")}`;
+  }
+
+  /**
+   * Get YTD period range (January to the selected month)
+   * For Cash Flow Statement, this represents the full period for P&L items
+   * Input: "2025-12" -> Output: "2025-01:2025-12"
+   */
+  private getYTDPeriodRange(periodEnd: string): string {
+    const [year, month] = periodEnd.split("-");
+    return `${year}-01:${periodEnd}`;
+  }
+
+  /**
+   * Get the prior period for YTD balance movements
+   * This is December of the prior year (the opening balance date for the year)
+   * Input: "2025-12" -> Output: "2024-12"
+   * Input: "2025-06" -> Output: "2024-12"
+   */
+  private getYearStartPriorPeriod(periodEnd: string): string {
+    const [year] = periodEnd.split("-").map(Number);
+    return `${year - 1}-12`;
+  }
+
+  /**
+   * Parse a period string to start and end dates
+   * Supports both single month (YYYY-MM) and range (YYYY-MM:YYYY-MM) formats
+   */
+  private parsePeriodToDates(period: string): { periodStart: string; periodEnd: string } {
+    // Handle range format: YYYY-MM:YYYY-MM
+    if (period.includes(":")) {
+      const [start, end] = period.split(":");
+      return {
+        periodStart: `${start}-01`,
+        periodEnd: this.getLastDayOfMonth(end),
+      };
+    }
+
+    // Handle single month format: YYYY-MM
+    return {
+      periodStart: `${period}-01`,
+      periodEnd: this.getLastDayOfMonth(period),
+    };
   }
 }
