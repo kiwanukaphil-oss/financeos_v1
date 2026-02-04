@@ -6,7 +6,6 @@ import authRoutes from "./routes/authRoutes";
 import companyRoutes from "./routes/company";
 import glUploadRoutes from "./routes/glUploadRoutes";
 import journalEntryRoutes from "./routes/journalEntryRoutes";
-import recurringTemplateRoutes from "./routes/recurringTemplateRoutes";
 import payrollRoutes from "./routes/payrollRoutes";
 import deductionRoutes from "./routes/deductionRoutes";
 import taxConfigRoutes from "./routes/admin/taxConfigRoutes";
@@ -105,9 +104,6 @@ app.use("/api/gl-upload", devAuthBypass, glUploadRoutes);
 // Journal Entry routes
 app.use("/api/journal-entries", devAuthBypass, journalEntryRoutes);
 
-// Recurring Template routes
-app.use("/api/recurring-templates", devAuthBypass, recurringTemplateRoutes);
-
 // Payroll routes
 app.use("/api/payroll", devAuthBypass, payrollRoutes);
 
@@ -130,7 +126,7 @@ app.use("/api/admin/bulk-editor", devAuthBypass, bulkEditorRoutes);
 // Dimension Value Management routes
 app.use("/api/dimensions", devAuthBypass, dimensionRoutes);
 
-// Financial Statement Template Designer routes
+// Financial Statement Reports routes (Trial Balance, Dimensional P&L, Dimensional BS)
 app.use("/api/fs-templates", devAuthBypass, fsTemplateRoutes);
 
 // Group Ledger routes (RE and CTA ledgers)
