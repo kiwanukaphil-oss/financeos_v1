@@ -59,7 +59,8 @@
       "Bash(Select-Object -First 50)",
       "Bash(timeout 15 npm run dev:*)",
       "Bash(npm run type-check:*)",
-      "Bash(ls:*)"
+      "Bash(ls:*)",
+      "Bash(git rm:*)"
     ],
     "deny": [],
     "ask": []
