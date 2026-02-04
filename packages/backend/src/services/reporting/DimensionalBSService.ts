@@ -1343,7 +1343,7 @@ export class DimensionalBSService {
       });
 
       // Extract consolidated net income (already translated)
-      const translatedAmount = plResult.netIncome.current;
+      const translatedAmount = plResult.netIncome.currentAmount;
 
       console.log(`      P&L Net Income: ${translatedAmount.toFixed(2)} ${consolidationCurrency}`);
 

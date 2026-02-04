@@ -80,6 +80,19 @@ export interface DimensionalPLSection {
 }
 
 /**
+ * Calculated line item (e.g., Gross Profit, EBIT)
+ */
+export interface CalculatedLineItem {
+  label: string;
+  currentAmount: number;
+  comparativeAmount?: number;
+  variance?: number;
+  variancePercent?: number;
+  currentMargin?: number; // As percentage of revenue
+  comparativeMargin?: number;
+}
+
+/**
  * Reconciliation result comparing dimensional P&L to trial balance
  */
 export interface ReconciliationResult {
@@ -103,16 +116,37 @@ export interface DimensionalPLResult {
   consolidationCurrency: string;
   generatedAt: string;
 
+  // Revenue section
+  revenue: DimensionalPLSection;
+
+  // COGS section
+  costOfRevenue: DimensionalPLSection;
+
+  // Calculated: Gross Profit
+  grossProfit: CalculatedLineItem;
+
+  // Operating Expenses section
+  operatingExpenses: DimensionalPLSection;
+
+  // Calculated: EBIT (Operating Income)
+  ebit: CalculatedLineItem;
+
+  // Non-Operating Items section
+  nonOperatingItems: DimensionalPLSection;
+
+  // Calculated: EBT (Earnings Before Tax)
+  ebt: CalculatedLineItem;
+
+  // Tax line (if separate)
+  incomeTax?: DimensionalPLLineItem;
+
+  // Calculated: Net Income
+  netIncome: CalculatedLineItem;
+
+  // Legacy sections for backwards compatibility
   sections: {
     revenue: DimensionalPLSection;
     expenses: DimensionalPLSection;
-  };
-
-  netIncome: {
-    current: number;
-    comparative?: number;
-    variance?: number;
-    variancePercent?: number;
   };
 
   reconciliation: ReconciliationResult;
@@ -301,7 +335,7 @@ export class DimensionalPLService {
       0
     );
 
-    // Build expenses section
+    // Build expenses section - separate into categories
     const expenseLineItems = Array.from(
       currentData.expenseByFunction.entries()
     ).map(([dimensionValue, lineItem]) => {
@@ -328,19 +362,43 @@ export class DimensionalPLService {
       return item;
     });
 
-    // Separate unclassified from regular line items
+    // Separate expenses by category
+    const cogsItems = expenseLineItems.filter((item) => item.dimensionValue === "COGS");
+    const operatingItems = expenseLineItems.filter((item) =>
+      ["RD", "SM", "GA", "DEPR"].includes(item.dimensionValue)
+    );
+    const nonOperatingItems = expenseLineItems.filter((item) =>
+      ["INT", "TAX", "OTHER"].includes(item.dimensionValue)
+    );
     const expenseUnclassified =
       expenseLineItems.find((item) => item.dimensionValue === "Unclassified") ||
       this.createEmptyLineItem("Unclassified");
+
+    // Calculate totals for each category
+    const cogsTotal = cogsItems.reduce((sum, item) => sum + item.currentAmount, 0);
+    const operatingTotal = operatingItems.reduce((sum, item) => sum + item.currentAmount, 0);
+    const nonOperatingTotal = nonOperatingItems.reduce((sum, item) => sum + item.currentAmount, 0);
+
+    const comparativeCogsTotal = cogsItems.reduce(
+      (sum, item) => sum + (item.comparativeAmount || 0),
+      0
+    );
+    const comparativeOperatingTotal = operatingItems.reduce(
+      (sum, item) => sum + (item.comparativeAmount || 0),
+      0
+    );
+    const comparativeNonOperatingTotal = nonOperatingItems.reduce(
+      (sum, item) => sum + (item.comparativeAmount || 0),
+      0
+    );
+
+    // Legacy: All expenses combined
     const expenseRegular = expenseLineItems.filter(
       (item) => item.dimensionValue !== "Unclassified"
     );
-
-    // Sort expense line items by current amount (descending absolute value)
     expenseRegular.sort(
       (a, b) => Math.abs(b.currentAmount) - Math.abs(a.currentAmount)
     );
-
     const expenseSectionTotal = expenseLineItems.reduce(
       (sum, item) => sum + item.currentAmount,
       0
@@ -350,10 +408,65 @@ export class DimensionalPLService {
       0
     );
 
-    // Calculate net income
-    const currentNetIncome = revenueSectionTotal + expenseSectionTotal; // Expenses are negative
-    const comparativeNetIncome = request.comparativePeriodEnd
-      ? comparativeRevenueSectionTotal + comparativeExpenseSectionTotal
+    // Calculate intermediate values
+    // Gross Profit = Revenue - COGS
+    const currentGrossProfit = revenueSectionTotal + cogsTotal; // COGS is negative
+    const comparativeGrossProfit = request.comparativePeriodEnd
+      ? comparativeRevenueSectionTotal + comparativeCogsTotal
+      : undefined;
+    const grossProfitVariance = comparativeGrossProfit !== undefined
+      ? currentGrossProfit - comparativeGrossProfit
+      : undefined;
+    const grossProfitMargin = revenueSectionTotal !== 0
+      ? (currentGrossProfit / revenueSectionTotal) * 100
+      : 0;
+    const comparativeGrossProfitMargin = comparativeRevenueSectionTotal !== 0
+      ? ((comparativeGrossProfit || 0) / comparativeRevenueSectionTotal) * 100
+      : undefined;
+
+    // EBIT = Gross Profit - Operating Expenses
+    const currentEBIT = currentGrossProfit + operatingTotal; // Operating expenses are negative
+    const comparativeEBIT = comparativeGrossProfit !== undefined
+      ? comparativeGrossProfit + comparativeOperatingTotal
+      : undefined;
+    const ebitVariance = comparativeEBIT !== undefined
+      ? currentEBIT - comparativeEBIT
+      : undefined;
+    const ebitMargin = revenueSectionTotal !== 0
+      ? (currentEBIT / revenueSectionTotal) * 100
+      : 0;
+    const comparativeEBITMargin = comparativeRevenueSectionTotal !== 0
+      ? ((comparativeEBIT || 0) / comparativeRevenueSectionTotal) * 100
+      : undefined;
+
+    // EBT = EBIT - Non-Operating Items (excluding TAX)
+    const nonOperatingExclTax = nonOperatingItems.filter(item => item.dimensionValue !== "TAX");
+    const nonOperatingExclTaxTotal = nonOperatingExclTax.reduce(
+      (sum, item) => sum + item.currentAmount,
+      0
+    );
+    const comparativeNonOperatingExclTaxTotal = nonOperatingExclTax.reduce(
+      (sum, item) => sum + (item.comparativeAmount || 0),
+      0
+    );
+
+    const currentEBT = currentEBIT + nonOperatingExclTaxTotal;
+    const comparativeEBT = comparativeEBIT !== undefined
+      ? comparativeEBIT + comparativeNonOperatingExclTaxTotal
+      : undefined;
+    const ebtVariance = comparativeEBT !== undefined
+      ? currentEBT - comparativeEBT
+      : undefined;
+
+    // Tax line
+    const taxItem = nonOperatingItems.find(item => item.dimensionValue === "TAX");
+
+    // Net Income = EBT - Tax
+    const taxAmount = taxItem?.currentAmount || 0;
+    const comparativeTaxAmount = taxItem?.comparativeAmount || 0;
+    const currentNetIncome = currentEBT + taxAmount; // Tax is negative
+    const comparativeNetIncome = comparativeEBT !== undefined
+      ? comparativeEBT + comparativeTaxAmount
       : undefined;
 
     const netIncomeVariance =
@@ -364,6 +477,12 @@ export class DimensionalPLService {
       comparativeNetIncome !== undefined && comparativeNetIncome !== 0
         ? (netIncomeVariance! / Math.abs(comparativeNetIncome)) * 100
         : undefined;
+    const netIncomeMargin = revenueSectionTotal !== 0
+      ? (currentNetIncome / revenueSectionTotal) * 100
+      : 0;
+    const comparativeNetIncomeMargin = comparativeRevenueSectionTotal !== 0
+      ? ((comparativeNetIncome || 0) / comparativeRevenueSectionTotal) * 100
+      : undefined;
 
     // Reconcile with trial balance
     console.log("\n   🔍 Reconciling with trial balance...");
@@ -414,32 +533,114 @@ export class DimensionalPLService {
       comparativePeriodEnd: request.comparativePeriodEnd,
       consolidationCurrency,
       generatedAt: new Date().toISOString(),
+
+      // Revenue section
+      revenue: {
+        sectionName: "Revenue" as const,
+        lineItems: revenueRegular,
+        unclassified: revenueUnclassified,
+        sectionTotal: revenueSectionTotal,
+        comparativeSectionTotal: comparativeRevenueSectionTotal,
+      },
+
+      // COGS section
+      costOfRevenue: {
+        sectionName: "Expenses" as const,
+        lineItems: cogsItems,
+        unclassified: this.createEmptyLineItem("Unclassified"),
+        sectionTotal: cogsTotal,
+        comparativeSectionTotal: comparativeCogsTotal,
+      },
+
+      // Gross Profit (calculated)
+      grossProfit: {
+        label: "Gross Profit",
+        currentAmount: currentGrossProfit,
+        comparativeAmount: comparativeGrossProfit,
+        variance: grossProfitVariance,
+        variancePercent: grossProfitVariance !== undefined && comparativeGrossProfit !== undefined && comparativeGrossProfit !== 0
+          ? (grossProfitVariance / Math.abs(comparativeGrossProfit)) * 100
+          : undefined,
+        currentMargin: grossProfitMargin,
+        comparativeMargin: comparativeGrossProfitMargin,
+      },
+
+      // Operating Expenses section
+      operatingExpenses: {
+        sectionName: "Expenses" as const,
+        lineItems: operatingItems.sort(
+          (a, b) => Math.abs(b.currentAmount) - Math.abs(a.currentAmount)
+        ),
+        unclassified: this.createEmptyLineItem("Unclassified"),
+        sectionTotal: operatingTotal,
+        comparativeSectionTotal: comparativeOperatingTotal,
+      },
+
+      // EBIT (calculated)
+      ebit: {
+        label: "EBIT (Operating Income)",
+        currentAmount: currentEBIT,
+        comparativeAmount: comparativeEBIT,
+        variance: ebitVariance,
+        variancePercent: ebitVariance !== undefined && comparativeEBIT !== undefined && comparativeEBIT !== 0
+          ? (ebitVariance / Math.abs(comparativeEBIT)) * 100
+          : undefined,
+        currentMargin: ebitMargin,
+        comparativeMargin: comparativeEBITMargin,
+      },
+
+      // Non-Operating Items section
+      nonOperatingItems: {
+        sectionName: "Expenses" as const,
+        lineItems: nonOperatingExclTax,
+        unclassified: this.createEmptyLineItem("Unclassified"),
+        sectionTotal: nonOperatingExclTaxTotal,
+        comparativeSectionTotal: comparativeNonOperatingExclTaxTotal,
+      },
+
+      // EBT (calculated)
+      ebt: {
+        label: "Earnings Before Tax (EBT)",
+        currentAmount: currentEBT,
+        comparativeAmount: comparativeEBT,
+        variance: ebtVariance,
+        variancePercent: ebtVariance !== undefined && comparativeEBT !== undefined && comparativeEBT !== 0
+          ? (ebtVariance / Math.abs(comparativeEBT)) * 100
+          : undefined,
+      },
+
+      // Tax line (if exists)
+      incomeTax: taxItem,
+
+      // Net Income (calculated)
+      netIncome: {
+        label: "Net Income",
+        currentAmount: currentNetIncome,
+        comparativeAmount: comparativeNetIncome,
+        variance: netIncomeVariance,
+        variancePercent: netIncomeVariancePercent,
+        currentMargin: netIncomeMargin,
+        comparativeMargin: comparativeNetIncomeMargin,
+      },
+
+      // Legacy sections for backwards compatibility
       sections: {
         revenue: {
-          sectionName: "Revenue",
+          sectionName: "Revenue" as const,
           lineItems: revenueRegular,
           unclassified: revenueUnclassified,
           sectionTotal: revenueSectionTotal,
-          comparativeSectionTotal: request.comparativePeriodEnd
-            ? comparativeRevenueSectionTotal
-            : undefined,
+          comparativeSectionTotal: comparativeRevenueSectionTotal,
         },
         expenses: {
-          sectionName: "Expenses",
+          sectionName: "Expenses" as const,
           lineItems: expenseRegular,
           unclassified: expenseUnclassified,
           sectionTotal: expenseSectionTotal,
-          comparativeSectionTotal: request.comparativePeriodEnd
-            ? comparativeExpenseSectionTotal
-            : undefined,
+          comparativeSectionTotal: comparativeExpenseSectionTotal,
         },
       },
-      netIncome: {
-        current: currentNetIncome,
-        comparative: comparativeNetIncome,
-        variance: netIncomeVariance,
-        variancePercent: netIncomeVariancePercent,
-      },
+
       reconciliation,
       validation,
     };
