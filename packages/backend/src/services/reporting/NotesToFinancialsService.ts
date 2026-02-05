@@ -286,12 +286,29 @@ const NOTE_DEFINITIONS: NoteDefinition[] = [
       "Share capital represents the nominal value of shares that have been issued. The entity has one class of ordinary shares which carry no right to fixed income.",
   },
   {
+    title: "Share Premium",
+    sectionType: "Equity",
+    accountType: "Equity",
+    balanceSheetCategory: "Share Premium",
+    narrative:
+      "Share premium represents the excess received over the nominal value of shares issued. This amount is not distributable as dividends and forms part of shareholders' equity.",
+  },
+  {
     title: "Retained Earnings",
     sectionType: "Equity",
     accountType: "Equity",
     balanceSheetCategory: "Retained Earnings",
     narrative:
-      "Retained earnings represent cumulative profits of the entity or group, net of dividends paid to shareholders. This includes prior year accumulated earnings and current year net income.",
+      "Retained earnings represent cumulative profits of the entity or group, net of dividends paid to shareholders. This includes prior year accumulated earnings carried forward.",
+  },
+  {
+    title: "Net Income for the Period",
+    sectionType: "Equity",
+    accountType: "Equity",
+    balanceSheetCategory: "Net Income for the Period",
+    narrative:
+      "Net income for the period represents the profit or loss attributable to equity holders for the current reporting period. This is computed as total revenues less total expenses.",
+    isComputed: true,
   },
   {
     title: "Other Reserves",
@@ -302,12 +319,13 @@ const NOTE_DEFINITIONS: NoteDefinition[] = [
       "Other reserves include statutory reserves, capital reserves, and other equity components as required by law or accounting standards.",
   },
   {
-    title: "Translation Adjustments",
+    title: "Accumulated Translation Adjustment",
     sectionType: "Equity",
     accountType: "Equity",
-    balanceSheetCategory: "Translation Adjustments",
+    balanceSheetCategory: "Accumulated Translation Adjustment",
     narrative:
-      "Translation adjustments arise from translating the financial statements of foreign operations into the presentation currency. Exchange differences arising on translation are recognized in other comprehensive income and accumulated in equity.",
+      "Accumulated translation adjustment (FCTA) represents cumulative exchange differences arising from translating the financial statements of foreign operations into the group's presentation currency. This reserve accumulates period-over-period translation effects.",
+    isComputed: true,
   },
 ];
 
@@ -375,6 +393,15 @@ export class NotesToFinancialsService {
       await prisma.$disconnect();
     }
 
+    // Get the full dimensional BS report for computed equity items
+    console.log(`\n   📊 Generating Dimensional BS for computed equity items...`);
+    const dimensionalBS = await this.dimensionalBSService.generateDimensionalBS({
+      consolidationGroupId: request.consolidationGroupId,
+      companyId: request.companyId,
+      periodEnd: request.periodEnd,
+      comparativePeriodEnd: request.comparativePeriodEnd,
+    });
+
     // Process each note definition
     for (const noteDef of NOTE_DEFINITIONS) {
       console.log(
@@ -412,16 +439,40 @@ export class NotesToFinancialsService {
             ? accounts.reduce((sum, acc) => sum + (acc.comparativeBalance || 0), 0)
             : undefined;
         } else if (noteDef.accountType === "Equity") {
-          // For Equity, fetch accounts directly using a simplified query
-          accounts = await this.getEquityAccountsByCategory(
-            request,
-            noteDef.balanceSheetCategory!
-          );
+          // For computed equity items, extract from the dimensional BS report
+          if (noteDef.isComputed) {
+            // Find the matching line item in the equity section
+            const equitySection = dimensionalBS.sections.equity;
+            const matchingItem = equitySection.lineItems.find(
+              (item: any) => item.categoryValue === noteDef.balanceSheetCategory
+            );
 
-          currentTotal = accounts.reduce((sum, acc) => sum + acc.currentBalance, 0);
-          comparativeTotal = request.comparativePeriodEnd
-            ? accounts.reduce((sum, acc) => sum + (acc.comparativeBalance || 0), 0)
-            : undefined;
+            if (matchingItem) {
+              // Create a single summary account entry
+              accounts = [{
+                accountCode: "COMPUTED",
+                accountName: noteDef.title,
+                currentBalance: matchingItem.currentAmount || 0,
+                comparativeBalance: matchingItem.comparativeAmount,
+                variance: matchingItem.comparativeAmount !== undefined
+                  ? (matchingItem.currentAmount || 0) - matchingItem.comparativeAmount
+                  : undefined,
+              }];
+              currentTotal = matchingItem.currentAmount || 0;
+              comparativeTotal = matchingItem.comparativeAmount;
+            }
+          } else {
+            // For regular equity accounts, fetch accounts directly
+            accounts = await this.getEquityAccountsByCategory(
+              request,
+              noteDef.balanceSheetCategory!
+            );
+
+            currentTotal = accounts.reduce((sum, acc) => sum + acc.currentBalance, 0);
+            comparativeTotal = request.comparativePeriodEnd
+              ? accounts.reduce((sum, acc) => sum + (acc.comparativeBalance || 0), 0)
+              : undefined;
+          }
         }
 
         const variance =
