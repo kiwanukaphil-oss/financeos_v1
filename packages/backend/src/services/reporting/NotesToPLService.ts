@@ -64,13 +64,12 @@ interface CategoryBreakdownItem {
 }
 
 /**
- * Country summary item with category breakdown
+ * Company summary item with category breakdown
  */
-interface CountrySummaryItem {
-  countryCode: string;
-  countryName: string;
-  companyCount: number;
-  companies: { id: string; name: string }[];
+interface CompanySummaryItem {
+  companyId: string;
+  companyName: string;
+  countryCode: string | null;
   currentAmount: number;
   comparativeAmount?: number;
   variance?: number;
@@ -79,14 +78,15 @@ interface CountrySummaryItem {
 }
 
 /**
- * Country summary section
+ * Company summary section
  */
-interface CountrySummary {
-  revenueByCountry: CountrySummaryItem[];
-  expensesByCountry: CountrySummaryItem[];
-  netContributionByCountry: {
-    countryCode: string;
-    countryName: string;
+interface CompanySummary {
+  revenueByCompany: CompanySummaryItem[];
+  expensesByCompany: CompanySummaryItem[];
+  netContributionByCompany: {
+    companyId: string;
+    companyName: string;
+    countryCode: string | null;
     revenue: number;
     expenses: number;
     netContribution: number;
@@ -110,7 +110,7 @@ export interface NotesToPLReport {
   consolidationGroupName?: string;
   companyName?: string;
   notes: PLNoteSection[];
-  countrySummary: CountrySummary;
+  companySummary: CompanySummary;
   generatedAt: string;
 }
 
@@ -495,9 +495,9 @@ export class NotesToPLService {
       console.log(`      ✅ Note ${noteNumber - 1}: Income Tax Expense (${taxAccounts.length} accounts)`);
     }
 
-    // Generate Country Summary
-    console.log(`\n   🌍 Generating Country Summary...`);
-    const countrySummary = this.generateCountrySummaryFromPL(dimensionalPL, companies);
+    // Generate Company Summary
+    console.log(`\n   🏢 Generating Company Summary...`);
+    const companySummary = this.generateCompanySummaryFromPL(dimensionalPL, companies);
 
     // Format period descriptions
     const periodDescription = this.formatPeriodDescription(request.periodEnd);
@@ -513,7 +513,7 @@ export class NotesToPLService {
       consolidationGroupName: request.consolidationGroupId ? entityName : undefined,
       companyName: request.companyId ? entityName : undefined,
       notes,
-      countrySummary,
+      companySummary,
       generatedAt: new Date().toISOString(),
     };
 
@@ -788,86 +788,50 @@ export class NotesToPLService {
   }
 
   /**
-   * Generate country summary from dimensional P&L data with category breakdown
+   * Generate company summary from dimensional P&L data with category breakdown
    */
-  private generateCountrySummaryFromPL(
+  private generateCompanySummaryFromPL(
     dimensionalPL: DimensionalPLResult,
     companies: Array<{ id: string; name: string; countryCode: string | null; functionalCurrency: string }>
-  ): CountrySummary {
-    // Group companies by country
-    const companiesByCountry = new Map<string, typeof companies>();
-    for (const company of companies) {
-      const countryCode = company.countryCode || "Unknown";
-      if (!companiesByCountry.has(countryCode)) {
-        companiesByCountry.set(countryCode, []);
-      }
-      companiesByCountry.get(countryCode)!.push(company);
-    }
-
-    // Collect all revenue categories (revenueType values)
-    const revenueCategories = new Set<string>();
-    for (const lineItem of dimensionalPL.revenue.lineItems) {
-      revenueCategories.add(lineItem.dimensionValue);
-    }
-    if (Math.abs(dimensionalPL.revenue.unclassified.currentAmount) > 0.01) {
-      revenueCategories.add("Unclassified");
-    }
-
-    // Collect all expense categories (expenseFunction values) from the consolidated expenses section
-    const expenseCategories = new Set<string>();
-    for (const lineItem of dimensionalPL.sections.expenses.lineItems) {
-      expenseCategories.add(lineItem.dimensionValue);
-    }
-    if (Math.abs(dimensionalPL.sections.expenses.unclassified.currentAmount) > 0.01) {
-      expenseCategories.add("Unclassified");
-    }
-
-    // Calculate revenue by country with category breakdown
-    const revenueByCountry: CountrySummaryItem[] = [];
+  ): CompanySummary {
+    // Calculate revenue by company with category breakdown
+    const revenueByCompany: CompanySummaryItem[] = [];
     let totalRevenue = 0;
     const revenueCategoryTotalsMap = new Map<string, number>();
 
-    for (const [countryCode, countryCompanies] of companiesByCountry) {
-      let countryRevenue = 0;
+    for (const company of companies) {
+      let companyRevenue = 0;
       const categoryBreakdown: CategoryBreakdownItem[] = [];
-      const countryCategoryAmounts = new Map<string, number>();
+      const companyCategoryAmounts = new Map<string, number>();
 
-      // Sum revenue from all line items for companies in this country
+      // Sum revenue from all line items for this company
       for (const lineItem of dimensionalPL.revenue.lineItems) {
-        let categoryAmount = 0;
-        for (const breakdown of lineItem.companyBreakdown) {
-          if (countryCompanies.some((c) => c.id === breakdown.companyId)) {
-            categoryAmount += breakdown.translatedAmount;
-            countryRevenue += breakdown.translatedAmount;
-          }
-        }
-        if (Math.abs(categoryAmount) > 0.01) {
-          countryCategoryAmounts.set(lineItem.dimensionValue, categoryAmount);
+        const breakdown = lineItem.companyBreakdown.find((cb) => cb.companyId === company.id);
+        if (breakdown && Math.abs(breakdown.translatedAmount) > 0.01) {
+          companyCategoryAmounts.set(lineItem.dimensionValue, breakdown.translatedAmount);
+          companyRevenue += breakdown.translatedAmount;
           revenueCategoryTotalsMap.set(
             lineItem.dimensionValue,
-            (revenueCategoryTotalsMap.get(lineItem.dimensionValue) || 0) + categoryAmount
+            (revenueCategoryTotalsMap.get(lineItem.dimensionValue) || 0) + breakdown.translatedAmount
           );
         }
       }
 
       // Add unclassified revenue
-      let unclassifiedRevenue = 0;
-      for (const breakdown of dimensionalPL.revenue.unclassified.companyBreakdown) {
-        if (countryCompanies.some((c) => c.id === breakdown.companyId)) {
-          unclassifiedRevenue += breakdown.translatedAmount;
-          countryRevenue += breakdown.translatedAmount;
-        }
-      }
-      if (Math.abs(unclassifiedRevenue) > 0.01) {
-        countryCategoryAmounts.set("Unclassified", unclassifiedRevenue);
+      const unclassifiedBreakdown = dimensionalPL.revenue.unclassified.companyBreakdown.find(
+        (cb) => cb.companyId === company.id
+      );
+      if (unclassifiedBreakdown && Math.abs(unclassifiedBreakdown.translatedAmount) > 0.01) {
+        companyCategoryAmounts.set("Unclassified", unclassifiedBreakdown.translatedAmount);
+        companyRevenue += unclassifiedBreakdown.translatedAmount;
         revenueCategoryTotalsMap.set(
           "Unclassified",
-          (revenueCategoryTotalsMap.get("Unclassified") || 0) + unclassifiedRevenue
+          (revenueCategoryTotalsMap.get("Unclassified") || 0) + unclassifiedBreakdown.translatedAmount
         );
       }
 
-      // Build category breakdown for this country
-      for (const [category, amount] of countryCategoryAmounts) {
+      // Build category breakdown for this company
+      for (const [category, amount] of companyCategoryAmounts) {
         categoryBreakdown.push({
           category,
           amount,
@@ -875,14 +839,13 @@ export class NotesToPLService {
         });
       }
 
-      totalRevenue += countryRevenue;
+      totalRevenue += companyRevenue;
 
-      revenueByCountry.push({
-        countryCode,
-        countryName: this.getCountryName(countryCode),
-        companyCount: countryCompanies.length,
-        companies: countryCompanies.map((c) => ({ id: c.id, name: c.name })),
-        currentAmount: countryRevenue,
+      revenueByCompany.push({
+        companyId: company.id,
+        companyName: company.name,
+        countryCode: company.countryCode,
+        currentAmount: companyRevenue,
         comparativeAmount: undefined,
         variance: undefined,
         percentOfTotal: 0,
@@ -891,7 +854,7 @@ export class NotesToPLService {
     }
 
     // Calculate revenue percentages
-    for (const item of revenueByCountry) {
+    for (const item of revenueByCompany) {
       item.percentOfTotal = totalRevenue > 0 ? (item.currentAmount / totalRevenue) * 100 : 0;
       for (const cat of item.categoryBreakdown) {
         cat.percentOfTotal = item.currentAmount > 0 ? (cat.amount / item.currentAmount) * 100 : 0;
@@ -899,7 +862,7 @@ export class NotesToPLService {
     }
 
     // Sort by revenue descending
-    revenueByCountry.sort((a, b) => b.currentAmount - a.currentAmount);
+    revenueByCompany.sort((a, b) => b.currentAmount - a.currentAmount);
 
     // Build revenue category totals
     const revenueCategoryTotals: CategoryBreakdownItem[] = [];
@@ -912,59 +875,47 @@ export class NotesToPLService {
     }
     revenueCategoryTotals.sort((a, b) => b.amount - a.amount);
 
-    // Calculate expenses by country with category breakdown
-    // Use the consolidated expenses section which contains ALL expense line items
-    // (the individual sections like costOfRevenue, operatingExpenses only contain
-    // expenses matching specific hardcoded dimension values)
+    // Calculate expenses by company with category breakdown
     const expensesSection = dimensionalPL.sections.expenses;
-
-    const expensesByCountry: CountrySummaryItem[] = [];
+    const expensesByCompany: CompanySummaryItem[] = [];
     let totalExpenses = 0;
     const expenseCategoryTotalsMap = new Map<string, number>();
 
-    for (const [countryCode, countryCompanies] of companiesByCountry) {
-      let countryExpenses = 0;
+    for (const company of companies) {
+      let companyExpenses = 0;
       const categoryBreakdown: CategoryBreakdownItem[] = [];
-      const countryCategoryAmounts = new Map<string, number>();
+      const companyCategoryAmounts = new Map<string, number>();
 
       // Sum expenses from ALL expense line items (consolidated section)
       for (const lineItem of expensesSection.lineItems) {
-        let categoryAmount = 0;
-        for (const breakdown of lineItem.companyBreakdown) {
-          if (countryCompanies.some((c) => c.id === breakdown.companyId)) {
-            categoryAmount += breakdown.translatedAmount;
-            countryExpenses += breakdown.translatedAmount;
-          }
-        }
-        if (Math.abs(categoryAmount) > 0.01) {
-          const existingAmount = countryCategoryAmounts.get(lineItem.dimensionValue) || 0;
-          countryCategoryAmounts.set(lineItem.dimensionValue, existingAmount + categoryAmount);
+        const breakdown = lineItem.companyBreakdown.find((cb) => cb.companyId === company.id);
+        if (breakdown && Math.abs(breakdown.translatedAmount) > 0.01) {
+          const existingAmount = companyCategoryAmounts.get(lineItem.dimensionValue) || 0;
+          companyCategoryAmounts.set(lineItem.dimensionValue, existingAmount + breakdown.translatedAmount);
+          companyExpenses += breakdown.translatedAmount;
           expenseCategoryTotalsMap.set(
             lineItem.dimensionValue,
-            (expenseCategoryTotalsMap.get(lineItem.dimensionValue) || 0) + categoryAmount
+            (expenseCategoryTotalsMap.get(lineItem.dimensionValue) || 0) + breakdown.translatedAmount
           );
         }
       }
 
       // Add unclassified expenses
-      let unclassifiedAmount = 0;
-      for (const breakdown of expensesSection.unclassified.companyBreakdown) {
-        if (countryCompanies.some((c) => c.id === breakdown.companyId)) {
-          unclassifiedAmount += breakdown.translatedAmount;
-          countryExpenses += breakdown.translatedAmount;
-        }
-      }
-      if (Math.abs(unclassifiedAmount) > 0.01) {
-        const existingAmount = countryCategoryAmounts.get("Unclassified") || 0;
-        countryCategoryAmounts.set("Unclassified", existingAmount + unclassifiedAmount);
+      const unclassifiedBreakdown = expensesSection.unclassified.companyBreakdown.find(
+        (cb) => cb.companyId === company.id
+      );
+      if (unclassifiedBreakdown && Math.abs(unclassifiedBreakdown.translatedAmount) > 0.01) {
+        const existingAmount = companyCategoryAmounts.get("Unclassified") || 0;
+        companyCategoryAmounts.set("Unclassified", existingAmount + unclassifiedBreakdown.translatedAmount);
+        companyExpenses += unclassifiedBreakdown.translatedAmount;
         expenseCategoryTotalsMap.set(
           "Unclassified",
-          (expenseCategoryTotalsMap.get("Unclassified") || 0) + unclassifiedAmount
+          (expenseCategoryTotalsMap.get("Unclassified") || 0) + unclassifiedBreakdown.translatedAmount
         );
       }
 
-      // Build category breakdown for this country
-      for (const [category, amount] of countryCategoryAmounts) {
+      // Build category breakdown for this company
+      for (const [category, amount] of companyCategoryAmounts) {
         categoryBreakdown.push({
           category,
           amount,
@@ -972,14 +923,13 @@ export class NotesToPLService {
         });
       }
 
-      totalExpenses += countryExpenses;
+      totalExpenses += companyExpenses;
 
-      expensesByCountry.push({
-        countryCode,
-        countryName: this.getCountryName(countryCode),
-        companyCount: countryCompanies.length,
-        companies: countryCompanies.map((c) => ({ id: c.id, name: c.name })),
-        currentAmount: countryExpenses,
+      expensesByCompany.push({
+        companyId: company.id,
+        companyName: company.name,
+        countryCode: company.countryCode,
+        currentAmount: companyExpenses,
         comparativeAmount: undefined,
         variance: undefined,
         percentOfTotal: 0,
@@ -988,7 +938,7 @@ export class NotesToPLService {
     }
 
     // Calculate expense percentages
-    for (const item of expensesByCountry) {
+    for (const item of expensesByCompany) {
       item.percentOfTotal = totalExpenses > 0 ? (item.currentAmount / totalExpenses) * 100 : 0;
       for (const cat of item.categoryBreakdown) {
         cat.percentOfTotal = item.currentAmount > 0 ? (cat.amount / item.currentAmount) * 100 : 0;
@@ -996,7 +946,7 @@ export class NotesToPLService {
     }
 
     // Sort by expenses descending
-    expensesByCountry.sort((a, b) => b.currentAmount - a.currentAmount);
+    expensesByCompany.sort((a, b) => b.currentAmount - a.currentAmount);
 
     // Build expense category totals
     const expenseCategoryTotals: CategoryBreakdownItem[] = [];
@@ -1009,21 +959,22 @@ export class NotesToPLService {
     }
     expenseCategoryTotals.sort((a, b) => b.amount - a.amount);
 
-    // Calculate net contribution by country
-    const netContributionByCountry: CountrySummary["netContributionByCountry"] = [];
+    // Calculate net contribution by company
+    const netContributionByCompany: CompanySummary["netContributionByCompany"] = [];
 
-    for (const [countryCode] of companiesByCountry) {
-      const revenueItem = revenueByCountry.find((r) => r.countryCode === countryCode);
-      const expenseItem = expensesByCountry.find((e) => e.countryCode === countryCode);
+    for (const company of companies) {
+      const revenueItem = revenueByCompany.find((r) => r.companyId === company.id);
+      const expenseItem = expensesByCompany.find((e) => e.companyId === company.id);
 
       const revenue = revenueItem?.currentAmount || 0;
       const expenses = expenseItem?.currentAmount || 0;
       const netContribution = revenue - expenses;
       const margin = revenue > 0 ? (netContribution / revenue) * 100 : 0;
 
-      netContributionByCountry.push({
-        countryCode,
-        countryName: this.getCountryName(countryCode),
+      netContributionByCompany.push({
+        companyId: company.id,
+        companyName: company.name,
+        countryCode: company.countryCode,
         revenue,
         expenses,
         netContribution,
@@ -1032,12 +983,12 @@ export class NotesToPLService {
     }
 
     // Sort by net contribution descending
-    netContributionByCountry.sort((a, b) => b.netContribution - a.netContribution);
+    netContributionByCompany.sort((a, b) => b.netContribution - a.netContribution);
 
     return {
-      revenueByCountry,
-      expensesByCountry,
-      netContributionByCountry,
+      revenueByCompany,
+      expensesByCompany,
+      netContributionByCompany,
       totalRevenue,
       totalExpenses,
       revenueCategoryTotals,

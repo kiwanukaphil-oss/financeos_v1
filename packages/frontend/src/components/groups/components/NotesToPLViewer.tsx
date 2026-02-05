@@ -54,11 +54,10 @@ interface CategoryBreakdownItem {
   percentOfTotal: number;
 }
 
-interface CountrySummaryItem {
-  countryCode: string;
-  countryName: string;
-  companyCount: number;
-  companies: { id: string; name: string }[];
+interface CompanySummaryItem {
+  companyId: string;
+  companyName: string;
+  countryCode: string | null;
   currentAmount: number;
   comparativeAmount?: number;
   variance?: number;
@@ -66,12 +65,13 @@ interface CountrySummaryItem {
   categoryBreakdown: CategoryBreakdownItem[];
 }
 
-interface CountrySummary {
-  revenueByCountry: CountrySummaryItem[];
-  expensesByCountry: CountrySummaryItem[];
-  netContributionByCountry: {
-    countryCode: string;
-    countryName: string;
+interface CompanySummary {
+  revenueByCompany: CompanySummaryItem[];
+  expensesByCompany: CompanySummaryItem[];
+  netContributionByCompany: {
+    companyId: string;
+    companyName: string;
+    countryCode: string | null;
     revenue: number;
     expenses: number;
     netContribution: number;
@@ -91,7 +91,7 @@ interface NotesToPLReport {
   consolidationGroupName?: string;
   companyName?: string;
   notes: PLNoteSection[];
-  countrySummary: CountrySummary;
+  companySummary: CompanySummary;
   generatedAt: string;
 }
 
@@ -113,7 +113,7 @@ export const NotesToPLViewer: React.FC<NotesToPLViewerProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [expandedNotes, setExpandedNotes] = useState<Set<number>>(new Set());
   const [expandedSubCategories, setExpandedSubCategories] = useState<Set<string>>(new Set());
-  const [showCountrySummary, setShowCountrySummary] = useState(true);
+  const [showCompanySummary, setShowCompanySummary] = useState(true);
 
   const hasComparative = !!comparativePeriodEnd;
 
@@ -295,45 +295,46 @@ export const NotesToPLViewer: React.FC<NotesToPLViewerProps> = ({
       }
     }
 
-    // Country Summary
+    // Company Summary
     wsData.push([]);
-    wsData.push(["GEOGRAPHIC SUMMARY"]);
+    wsData.push(["COMPANY SUMMARY"]);
     wsData.push([]);
 
-    // Revenue by Country
-    wsData.push(["Revenue by Country"]);
-    wsData.push(["Country", "Companies", "Revenue", "% of Total"]);
-    for (const item of report.countrySummary.revenueByCountry) {
+    // Revenue by Company
+    wsData.push(["Revenue by Company"]);
+    wsData.push(["Company", "Country", "Revenue", "% of Total"]);
+    for (const item of report.companySummary.revenueByCompany) {
       wsData.push([
-        item.countryName,
-        item.companyCount,
+        item.companyName,
+        item.countryCode || "-",
         item.currentAmount,
         `${item.percentOfTotal.toFixed(1)}%`,
       ]);
     }
-    wsData.push(["Total", "", report.countrySummary.totalRevenue, "100%"]);
+    wsData.push(["Total", "", report.companySummary.totalRevenue, "100%"]);
     wsData.push([]);
 
-    // Expenses by Country
-    wsData.push(["Expenses by Country"]);
-    wsData.push(["Country", "Companies", "Expenses", "% of Total"]);
-    for (const item of report.countrySummary.expensesByCountry) {
+    // Expenses by Company
+    wsData.push(["Expenses by Company"]);
+    wsData.push(["Company", "Country", "Expenses", "% of Total"]);
+    for (const item of report.companySummary.expensesByCompany) {
       wsData.push([
-        item.countryName,
-        item.companyCount,
+        item.companyName,
+        item.countryCode || "-",
         item.currentAmount,
         `${item.percentOfTotal.toFixed(1)}%`,
       ]);
     }
-    wsData.push(["Total", "", report.countrySummary.totalExpenses, "100%"]);
+    wsData.push(["Total", "", report.companySummary.totalExpenses, "100%"]);
     wsData.push([]);
 
-    // Net Contribution by Country
-    wsData.push(["Net Contribution by Country"]);
-    wsData.push(["Country", "Revenue", "Expenses", "Net Contribution", "Margin %"]);
-    for (const item of report.countrySummary.netContributionByCountry) {
+    // Net Contribution by Company
+    wsData.push(["Net Contribution by Company"]);
+    wsData.push(["Company", "Country", "Revenue", "Expenses", "Net Contribution", "Margin %"]);
+    for (const item of report.companySummary.netContributionByCompany) {
       wsData.push([
-        item.countryName,
+        item.companyName,
+        item.countryCode || "-",
         item.revenue,
         item.expenses,
         item.netContribution,
@@ -831,32 +832,32 @@ export const NotesToPLViewer: React.FC<NotesToPLViewerProps> = ({
           </div>
         )}
 
-        {/* Country Summary Section */}
-        {report.countrySummary && report.countrySummary.revenueByCountry.length > 0 && (
+        {/* Company Summary Section */}
+        {report.companySummary && report.companySummary.revenueByCompany.length > 0 && (
           <div className="mt-8">
             <div
               className="flex items-center justify-between cursor-pointer bg-green-50 border-2 border-green-200 rounded-lg px-4 py-3 mb-4"
-              onClick={() => setShowCountrySummary(!showCountrySummary)}
+              onClick={() => setShowCompanySummary(!showCompanySummary)}
             >
               <div className="flex items-center">
-                {showCountrySummary ? (
+                {showCompanySummary ? (
                   <ChevronDown className="w-5 h-5 text-green-600 mr-2" />
                 ) : (
                   <ChevronRight className="w-5 h-5 text-green-600 mr-2" />
                 )}
                 <Globe className="w-5 h-5 text-green-600 mr-2" />
                 <h3 className="text-lg font-bold text-green-800">
-                  GEOGRAPHIC SUMMARY
+                  COMPANY SUMMARY
                 </h3>
               </div>
             </div>
 
-            {showCountrySummary && (
+            {showCompanySummary && (
               <div className="space-y-6">
-                {/* Revenue by Country with Category Breakdown */}
+                {/* Revenue by Company with Category Breakdown */}
                 <div className="border rounded-lg overflow-hidden">
                   <div className="bg-blue-50 px-4 py-2 border-b">
-                    <h4 className="font-semibold text-blue-800">Revenue by Country</h4>
+                    <h4 className="font-semibold text-blue-800">Revenue by Company</h4>
                     <p className="text-xs text-blue-600">Breakdown by revenue type</p>
                   </div>
                   <div className="overflow-x-auto">
@@ -864,9 +865,9 @@ export const NotesToPLViewer: React.FC<NotesToPLViewerProps> = ({
                       <thead>
                         <tr className="bg-gray-50 border-b">
                           <th className="px-3 py-2 text-left text-sm font-semibold text-gray-600 sticky left-0 bg-gray-50">
-                            Country
+                            Company
                           </th>
-                          {report.countrySummary.revenueCategoryTotals?.map((cat, idx) => (
+                          {report.companySummary.revenueCategoryTotals?.map((cat, idx) => (
                             <th key={idx} className="px-3 py-2 text-right text-sm font-semibold text-gray-600 whitespace-nowrap">
                               {cat.category}
                             </th>
@@ -880,13 +881,15 @@ export const NotesToPLViewer: React.FC<NotesToPLViewerProps> = ({
                         </tr>
                       </thead>
                       <tbody>
-                        {report.countrySummary.revenueByCountry.map((item, idx) => (
+                        {report.companySummary.revenueByCompany.map((item, idx) => (
                           <tr key={idx} className="border-b hover:bg-gray-50">
                             <td className="px-3 py-2 text-sm sticky left-0 bg-white">
-                              <span className="font-medium">{item.countryName}</span>
-                              <span className="text-gray-400 text-xs ml-1">({item.countryCode})</span>
+                              <span className="font-medium">{item.companyName}</span>
+                              {item.countryCode && (
+                                <span className="text-gray-400 text-xs ml-1">({item.countryCode})</span>
+                              )}
                             </td>
-                            {report.countrySummary.revenueCategoryTotals?.map((catTotal, catIdx) => {
+                            {report.companySummary.revenueCategoryTotals?.map((catTotal, catIdx) => {
                               const catAmount = item.categoryBreakdown?.find(
                                 (c) => c.category === catTotal.category
                               )?.amount || 0;
@@ -908,13 +911,13 @@ export const NotesToPLViewer: React.FC<NotesToPLViewerProps> = ({
                       <tfoot>
                         <tr className="bg-blue-100 font-semibold">
                           <td className="px-3 py-2 text-sm sticky left-0 bg-blue-100">Total</td>
-                          {report.countrySummary.revenueCategoryTotals?.map((cat, idx) => (
+                          {report.companySummary.revenueCategoryTotals?.map((cat, idx) => (
                             <td key={idx} className="px-3 py-2 text-sm text-right font-mono">
                               {formatCurrency(cat.amount)}
                             </td>
                           ))}
                           <td className="px-3 py-2 text-sm text-right font-mono bg-blue-200">
-                            {formatCurrency(report.countrySummary.totalRevenue)}
+                            {formatCurrency(report.companySummary.totalRevenue)}
                           </td>
                           <td className="px-3 py-2 text-sm text-right font-mono">100%</td>
                         </tr>
@@ -923,10 +926,10 @@ export const NotesToPLViewer: React.FC<NotesToPLViewerProps> = ({
                   </div>
                 </div>
 
-                {/* Expenses by Country with Category Breakdown */}
+                {/* Expenses by Company with Category Breakdown */}
                 <div className="border rounded-lg overflow-hidden">
                   <div className="bg-red-50 px-4 py-2 border-b">
-                    <h4 className="font-semibold text-red-800">Expenses by Country</h4>
+                    <h4 className="font-semibold text-red-800">Expenses by Company</h4>
                     <p className="text-xs text-red-600">Breakdown by expense function</p>
                   </div>
                   <div className="overflow-x-auto">
@@ -934,9 +937,9 @@ export const NotesToPLViewer: React.FC<NotesToPLViewerProps> = ({
                       <thead>
                         <tr className="bg-gray-50 border-b">
                           <th className="px-3 py-2 text-left text-sm font-semibold text-gray-600 sticky left-0 bg-gray-50">
-                            Country
+                            Company
                           </th>
-                          {report.countrySummary.expenseCategoryTotals?.map((cat, idx) => (
+                          {report.companySummary.expenseCategoryTotals?.map((cat, idx) => (
                             <th key={idx} className="px-3 py-2 text-right text-sm font-semibold text-gray-600 whitespace-nowrap">
                               {getExpenseFunctionShortName(cat.category)}
                             </th>
@@ -950,13 +953,15 @@ export const NotesToPLViewer: React.FC<NotesToPLViewerProps> = ({
                         </tr>
                       </thead>
                       <tbody>
-                        {report.countrySummary.expensesByCountry.map((item, idx) => (
+                        {report.companySummary.expensesByCompany.map((item, idx) => (
                           <tr key={idx} className="border-b hover:bg-gray-50">
                             <td className="px-3 py-2 text-sm sticky left-0 bg-white">
-                              <span className="font-medium">{item.countryName}</span>
-                              <span className="text-gray-400 text-xs ml-1">({item.countryCode})</span>
+                              <span className="font-medium">{item.companyName}</span>
+                              {item.countryCode && (
+                                <span className="text-gray-400 text-xs ml-1">({item.countryCode})</span>
+                              )}
                             </td>
-                            {report.countrySummary.expenseCategoryTotals?.map((catTotal, catIdx) => {
+                            {report.companySummary.expenseCategoryTotals?.map((catTotal, catIdx) => {
                               const catAmount = item.categoryBreakdown?.find(
                                 (c) => c.category === catTotal.category
                               )?.amount || 0;
@@ -978,13 +983,13 @@ export const NotesToPLViewer: React.FC<NotesToPLViewerProps> = ({
                       <tfoot>
                         <tr className="bg-red-100 font-semibold">
                           <td className="px-3 py-2 text-sm sticky left-0 bg-red-100">Total</td>
-                          {report.countrySummary.expenseCategoryTotals?.map((cat, idx) => (
+                          {report.companySummary.expenseCategoryTotals?.map((cat, idx) => (
                             <td key={idx} className="px-3 py-2 text-sm text-right font-mono">
                               {formatCurrency(cat.amount)}
                             </td>
                           ))}
                           <td className="px-3 py-2 text-sm text-right font-mono bg-red-200">
-                            {formatCurrency(report.countrySummary.totalExpenses)}
+                            {formatCurrency(report.companySummary.totalExpenses)}
                           </td>
                           <td className="px-3 py-2 text-sm text-right font-mono">100%</td>
                         </tr>
@@ -993,17 +998,17 @@ export const NotesToPLViewer: React.FC<NotesToPLViewerProps> = ({
                   </div>
                 </div>
 
-                {/* Net Contribution by Country */}
+                {/* Net Contribution by Company */}
                 <div className="border rounded-lg overflow-hidden">
                   <div className="bg-green-50 px-4 py-2 border-b">
-                    <h4 className="font-semibold text-green-800">Net Contribution by Country</h4>
+                    <h4 className="font-semibold text-green-800">Net Contribution by Company</h4>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full">
                       <thead>
                         <tr className="bg-gray-50 border-b">
                           <th className="px-4 py-2 text-left text-sm font-semibold text-gray-600">
-                            Country
+                            Company
                           </th>
                           <th className="px-4 py-2 text-right text-sm font-semibold text-gray-600">
                             Revenue
@@ -1020,11 +1025,13 @@ export const NotesToPLViewer: React.FC<NotesToPLViewerProps> = ({
                         </tr>
                       </thead>
                       <tbody>
-                        {report.countrySummary.netContributionByCountry.map((item, idx) => (
+                        {report.companySummary.netContributionByCompany.map((item, idx) => (
                           <tr key={idx} className="border-b hover:bg-gray-50">
                             <td className="px-4 py-2 text-sm">
-                              <span className="font-medium">{item.countryName}</span>
-                              <span className="text-gray-400 ml-1">({item.countryCode})</span>
+                              <span className="font-medium">{item.companyName}</span>
+                              {item.countryCode && (
+                                <span className="text-gray-400 ml-1">({item.countryCode})</span>
+                              )}
                             </td>
                             <td className="px-4 py-2 text-sm text-right font-mono text-blue-600">
                               {formatCurrency(item.revenue)}
@@ -1053,36 +1060,36 @@ export const NotesToPLViewer: React.FC<NotesToPLViewerProps> = ({
                         <tr className="bg-green-50 font-semibold">
                           <td className="px-4 py-2 text-sm">Total</td>
                           <td className="px-4 py-2 text-sm text-right font-mono text-blue-700">
-                            {formatCurrency(report.countrySummary.totalRevenue)}
+                            {formatCurrency(report.companySummary.totalRevenue)}
                           </td>
                           <td className="px-4 py-2 text-sm text-right font-mono text-red-700">
-                            {formatCurrency(report.countrySummary.totalExpenses)}
+                            {formatCurrency(report.companySummary.totalExpenses)}
                           </td>
                           <td
                             className={`px-4 py-2 text-sm text-right font-mono ${
-                              report.countrySummary.totalRevenue - report.countrySummary.totalExpenses >= 0
+                              report.companySummary.totalRevenue - report.companySummary.totalExpenses >= 0
                                 ? "text-green-700"
                                 : "text-red-700"
                             }`}
                           >
                             {formatCurrency(
-                              report.countrySummary.totalRevenue - report.countrySummary.totalExpenses
+                              report.companySummary.totalRevenue - report.companySummary.totalExpenses
                             )}
                           </td>
                           <td
                             className={`px-4 py-2 text-sm text-right font-mono ${
-                              report.countrySummary.totalRevenue > 0 &&
-                              (report.countrySummary.totalRevenue - report.countrySummary.totalExpenses) /
-                                report.countrySummary.totalRevenue >=
+                              report.companySummary.totalRevenue > 0 &&
+                              (report.companySummary.totalRevenue - report.companySummary.totalExpenses) /
+                                report.companySummary.totalRevenue >=
                                 0
                                 ? "text-green-700"
                                 : "text-red-700"
                             }`}
                           >
-                            {report.countrySummary.totalRevenue > 0
+                            {report.companySummary.totalRevenue > 0
                               ? formatPercent(
-                                  ((report.countrySummary.totalRevenue - report.countrySummary.totalExpenses) /
-                                    report.countrySummary.totalRevenue) *
+                                  ((report.companySummary.totalRevenue - report.companySummary.totalExpenses) /
+                                    report.companySummary.totalRevenue) *
                                     100
                                 )
                               : "-"}
