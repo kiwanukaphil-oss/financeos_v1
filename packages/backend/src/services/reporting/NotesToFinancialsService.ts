@@ -523,11 +523,12 @@ export class NotesToFinancialsService {
       }
     }
 
-    // Format period for display
+    // Format period for display - use last day of month for balance sheet
     const formatPeriod = (period: string): string => {
       const [year, month] = period.split("-");
-      const date = new Date(parseInt(year), parseInt(month) - 1);
-      return date.toLocaleDateString("en-US", {
+      // Day 0 of next month = last day of current month
+      const lastDayOfMonth = new Date(parseInt(year), parseInt(month), 0);
+      return lastDayOfMonth.toLocaleDateString("en-US", {
         month: "long",
         day: "numeric",
         year: "numeric",
