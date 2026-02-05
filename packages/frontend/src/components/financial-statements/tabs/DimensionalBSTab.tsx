@@ -1,15 +1,17 @@
 // FILE: packages/frontend/src/components/financial-statements/tabs/DimensionalBSTab.tsx
 // Dimensional Balance Sheet Tab - BS by balanceSheetCategory tags
 
-import React from "react";
+import React, { useState } from "react";
 import {
   FileSpreadsheet,
   Download,
   RefreshCw,
   AlertTriangle,
+  FileText,
 } from "lucide-react";
 import { API_URL, getAuthHeaders } from "../../../services/api";
 import { StructuredBSViewer } from "../../groups/components/StructuredBSViewer";
+import { NotesToFinancialsViewer } from "../../groups/components/NotesToFinancialsViewer";
 import { DimensionalBSState } from "../FinancialStatementsPage";
 
 interface DimensionalBSTabProps {
@@ -30,6 +32,7 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
   onStateChange,
 }) => {
   const { periodEnd, comparativePeriodEnd, report, loading, error } = dimensionalBSState;
+  const [activeSubTab, setActiveSubTab] = useState<"bs" | "notes">("bs");
 
   const generateReport = async () => {
     if (!groupId && !companyId) {
@@ -219,8 +222,54 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
         </div>
       )}
 
+      {/* Sub-Tab Navigation - Only show when report exists */}
+      {report && (
+        <div className="bg-white rounded-lg shadow">
+          <div className="border-b border-gray-200">
+            <nav className="flex -mb-px">
+              <button
+                onClick={() => setActiveSubTab("bs")}
+                className={`px-6 py-3 text-sm font-medium border-b-2 ${
+                  activeSubTab === "bs"
+                    ? "border-blue-500 text-blue-600"
+                    : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+                }`}
+              >
+                <div className="flex items-center space-x-2">
+                  <FileSpreadsheet className="w-4 h-4" />
+                  <span>Balance Sheet</span>
+                </div>
+              </button>
+              <button
+                onClick={() => setActiveSubTab("notes")}
+                className={`px-6 py-3 text-sm font-medium border-b-2 ${
+                  activeSubTab === "notes"
+                    ? "border-blue-500 text-blue-600"
+                    : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+                }`}
+              >
+                <div className="flex items-center space-x-2">
+                  <FileText className="w-4 h-4" />
+                  <span>Notes to Financials</span>
+                </div>
+              </button>
+            </nav>
+          </div>
+        </div>
+      )}
+
       {/* Report Display */}
-      {report && <StructuredBSViewer dimensionalBS={report} />}
+      {report && activeSubTab === "bs" && <StructuredBSViewer dimensionalBS={report} />}
+
+      {/* Notes to Financials */}
+      {report && activeSubTab === "notes" && (
+        <NotesToFinancialsViewer
+          consolidationGroupId={entityType === "group" ? groupId : undefined}
+          companyId={entityType === "company" ? companyId : undefined}
+          periodEnd={periodEnd}
+          comparativePeriodEnd={comparativePeriodEnd || undefined}
+        />
+      )}
 
       {/* Help Section */}
       <div className="bg-blue-50 border-l-4 border-blue-400 p-4">

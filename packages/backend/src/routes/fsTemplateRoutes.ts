@@ -487,6 +487,71 @@ router.post("/dimensional-bs/category-accounts", authenticateUser, async (req: R
 });
 
 // =============================================================================
+// Notes to Financial Statements Routes
+// =============================================================================
+
+/**
+ * POST /api/fs-templates/notes-to-financials/generate
+ * Generate Notes to Financial Statements report
+ *
+ * Body:
+ * - consolidationGroupId or companyId (required)
+ * - periodEnd: YYYY-MM (required)
+ * - comparativePeriodEnd: YYYY-MM (optional)
+ * - includeZeroBalances: boolean (optional, default false)
+ */
+router.post("/notes-to-financials/generate", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const {
+      consolidationGroupId,
+      companyId,
+      periodEnd,
+      comparativePeriodEnd,
+      includeZeroBalances,
+    } = req.body;
+
+    if (!consolidationGroupId && !companyId) {
+      return res.status(400).json({
+        success: false,
+        message: "Either consolidationGroupId or companyId is required",
+      });
+    }
+
+    if (!periodEnd) {
+      return res.status(400).json({
+        success: false,
+        message: "periodEnd is required",
+      });
+    }
+
+    const { NotesToFinancialsService } = await import(
+      "../services/reporting/NotesToFinancialsService"
+    );
+    const service = new NotesToFinancialsService();
+
+    const report = await service.generateNotesToFinancials({
+      consolidationGroupId,
+      companyId,
+      periodEnd,
+      comparativePeriodEnd,
+      includeZeroBalances: includeZeroBalances ?? false,
+    });
+
+    res.json({
+      success: true,
+      report,
+    });
+  } catch (error: any) {
+    console.error("Error generating notes to financials:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to generate notes to financials",
+      error: process.env.NODE_ENV === "development" ? error.stack : undefined,
+    });
+  }
+});
+
+// =============================================================================
 // Cash Flow Statement Routes
 // =============================================================================
 

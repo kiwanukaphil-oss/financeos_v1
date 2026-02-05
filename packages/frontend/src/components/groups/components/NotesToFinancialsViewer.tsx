@@ -1,0 +1,572 @@
+// FILE: packages/frontend/src/components/groups/components/NotesToFinancialsViewer.tsx
+// Notes to the Financial Statements Viewer Component
+
+import React, { useState, useEffect } from "react";
+import {
+  FileText,
+  Download,
+  Printer,
+  ChevronDown,
+  ChevronRight,
+  AlertTriangle,
+  RefreshCw,
+} from "lucide-react";
+import { API_URL, getAuthHeaders } from "../../../services/api";
+import * as XLSX from "xlsx";
+
+interface NoteAccountDetail {
+  accountCode: string;
+  accountName: string;
+  currentBalance: number;
+  comparativeBalance?: number;
+  variance?: number;
+}
+
+interface NoteSection {
+  noteNumber: number;
+  title: string;
+  sectionType: "Assets" | "Liabilities" | "Equity";
+  subsection?: "Current" | "Non-Current";
+  narrative: string;
+  accounts: NoteAccountDetail[];
+  currentTotal: number;
+  comparativeTotal?: number;
+  variance?: number;
+}
+
+interface NotesToFinancialsReport {
+  reportTitle: string;
+  asAtDate: string;
+  comparativeDate?: string;
+  currency: string;
+  consolidationGroupName?: string;
+  companyName?: string;
+  notes: NoteSection[];
+  generatedAt: string;
+}
+
+interface NotesToFinancialsViewerProps {
+  consolidationGroupId?: string;
+  companyId?: string;
+  periodEnd: string;
+  comparativePeriodEnd?: string;
+}
+
+export const NotesToFinancialsViewer: React.FC<NotesToFinancialsViewerProps> = ({
+  consolidationGroupId,
+  companyId,
+  periodEnd,
+  comparativePeriodEnd,
+}) => {
+  const [report, setReport] = useState<NotesToFinancialsReport | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [expandedNotes, setExpandedNotes] = useState<Set<number>>(new Set());
+
+  const hasComparative = !!comparativePeriodEnd;
+
+  // Fetch notes on mount or when parameters change
+  useEffect(() => {
+    if (periodEnd && (consolidationGroupId || companyId)) {
+      fetchNotes();
+    }
+  }, [consolidationGroupId, companyId, periodEnd, comparativePeriodEnd]);
+
+  const fetchNotes = async () => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const response = await fetch(
+        `${API_URL}/api/fs-templates/notes-to-financials/generate`,
+        {
+          method: "POST",
+          headers: getAuthHeaders(),
+          body: JSON.stringify({
+            consolidationGroupId,
+            companyId,
+            periodEnd,
+            comparativePeriodEnd,
+            includeZeroBalances: false,
+          }),
+        }
+      );
+
+      const data = await response.json();
+      if (data.success) {
+        setReport(data.report);
+        // Expand all notes by default
+        const allNoteNumbers = new Set<number>(
+          data.report.notes.map((n: NoteSection) => n.noteNumber)
+        );
+        setExpandedNotes(allNoteNumbers);
+      } else {
+        setError(data.message || "Failed to generate notes");
+      }
+    } catch (err: any) {
+      setError(err.message || "Error generating notes");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const toggleNote = (noteNumber: number) => {
+    const newExpanded = new Set(expandedNotes);
+    if (newExpanded.has(noteNumber)) {
+      newExpanded.delete(noteNumber);
+    } else {
+      newExpanded.add(noteNumber);
+    }
+    setExpandedNotes(newExpanded);
+  };
+
+  const expandAll = () => {
+    if (report) {
+      setExpandedNotes(new Set(report.notes.map((n) => n.noteNumber)));
+    }
+  };
+
+  const collapseAll = () => {
+    setExpandedNotes(new Set());
+  };
+
+  const formatCurrency = (amount: number | undefined): string => {
+    if (amount === undefined || amount === null) return "-";
+    const currency = report?.currency || "USD";
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0,
+    }).format(amount);
+  };
+
+  const exportToExcel = () => {
+    if (!report) return;
+
+    const wb = XLSX.utils.book_new();
+    const wsData: any[][] = [];
+
+    // Header
+    wsData.push([report.reportTitle]);
+    wsData.push([`As at ${report.asAtDate}`]);
+    if (report.consolidationGroupName) {
+      wsData.push([`Group: ${report.consolidationGroupName}`]);
+    }
+    if (report.companyName) {
+      wsData.push([`Company: ${report.companyName}`]);
+    }
+    wsData.push([`Currency: ${report.currency}`]);
+    wsData.push([]); // Empty row
+
+    // Group notes by section
+    const assetNotes = report.notes.filter((n) => n.sectionType === "Assets");
+    const liabilityNotes = report.notes.filter(
+      (n) => n.sectionType === "Liabilities"
+    );
+    const equityNotes = report.notes.filter((n) => n.sectionType === "Equity");
+
+    // Process each section
+    const processSection = (
+      sectionName: string,
+      notes: NoteSection[]
+    ) => {
+      if (notes.length === 0) return;
+
+      wsData.push([]);
+      wsData.push([sectionName.toUpperCase()]);
+      wsData.push([]);
+
+      for (const note of notes) {
+        // Note header
+        wsData.push([`Note ${note.noteNumber}: ${note.title}`]);
+        wsData.push([note.narrative]);
+        wsData.push([]);
+
+        // Column headers
+        const headers = ["Account Code", "Account Name", "Current"];
+        if (hasComparative) {
+          headers.push("Comparative", "Variance");
+        }
+        wsData.push(headers);
+
+        // Account rows
+        for (const account of note.accounts) {
+          const row = [
+            account.accountCode,
+            account.accountName,
+            account.currentBalance,
+          ];
+          if (hasComparative) {
+            row.push(account.comparativeBalance || 0, account.variance || 0);
+          }
+          wsData.push(row);
+        }
+
+        // Total row
+        const totalRow = ["", "TOTAL", note.currentTotal];
+        if (hasComparative) {
+          totalRow.push(note.comparativeTotal || 0, note.variance || 0);
+        }
+        wsData.push(totalRow);
+        wsData.push([]);
+      }
+    };
+
+    processSection("ASSETS", assetNotes);
+    processSection("LIABILITIES", liabilityNotes);
+    processSection("EQUITY", equityNotes);
+
+    const ws = XLSX.utils.aoa_to_sheet(wsData);
+    XLSX.utils.book_append_sheet(wb, ws, "Notes to FS");
+
+    // Generate filename
+    const entityName =
+      report.consolidationGroupName || report.companyName || "Entity";
+    const filename = `Notes_to_FS_${entityName}_${periodEnd}.xlsx`;
+
+    XLSX.writeFile(wb, filename);
+  };
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  // Loading state
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <RefreshCw className="w-8 h-8 animate-spin text-blue-500 mr-3" />
+        <span className="text-gray-600">Generating Notes to Financial Statements...</span>
+      </div>
+    );
+  }
+
+  // Error state
+  if (error) {
+    return (
+      <div className="text-center py-12">
+        <AlertTriangle className="w-12 h-12 text-red-500 mx-auto mb-4" />
+        <p className="text-red-600 mb-4">{error}</p>
+        <button
+          onClick={fetchNotes}
+          className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+        >
+          Try Again
+        </button>
+      </div>
+    );
+  }
+
+  // No data state
+  if (!report) {
+    return (
+      <div className="text-center py-12">
+        <FileText className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+        <p className="text-gray-600 mb-4">No notes generated yet</p>
+        <button
+          onClick={fetchNotes}
+          className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+        >
+          Generate Notes
+        </button>
+      </div>
+    );
+  }
+
+  // Group notes by section
+  const assetNotes = report.notes.filter((n) => n.sectionType === "Assets");
+  const liabilityNotes = report.notes.filter(
+    (n) => n.sectionType === "Liabilities"
+  );
+  const equityNotes = report.notes.filter((n) => n.sectionType === "Equity");
+
+  const renderNoteSection = (note: NoteSection) => {
+    const isExpanded = expandedNotes.has(note.noteNumber);
+
+    return (
+      <div key={note.noteNumber} className="mb-6 border rounded-lg overflow-hidden">
+        {/* Note Header */}
+        <div
+          className="flex items-center justify-between px-4 py-3 bg-gray-100 cursor-pointer hover:bg-gray-200"
+          onClick={() => toggleNote(note.noteNumber)}
+        >
+          <div className="flex items-center">
+            {isExpanded ? (
+              <ChevronDown className="w-5 h-5 text-gray-500 mr-2" />
+            ) : (
+              <ChevronRight className="w-5 h-5 text-gray-500 mr-2" />
+            )}
+            <span className="font-semibold text-gray-800">
+              Note {note.noteNumber}: {note.title}
+            </span>
+            {note.subsection && (
+              <span className="ml-2 text-sm text-gray-500">
+                ({note.subsection})
+              </span>
+            )}
+          </div>
+          <span className="font-mono font-semibold text-gray-700">
+            {formatCurrency(note.currentTotal)}
+          </span>
+        </div>
+
+        {/* Note Content (expanded) */}
+        {isExpanded && (
+          <div className="p-4">
+            {/* Narrative */}
+            <p className="text-sm text-gray-600 mb-4 italic">{note.narrative}</p>
+
+            {/* Accounts Table */}
+            {note.accounts.length > 0 ? (
+              <table className="w-full border-collapse">
+                <thead>
+                  <tr className="bg-gray-50 border-b">
+                    <th className="px-3 py-2 text-left text-sm font-semibold text-gray-600">
+                      Account Code
+                    </th>
+                    <th className="px-3 py-2 text-left text-sm font-semibold text-gray-600">
+                      Account Name
+                    </th>
+                    <th className="px-3 py-2 text-right text-sm font-semibold text-gray-600">
+                      Current
+                    </th>
+                    {hasComparative && (
+                      <>
+                        <th className="px-3 py-2 text-right text-sm font-semibold text-gray-600">
+                          Comparative
+                        </th>
+                        <th className="px-3 py-2 text-right text-sm font-semibold text-gray-600">
+                          Variance
+                        </th>
+                      </>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {note.accounts.map((account, idx) => (
+                    <tr key={idx} className="border-b hover:bg-gray-50">
+                      <td className="px-3 py-2 text-sm font-mono">
+                        {account.accountCode}
+                      </td>
+                      <td className="px-3 py-2 text-sm">{account.accountName}</td>
+                      <td className="px-3 py-2 text-sm text-right font-mono">
+                        {formatCurrency(account.currentBalance)}
+                      </td>
+                      {hasComparative && (
+                        <>
+                          <td className="px-3 py-2 text-sm text-right font-mono text-gray-600">
+                            {formatCurrency(account.comparativeBalance)}
+                          </td>
+                          <td
+                            className={`px-3 py-2 text-sm text-right font-mono ${
+                              (account.variance || 0) > 0
+                                ? "text-green-600"
+                                : (account.variance || 0) < 0
+                                ? "text-red-600"
+                                : ""
+                            }`}
+                          >
+                            {formatCurrency(account.variance)}
+                          </td>
+                        </>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-gray-100 font-semibold">
+                    <td colSpan={2} className="px-3 py-2 text-sm text-right">
+                      Total:
+                    </td>
+                    <td className="px-3 py-2 text-sm text-right font-mono">
+                      {formatCurrency(note.currentTotal)}
+                    </td>
+                    {hasComparative && (
+                      <>
+                        <td className="px-3 py-2 text-sm text-right font-mono text-gray-600">
+                          {formatCurrency(note.comparativeTotal)}
+                        </td>
+                        <td
+                          className={`px-3 py-2 text-sm text-right font-mono ${
+                            (note.variance || 0) > 0
+                              ? "text-green-600"
+                              : (note.variance || 0) < 0
+                              ? "text-red-600"
+                              : ""
+                          }`}
+                        >
+                          {formatCurrency(note.variance)}
+                        </td>
+                      </>
+                    )}
+                  </tr>
+                </tfoot>
+              </table>
+            ) : (
+              <p className="text-sm text-gray-500 italic">
+                No accounts in this category.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="bg-white rounded-lg shadow-sm print:shadow-none">
+      {/* Report Header */}
+      <div className="border-b px-6 py-4 print:border-none">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-xl font-bold text-gray-800">
+              {report.reportTitle}
+            </h2>
+            <p className="text-sm text-gray-600">As at {report.asAtDate}</p>
+            {report.consolidationGroupName && (
+              <p className="text-sm text-gray-600">
+                Group: {report.consolidationGroupName}
+              </p>
+            )}
+            {report.companyName && (
+              <p className="text-sm text-gray-600">
+                Company: {report.companyName}
+              </p>
+            )}
+            <p className="text-sm text-gray-500">Currency: {report.currency}</p>
+          </div>
+          <div className="flex items-center space-x-2 print:hidden">
+            <button
+              onClick={expandAll}
+              className="px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100 rounded"
+            >
+              Expand All
+            </button>
+            <button
+              onClick={collapseAll}
+              className="px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100 rounded"
+            >
+              Collapse All
+            </button>
+            <button
+              onClick={exportToExcel}
+              className="flex items-center px-3 py-1.5 text-sm bg-green-600 text-white rounded hover:bg-green-700"
+            >
+              <Download className="w-4 h-4 mr-1" />
+              Excel
+            </button>
+            <button
+              onClick={handlePrint}
+              className="flex items-center px-3 py-1.5 text-sm bg-gray-600 text-white rounded hover:bg-gray-700"
+            >
+              <Printer className="w-4 h-4 mr-1" />
+              Print
+            </button>
+            <button
+              onClick={fetchNotes}
+              className="flex items-center px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700"
+            >
+              <RefreshCw className="w-4 h-4 mr-1" />
+              Refresh
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Notes Content */}
+      <div className="p-6">
+        {/* Assets Section */}
+        {assetNotes.length > 0 && (
+          <div className="mb-8">
+            <h3 className="text-lg font-bold text-blue-800 border-b-2 border-blue-200 pb-2 mb-4">
+              ASSETS
+            </h3>
+            {assetNotes
+              .filter((n) => n.subsection === "Current")
+              .length > 0 && (
+              <div className="mb-4">
+                <h4 className="text-md font-semibold text-blue-700 mb-2">
+                  Current Assets
+                </h4>
+                {assetNotes
+                  .filter((n) => n.subsection === "Current")
+                  .map(renderNoteSection)}
+              </div>
+            )}
+            {assetNotes
+              .filter((n) => n.subsection === "Non-Current")
+              .length > 0 && (
+              <div>
+                <h4 className="text-md font-semibold text-blue-700 mb-2">
+                  Non-Current Assets
+                </h4>
+                {assetNotes
+                  .filter((n) => n.subsection === "Non-Current")
+                  .map(renderNoteSection)}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Liabilities Section */}
+        {liabilityNotes.length > 0 && (
+          <div className="mb-8">
+            <h3 className="text-lg font-bold text-green-800 border-b-2 border-green-200 pb-2 mb-4">
+              LIABILITIES
+            </h3>
+            {liabilityNotes
+              .filter((n) => n.subsection === "Current")
+              .length > 0 && (
+              <div className="mb-4">
+                <h4 className="text-md font-semibold text-green-700 mb-2">
+                  Current Liabilities
+                </h4>
+                {liabilityNotes
+                  .filter((n) => n.subsection === "Current")
+                  .map(renderNoteSection)}
+              </div>
+            )}
+            {liabilityNotes
+              .filter((n) => n.subsection === "Non-Current")
+              .length > 0 && (
+              <div>
+                <h4 className="text-md font-semibold text-green-700 mb-2">
+                  Non-Current Liabilities
+                </h4>
+                {liabilityNotes
+                  .filter((n) => n.subsection === "Non-Current")
+                  .map(renderNoteSection)}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Equity Section */}
+        {equityNotes.length > 0 && (
+          <div className="mb-8">
+            <h3 className="text-lg font-bold text-purple-800 border-b-2 border-purple-200 pb-2 mb-4">
+              EQUITY
+            </h3>
+            {equityNotes.map(renderNoteSection)}
+          </div>
+        )}
+
+        {/* No notes message */}
+        {report.notes.length === 0 && (
+          <div className="text-center py-8">
+            <FileText className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+            <p className="text-gray-600">
+              No notes with balances found for this period.
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* Footer */}
+      <div className="border-t px-6 py-3 text-xs text-gray-500 print:hidden">
+        Generated: {new Date(report.generatedAt).toLocaleString()}
+      </div>
+    </div>
+  );
+};
