@@ -98,6 +98,22 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
     return date.toLocaleDateString("en-US", { month: "long", year: "numeric" });
   };
 
+  // Calculate previous year same period (e.g., 2025-12 -> 2024-12)
+  const getPreviousYearSamePeriod = (period: string): string => {
+    const [year, month] = period.split("-");
+    return `${parseInt(year) - 1}-${month}`;
+  };
+
+  // Handle period change - auto-set comparative to previous year
+  const handlePeriodChange = (newPeriod: string) => {
+    const previousYearPeriod = getPreviousYearSamePeriod(newPeriod);
+    onStateChange({
+      ...dimensionalBSState,
+      periodEnd: newPeriod,
+      comparativePeriodEnd: previousYearPeriod,
+    });
+  };
+
   return (
     <div className="space-y-6">
       {/* Configuration Panel */}
@@ -124,12 +140,7 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
             <input
               type="month"
               value={periodEnd}
-              onChange={(e) =>
-                onStateChange({
-                  ...dimensionalBSState,
-                  periodEnd: e.target.value,
-                })
-              }
+              onChange={(e) => handlePeriodChange(e.target.value)}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
             <p className="text-xs text-gray-500 mt-1">
