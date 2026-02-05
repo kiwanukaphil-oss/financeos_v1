@@ -12,12 +12,14 @@ import {
   ChevronRight,
   Info,
   Lock,
+  FileText,
 } from "lucide-react";
 import { API_URL, getAuthHeaders } from "../../../services/api";
 import { formatCurrency } from "../../../utils/currencyUtils";
 import { YearEndCloseModal } from "../modals/YearEndCloseModal";
 import { DimensionalPLState } from "../FinancialStatementsPage";
 import { PeriodSelector } from "../../common/PeriodSelector";
+import { NotesToPLViewer } from "../../groups/components/NotesToPLViewer";
 
 interface DimensionalPLTabProps {
   entityType: "group" | "company";
@@ -113,6 +115,10 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
 
   // Local state for modal (not persisted)
   const [isYearEndModalOpen, setIsYearEndModalOpen] = useState(false);
+  // Sub-tab state for P&L vs Notes view
+  const [activeSubTab, setActiveSubTab] = useState<"pl" | "notes">("pl");
+  // Key to force Notes refresh when P&L is regenerated
+  const [notesKey, setNotesKey] = useState(0);
 
   const handleGenerate = async () => {
     if (!groupId && !companyId) {
@@ -152,6 +158,8 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
           report: data.report,
           loading: false,
         });
+        // Increment key to refresh Notes when P&L is regenerated
+        setNotesKey((prev) => prev + 1);
         if (data.report.validation.warnings.length > 0) {
           console.warn("Report warnings:", data.report.validation.warnings);
         }
@@ -542,8 +550,45 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
         )}
       </div>
 
-      {/* Report Display */}
+      {/* Sub-Tab Navigation - Only show when report exists */}
       {report && (
+        <div className="bg-white rounded-lg shadow mb-6">
+          <div className="border-b border-gray-200">
+            <nav className="flex -mb-px">
+              <button
+                onClick={() => setActiveSubTab("pl")}
+                className={`px-6 py-3 text-sm font-medium border-b-2 ${
+                  activeSubTab === "pl"
+                    ? "border-blue-500 text-blue-600"
+                    : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+                }`}
+              >
+                <div className="flex items-center space-x-2">
+                  <TrendingUp className="w-4 h-4" />
+                  <span>Income Statement</span>
+                </div>
+              </button>
+              <button
+                onClick={() => setActiveSubTab("notes")}
+                className={`px-6 py-3 text-sm font-medium border-b-2 ${
+                  activeSubTab === "notes"
+                    ? "border-blue-500 text-blue-600"
+                    : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+                }`}
+              >
+                <div className="flex items-center space-x-2">
+                  <FileText className="w-4 h-4" />
+                  <span>Notes to Financials</span>
+                </div>
+              </button>
+            </nav>
+          </div>
+        </div>
+      )}
+
+      {/* Report Display - Both components stay mounted, toggle visibility */}
+      {report && (
+        <div className={activeSubTab === "pl" ? "" : "hidden"}>
         <div className="bg-white rounded-lg shadow p-6">
           {/* Header */}
           <div className="mb-6 pb-4 border-b">
@@ -819,6 +864,20 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
               </div>
             </div>
           )}
+        </div>
+        </div>
+      )}
+
+      {/* Notes to Financials - Persists when switching tabs, refreshes when P&L regenerated */}
+      {report && (
+        <div className={activeSubTab === "notes" ? "" : "hidden"}>
+          <NotesToPLViewer
+            key={notesKey}
+            consolidationGroupId={entityType === "group" ? groupId : undefined}
+            companyId={entityType === "company" ? companyId : undefined}
+            periodEnd={period}
+            comparativePeriodEnd={comparativePeriod || undefined}
+          />
         </div>
       )}
 
