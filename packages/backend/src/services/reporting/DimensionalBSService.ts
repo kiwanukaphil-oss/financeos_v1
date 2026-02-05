@@ -117,6 +117,20 @@ export interface UnclassifiedAccount {
 }
 
 /**
+ * Details of accounts within a specific balance sheet category (for drill-down)
+ */
+export interface CategoryAccountDetail {
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  companyId: string;
+  companyName: string;
+  currentBalance: number;
+  comparativeBalance?: number;
+  variance?: number;
+}
+
+/**
  * Standard balance sheet categories aligned with IFRS/IAS 1
  */
 const CURRENT_ASSET_CATEGORIES = [
@@ -1697,5 +1711,202 @@ export class DimensionalBSService {
     );
 
     return unclassifiedAccounts;
+  }
+
+  /**
+   * Get accounts within a specific balance sheet category (for drill-down modal)
+   * Returns individual account details with current and comparative balances
+   */
+  async getAccountsByCategory(
+    request: {
+      consolidationGroupId?: string;
+      companyId?: string;
+      periodEnd: string;
+      comparativePeriodEnd?: string;
+    },
+    accountType: "Assets" | "Liabilities",
+    balanceSheetCategory: string
+  ): Promise<CategoryAccountDetail[]> {
+    console.log(
+      `\n   🔍 Fetching accounts for category: ${balanceSheetCategory} (${accountType})...`
+    );
+
+    let companies: Company[] = [];
+
+    // Helper to get period end date
+    const getPeriodEndDate = (period: string): string => {
+      const [year, month] = period.split("-");
+      return `${period}-${new Date(parseInt(year), parseInt(month), 0).getDate()}`;
+    };
+
+    const periodEndDate = getPeriodEndDate(request.periodEnd);
+    const comparativePeriodEndDate = request.comparativePeriodEnd
+      ? getPeriodEndDate(request.comparativePeriodEnd)
+      : null;
+
+    // Get companies
+    if (request.consolidationGroupId) {
+      const group = await prisma.consolidationGroup.findUnique({
+        where: { id: request.consolidationGroupId },
+        include: {
+          parentCompany: true,
+          members: {
+            where: { memberStatus: "active" },
+            include: { company: true },
+          },
+        },
+      });
+
+      if (!group) throw new Error("Consolidation group not found");
+
+      companies.push(group.parentCompany);
+      for (const member of group.members) {
+        companies.push(member.company);
+      }
+    } else if (request.companyId) {
+      const company = await prisma.company.findUnique({
+        where: { id: request.companyId },
+      });
+      if (!company) throw new Error("Company not found");
+      companies.push(company);
+    }
+
+    const categoryAccounts: CategoryAccountDetail[] = [];
+
+    for (const company of companies) {
+      // Query current period balances
+      const currentQuery = `
+        SELECT
+          a.id as "accountId",
+          a."accountCode",
+          a."accountName",
+          '${company.id}' as "companyId",
+          '${company.name}' as "companyName",
+          SUM(COALESCE(tl."debitAmountFunctional", 0))::TEXT as debit,
+          SUM(COALESCE(tl."creditAmountFunctional", 0))::TEXT as credit
+        FROM accounts a
+        JOIN transaction_lines tl ON tl."accountId" = a.id
+        JOIN financial_transactions ft ON tl."transactionId" = ft.id
+        WHERE ft."companyId" = '${company.id}'
+          AND ft."transactionDate" <= '${periodEndDate}'
+          AND ft."isPosted" = true
+          AND a."accountType" = '${accountType}'
+          AND a."isIntercompany" = false
+          AND a."balanceSheetCategory" = '${balanceSheetCategory}'
+        GROUP BY a.id, a."accountCode", a."accountName"
+        HAVING SUM(COALESCE(tl."debitAmountFunctional", 0)) + SUM(COALESCE(tl."creditAmountFunctional", 0)) > 0
+        ORDER BY a."accountCode"
+      `;
+
+      const currentResults: Array<{
+        accountId: string;
+        accountCode: string;
+        accountName: string;
+        companyId: string;
+        companyName: string;
+        debit: string;
+        credit: string;
+      }> = await prisma.$queryRawUnsafe(currentQuery);
+
+      // Query comparative period balances if requested
+      let comparativeMap = new Map<string, number>();
+      if (comparativePeriodEndDate) {
+        const comparativeQuery = `
+          SELECT
+            a.id as "accountId",
+            SUM(COALESCE(tl."debitAmountFunctional", 0))::TEXT as debit,
+            SUM(COALESCE(tl."creditAmountFunctional", 0))::TEXT as credit
+          FROM accounts a
+          JOIN transaction_lines tl ON tl."accountId" = a.id
+          JOIN financial_transactions ft ON tl."transactionId" = ft.id
+          WHERE ft."companyId" = '${company.id}'
+            AND ft."transactionDate" <= '${comparativePeriodEndDate}'
+            AND ft."isPosted" = true
+            AND a."accountType" = '${accountType}'
+            AND a."isIntercompany" = false
+            AND a."balanceSheetCategory" = '${balanceSheetCategory}'
+          GROUP BY a.id
+        `;
+
+        const comparativeResults: Array<{
+          accountId: string;
+          debit: string;
+          credit: string;
+        }> = await prisma.$queryRawUnsafe(comparativeQuery);
+
+        const normalBalance = accountType === "Assets" ? "debit" : "credit";
+        for (const row of comparativeResults) {
+          const debit = parseFloat(row.debit);
+          const credit = parseFloat(row.credit);
+          const balance = this.calculateNetBalance(debit, credit, normalBalance);
+          comparativeMap.set(row.accountId, balance);
+        }
+      }
+
+      // Process results
+      const normalBalance = accountType === "Assets" ? "debit" : "credit";
+      for (const row of currentResults) {
+        const debit = parseFloat(row.debit);
+        const credit = parseFloat(row.credit);
+        const currentBalance = this.calculateNetBalance(debit, credit, normalBalance);
+
+        if (Math.abs(currentBalance) > 0.01 || comparativeMap.has(row.accountId)) {
+          const comparativeBalance = comparativeMap.get(row.accountId);
+          const variance = comparativeBalance !== undefined
+            ? currentBalance - comparativeBalance
+            : undefined;
+
+          categoryAccounts.push({
+            accountId: row.accountId,
+            accountCode: row.accountCode,
+            accountName: row.accountName,
+            companyId: row.companyId,
+            companyName: row.companyName,
+            currentBalance,
+            comparativeBalance,
+            variance,
+          });
+        }
+      }
+
+      // Also include accounts that only exist in comparative period
+      if (comparativePeriodEndDate) {
+        const existingAccountIds = new Set(currentResults.map(r => r.accountId));
+        for (const [accountId, comparativeBalance] of comparativeMap) {
+          if (!existingAccountIds.has(accountId) && Math.abs(comparativeBalance) > 0.01) {
+            // Fetch account details
+            const account = await prisma.account.findUnique({
+              where: { id: accountId },
+              select: { accountCode: true, accountName: true },
+            });
+            if (account) {
+              categoryAccounts.push({
+                accountId,
+                accountCode: account.accountCode,
+                accountName: account.accountName,
+                companyId: company.id,
+                companyName: company.name,
+                currentBalance: 0,
+                comparativeBalance,
+                variance: -comparativeBalance,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // Sort by company name, then account code
+    categoryAccounts.sort((a, b) => {
+      const companyCompare = a.companyName.localeCompare(b.companyName);
+      if (companyCompare !== 0) return companyCompare;
+      return a.accountCode.localeCompare(b.accountCode);
+    });
+
+    console.log(
+      `      ✅ Found ${categoryAccounts.length} accounts in category "${balanceSheetCategory}"`
+    );
+
+    return categoryAccounts;
   }
 }

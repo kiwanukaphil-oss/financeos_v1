@@ -411,6 +411,81 @@ router.post("/dimensional-bs/unclassified", authenticateUser, async (req: Reques
   }
 });
 
+/**
+ * POST /api/fs-templates/dimensional-bs/category-accounts
+ * Get accounts within a specific balance sheet category (for drill-down)
+ */
+router.post("/dimensional-bs/category-accounts", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const {
+      consolidationGroupId,
+      companyId,
+      periodEnd,
+      comparativePeriodEnd,
+      accountType,
+      balanceSheetCategory,
+    } = req.body;
+
+    // Validation
+    if (!consolidationGroupId && !companyId) {
+      return res.status(400).json({
+        success: false,
+        message: "Either consolidationGroupId or companyId is required",
+      });
+    }
+
+    if (!periodEnd) {
+      return res.status(400).json({
+        success: false,
+        message: "periodEnd is required (format: YYYY-MM)",
+      });
+    }
+
+    if (!accountType || !["Assets", "Liabilities"].includes(accountType)) {
+      return res.status(400).json({
+        success: false,
+        message: "accountType must be one of: Assets, Liabilities",
+      });
+    }
+
+    if (!balanceSheetCategory) {
+      return res.status(400).json({
+        success: false,
+        message: "balanceSheetCategory is required",
+      });
+    }
+
+    // Get accounts by category
+    const { DimensionalBSService } = await import("../services/reporting/DimensionalBSService");
+    const service = new DimensionalBSService();
+
+    const accounts = await service.getAccountsByCategory(
+      {
+        consolidationGroupId,
+        companyId,
+        periodEnd,
+        comparativePeriodEnd,
+      },
+      accountType,
+      balanceSheetCategory
+    );
+
+    res.json({
+      success: true,
+      accounts,
+      count: accounts.length,
+      category: balanceSheetCategory,
+    });
+  } catch (error: any) {
+    console.error("Error fetching category accounts:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to fetch category accounts",
+      error: process.env.NODE_ENV === "development" ? error.stack : undefined,
+    });
+  }
+});
+
 // =============================================================================
 // Cash Flow Statement Routes
 // =============================================================================
