@@ -2,7 +2,7 @@
 // Structured Balance Sheet Display Component - IFRS/IAS 1 Format
 
 import React, { useState } from "react";
-import { AlertTriangle, CheckCircle, Search, X, Download } from "lucide-react";
+import { AlertTriangle, CheckCircle, Search, X, Download, ChevronRight, ChevronDown } from "lucide-react";
 import { API_URL, getAuthHeaders } from "../../../services/api";
 import * as XLSX from "xlsx";
 
@@ -20,15 +20,22 @@ interface UnclassifiedAccount {
   companyName: string;
 }
 
-interface CategoryAccountDetail {
-  accountId: string;
-  accountCode: string;
-  accountName: string;
+interface CategoryCompanyBreakdown {
   companyId: string;
   companyName: string;
+  originalCurrency: string;
+  originalBalance: number;
+  exchangeRate: number;
+  translatedBalance: number;
+}
+
+interface CategoryAccountDetail {
+  accountCode: string;
+  accountName: string;
   currentBalance: number;
   comparativeBalance?: number;
   variance?: number;
+  companyBreakdown: CategoryCompanyBreakdown[];
 }
 
 export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
@@ -49,6 +56,7 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
   const [selectedAccountType, setSelectedAccountType] = useState<"Assets" | "Liabilities" | null>(null);
   const [categoryAccounts, setCategoryAccounts] = useState<CategoryAccountDetail[]>([]);
   const [loadingCategory, setLoadingCategory] = useState(false);
+  const [expandedAccounts, setExpandedAccounts] = useState<Set<string>>(new Set());
 
   if (!dimensionalBS) {
     return (
@@ -115,6 +123,7 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
     setSelectedAccountType(accountType);
     setSelectedCategory(category);
     setShowCategoryModal(true);
+    setExpandedAccounts(new Set()); // Reset expanded state
 
     try {
       const response = await fetch(
@@ -1128,16 +1137,17 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
                 <>
                   <div className="mb-4">
                     <p className="text-sm text-gray-600">
-                      {categoryAccounts.length} account(s) in {selectedCategory}
+                      {categoryAccounts.length} consolidated account(s) in {selectedCategory}
+                    </p>
+                    <p className="text-xs text-gray-500 mt-1">
+                      Click on an account to expand company breakdown
                     </p>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full border-collapse">
                       <thead>
                         <tr className="bg-gray-100 border-b">
-                          <th className="px-4 py-2 text-left text-sm font-semibold">
-                            Company
-                          </th>
+                          <th className="px-4 py-2 text-left text-sm font-semibold w-8"></th>
                           <th className="px-4 py-2 text-left text-sm font-semibold">
                             Account Code
                           </th>
@@ -1160,36 +1170,96 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
                         </tr>
                       </thead>
                       <tbody>
-                        {categoryAccounts.map((account, idx) => (
-                          <tr key={idx} className="border-b hover:bg-gray-50">
-                            <td className="px-4 py-2 text-sm">
-                              {account.companyName}
-                            </td>
-                            <td className="px-4 py-2 text-sm font-mono">
-                              {account.accountCode}
-                            </td>
-                            <td className="px-4 py-2 text-sm">
-                              {account.accountName}
-                            </td>
-                            <td className="px-4 py-2 text-sm text-right font-mono font-semibold">
-                              {formatCurrency(account.currentBalance)}
-                            </td>
-                            {hasComparative && (
-                              <>
-                                <td className="px-4 py-2 text-sm text-right font-mono text-gray-600">
-                                  {formatCurrency(account.comparativeBalance)}
+                        {categoryAccounts.map((account, idx) => {
+                          const isExpanded = expandedAccounts.has(account.accountCode);
+                          const hasBreakdown = account.companyBreakdown && account.companyBreakdown.length > 0;
+
+                          return (
+                            <React.Fragment key={idx}>
+                              {/* Main Account Row */}
+                              <tr
+                                className={`border-b hover:bg-gray-50 ${hasBreakdown ? 'cursor-pointer' : ''}`}
+                                onClick={() => {
+                                  if (hasBreakdown) {
+                                    const newExpanded = new Set(expandedAccounts);
+                                    if (isExpanded) {
+                                      newExpanded.delete(account.accountCode);
+                                    } else {
+                                      newExpanded.add(account.accountCode);
+                                    }
+                                    setExpandedAccounts(newExpanded);
+                                  }
+                                }}
+                              >
+                                <td className="px-4 py-2 text-sm">
+                                  {hasBreakdown ? (
+                                    isExpanded ? (
+                                      <ChevronDown className="w-4 h-4 text-gray-500" />
+                                    ) : (
+                                      <ChevronRight className="w-4 h-4 text-gray-500" />
+                                    )
+                                  ) : null}
                                 </td>
-                                <td className={`px-4 py-2 text-sm text-right font-mono ${(account.variance || 0) > 0 ? 'text-green-600' : (account.variance || 0) < 0 ? 'text-red-600' : ''}`}>
-                                  {account.variance !== undefined ? formatCurrency(account.variance) : '-'}
+                                <td className="px-4 py-2 text-sm font-mono font-medium">
+                                  {account.accountCode}
                                 </td>
-                              </>
-                            )}
-                          </tr>
-                        ))}
+                                <td className="px-4 py-2 text-sm">
+                                  {account.accountName}
+                                </td>
+                                <td className="px-4 py-2 text-sm text-right font-mono font-semibold">
+                                  {formatCurrency(account.currentBalance)}
+                                </td>
+                                {hasComparative && (
+                                  <>
+                                    <td className="px-4 py-2 text-sm text-right font-mono text-gray-600">
+                                      {formatCurrency(account.comparativeBalance)}
+                                    </td>
+                                    <td className={`px-4 py-2 text-sm text-right font-mono ${(account.variance || 0) > 0 ? 'text-green-600' : (account.variance || 0) < 0 ? 'text-red-600' : ''}`}>
+                                      {account.variance !== undefined ? formatCurrency(account.variance) : '-'}
+                                    </td>
+                                  </>
+                                )}
+                              </tr>
+
+                              {/* Company Breakdown Rows (when expanded) */}
+                              {isExpanded && account.companyBreakdown.map((company, cIdx) => (
+                                <tr key={`${idx}-${cIdx}`} className="bg-blue-50 border-b">
+                                  <td className="px-4 py-1"></td>
+                                  <td className="px-4 py-1 text-xs text-gray-500 pl-8" colSpan={2}>
+                                    <span className="font-medium">{company.companyName}</span>
+                                    <span className="text-gray-400 ml-2">
+                                      ({company.originalCurrency}) @ {company.exchangeRate.toFixed(4)}
+                                    </span>
+                                    {company.originalCurrency !== currency && (
+                                      <span className="text-gray-400 ml-2">
+                                        Original: {new Intl.NumberFormat("en-US", {
+                                          style: "currency",
+                                          currency: company.originalCurrency,
+                                          minimumFractionDigits: 0,
+                                          maximumFractionDigits: 0,
+                                        }).format(company.originalBalance)}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="px-4 py-1 text-xs text-right font-mono text-gray-600">
+                                    {formatCurrency(company.translatedBalance)}
+                                  </td>
+                                  {hasComparative && (
+                                    <>
+                                      <td className="px-4 py-1 text-xs text-right font-mono text-gray-400">-</td>
+                                      <td className="px-4 py-1 text-xs text-right font-mono text-gray-400">-</td>
+                                    </>
+                                  )}
+                                </tr>
+                              ))}
+                            </React.Fragment>
+                          );
+                        })}
                       </tbody>
                       <tfoot>
                         <tr className="bg-gray-100 font-bold">
-                          <td colSpan={3} className="px-4 py-2 text-sm text-right">
+                          <td></td>
+                          <td colSpan={2} className="px-4 py-2 text-sm text-right">
                             Total:
                           </td>
                           <td className="px-4 py-2 text-sm text-right font-mono">
