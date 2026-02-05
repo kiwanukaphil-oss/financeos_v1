@@ -1729,8 +1729,8 @@ export class DimensionalBSService {
 
   /**
    * Get accounts within a specific balance sheet category (for drill-down modal)
-   * Uses ConsolidatedTrialBalanceService to match TB structure exactly
-   * Returns consolidated accounts with company breakdown for FX translation visibility
+   * OPTIMIZED: Direct category-filtered SQL query instead of full TB generation
+   * Returns consolidated accounts WITHOUT company breakdown for faster loading
    */
   async getAccountsByCategory(
     request: {
@@ -1761,151 +1761,227 @@ export class DimensionalBSService {
       throw new Error("Either consolidationGroupId or companyId is required");
     }
 
-    // Use ConsolidatedTrialBalanceService for group consolidation
-    const tbService = new ConsolidatedTrialBalanceService();
+    // Get consolidation group with companies
+    const group = await prisma.consolidationGroup.findUnique({
+      where: { id: request.consolidationGroupId },
+      include: {
+        parentCompany: true,
+        members: {
+          where: { memberStatus: "active" },
+          include: { company: true },
+        },
+      },
+    });
 
-    // Generate current period TB
-    const currentTB = await tbService.generateConsolidatedTB(
-      request.consolidationGroupId,
-      request.periodEnd
+    if (!group) throw new Error("Consolidation group not found");
+
+    const consolidationCurrency = group.consolidationCurrency;
+    const allCompanies = [
+      group.parentCompany,
+      ...group.members.map((m) => m.company),
+    ];
+
+    // Helper to get period end date
+    const getPeriodEndDate = (period: string): string => {
+      const [year, month] = period.split("-");
+      return `${period}-${new Date(parseInt(year), parseInt(month), 0).getDate()}`;
+    };
+
+    const periodEndDate = getPeriodEndDate(request.periodEnd);
+    const comparativePeriodEndDate = request.comparativePeriodEnd
+      ? getPeriodEndDate(request.comparativePeriodEnd)
+      : null;
+
+    // Get exchange rates for FX translation
+    const closingRates = await this.getExchangeRates(
+      request.periodEnd,
+      consolidationCurrency,
+      "closing"
     );
 
-    // Generate comparative period TB if requested
-    let comparativeTB: any = null;
+    let comparativeClosingRates: GlobalExchangeRate[] = [];
     if (request.comparativePeriodEnd) {
-      comparativeTB = await tbService.generateConsolidatedTB(
-        request.consolidationGroupId,
-        request.comparativePeriodEnd
+      comparativeClosingRates = await this.getExchangeRates(
+        request.comparativePeriodEnd,
+        consolidationCurrency,
+        "closing"
       );
     }
 
-    // Build a map of comparative balances by account code
-    const comparativeMap = new Map<string, number>();
-    if (comparativeTB) {
-      for (const entry of comparativeTB.trialBalance) {
-        comparativeMap.set(entry.accountCode, entry.netBalance);
+    // Map to accumulate consolidated balances by account code
+    const accountMap = new Map<string, {
+      accountCode: string;
+      accountName: string;
+      currentDebit: number;
+      currentCredit: number;
+      comparativeDebit: number;
+      comparativeCredit: number;
+    }>();
+
+    // Query each company and accumulate (with FX translation)
+    for (const company of allCompanies) {
+      // Current period query - direct category filter
+      const currentQuery = `
+        SELECT
+          a."accountCode",
+          a."accountName",
+          SUM(COALESCE(tl."debitAmountFunctional", 0))::TEXT as debit,
+          SUM(COALESCE(tl."creditAmountFunctional", 0))::TEXT as credit
+        FROM accounts a
+        JOIN transaction_lines tl ON tl."accountId" = a.id
+        JOIN financial_transactions ft ON tl."transactionId" = ft.id
+        WHERE ft."companyId" = '${company.id}'
+          AND ft."transactionDate" <= '${periodEndDate}'
+          AND ft."isPosted" = true
+          AND ft."status" = 'POSTED'
+          AND a."accountType" = '${accountType}'
+          AND a."isIntercompany" = false
+          AND a."balanceSheetCategory" = '${balanceSheetCategory}'
+        GROUP BY a."accountCode", a."accountName"
+      `;
+
+      const currentResults: Array<{
+        accountCode: string;
+        accountName: string;
+        debit: string;
+        credit: string;
+      }> = await prisma.$queryRawUnsafe(currentQuery);
+
+      // Apply FX translation and accumulate
+      for (const row of currentResults) {
+        const debit = parseFloat(row.debit) || 0;
+        const credit = parseFloat(row.credit) || 0;
+
+        // Translate to consolidation currency
+        const translated = this.translateBalanceClosingRate(
+          { debit, credit },
+          company.functionalCurrency,
+          consolidationCurrency,
+          closingRates,
+          request.periodEnd
+        );
+
+        const existing = accountMap.get(row.accountCode);
+        if (existing) {
+          existing.currentDebit += translated.debit;
+          existing.currentCredit += translated.credit;
+        } else {
+          accountMap.set(row.accountCode, {
+            accountCode: row.accountCode,
+            accountName: row.accountName,
+            currentDebit: translated.debit,
+            currentCredit: translated.credit,
+            comparativeDebit: 0,
+            comparativeCredit: 0,
+          });
+        }
+      }
+
+      // Comparative period query if requested
+      if (comparativePeriodEndDate) {
+        const comparativeQuery = `
+          SELECT
+            a."accountCode",
+            a."accountName",
+            SUM(COALESCE(tl."debitAmountFunctional", 0))::TEXT as debit,
+            SUM(COALESCE(tl."creditAmountFunctional", 0))::TEXT as credit
+          FROM accounts a
+          JOIN transaction_lines tl ON tl."accountId" = a.id
+          JOIN financial_transactions ft ON tl."transactionId" = ft.id
+          WHERE ft."companyId" = '${company.id}'
+            AND ft."transactionDate" <= '${comparativePeriodEndDate}'
+            AND ft."isPosted" = true
+            AND ft."status" = 'POSTED'
+            AND a."accountType" = '${accountType}'
+            AND a."isIntercompany" = false
+            AND a."balanceSheetCategory" = '${balanceSheetCategory}'
+          GROUP BY a."accountCode", a."accountName"
+        `;
+
+        const comparativeResults: Array<{
+          accountCode: string;
+          accountName: string;
+          debit: string;
+          credit: string;
+        }> = await prisma.$queryRawUnsafe(comparativeQuery);
+
+        for (const row of comparativeResults) {
+          const debit = parseFloat(row.debit) || 0;
+          const credit = parseFloat(row.credit) || 0;
+
+          // Translate to consolidation currency
+          const translated = this.translateBalanceClosingRate(
+            { debit, credit },
+            company.functionalCurrency,
+            consolidationCurrency,
+            comparativeClosingRates,
+            request.comparativePeriodEnd!
+          );
+
+          const existing = accountMap.get(row.accountCode);
+          if (existing) {
+            existing.comparativeDebit += translated.debit;
+            existing.comparativeCredit += translated.credit;
+          } else {
+            accountMap.set(row.accountCode, {
+              accountCode: row.accountCode,
+              accountName: row.accountName,
+              currentDebit: 0,
+              currentCredit: 0,
+              comparativeDebit: translated.debit,
+              comparativeCredit: translated.credit,
+            });
+          }
+        }
       }
     }
 
-    // Get account codes and their balanceSheetCategory from the database
-    const accountCategories = await this.getAccountCategoriesForGroup(
-      request.consolidationGroupId
-    );
+    // Convert map to array with calculated balances
+    const normalBalance = accountType === "Assets" ? "debit" : "credit";
+    const categoryAccounts: CategoryAccountDetail[] = [];
 
-    // Filter TB entries by accountType and balanceSheetCategory
-    const filteredAccounts: CategoryAccountDetail[] = [];
+    for (const [, account] of accountMap) {
+      const currentBalance = this.calculateNetBalance(
+        account.currentDebit,
+        account.currentCredit,
+        normalBalance
+      );
 
-    for (const entry of currentTB.trialBalance) {
-      // Skip eliminated accounts
-      if (entry.isEliminated) continue;
-
-      // Look up the balanceSheetCategory for this account code
-      const accountInfo = accountCategories.get(entry.accountCode);
-      if (!accountInfo) continue;
-
-      // Filter by accountType and balanceSheetCategory
-      if (accountInfo.accountType !== accountType) continue;
-      if (accountInfo.balanceSheetCategory !== balanceSheetCategory) continue;
-
-      // Calculate balance using BS convention (Assets: debit-credit, Liabilities: credit-debit)
-      const currentBalance = accountType === "Assets"
-        ? entry.debitBalance - entry.creditBalance
-        : entry.creditBalance - entry.debitBalance;
-
-      // Get comparative balance
-      const comparativeNetBalance = comparativeMap.get(entry.accountCode);
       let comparativeBalance: number | undefined;
-      if (comparativeNetBalance !== undefined) {
-        // Apply same sign convention for comparative
-        const comparativeEntry = comparativeTB?.trialBalance.find(
-          (e: ConsolidatedTBEntry) => e.accountCode === entry.accountCode
+      if (comparativePeriodEndDate) {
+        comparativeBalance = this.calculateNetBalance(
+          account.comparativeDebit,
+          account.comparativeCredit,
+          normalBalance
         );
-        if (comparativeEntry) {
-          comparativeBalance = accountType === "Assets"
-            ? comparativeEntry.debitBalance - comparativeEntry.creditBalance
-            : comparativeEntry.creditBalance - comparativeEntry.debitBalance;
-        }
       }
 
-      // Skip zero balances (unless there's a comparative balance)
-      if (Math.abs(currentBalance) < 0.01 && (comparativeBalance === undefined || Math.abs(comparativeBalance) < 0.01)) {
+      // Skip zero balances
+      if (Math.abs(currentBalance) < 0.01 &&
+          (comparativeBalance === undefined || Math.abs(comparativeBalance) < 0.01)) {
         continue;
       }
 
-      // Build company breakdown from TB data
-      const companyBreakdown: CategoryCompanyBreakdown[] = entry.companyBreakdown.map(
-        (cb: CompanyAccountBalance) => {
-          // Calculate original balance (debit - credit for assets, credit - debit for liabilities)
-          const originalBalance = accountType === "Assets"
-            ? cb.originalDebit - cb.originalCredit
-            : cb.originalCredit - cb.originalDebit;
-
-          // Calculate translated balance
-          const translatedBalance = accountType === "Assets"
-            ? cb.translatedDebit - cb.translatedCredit
-            : cb.translatedCredit - cb.translatedDebit;
-
-          return {
-            companyId: cb.companyId,
-            companyName: cb.companyName,
-            originalCurrency: cb.originalCurrency,
-            originalBalance,
-            exchangeRate: cb.exchangeRate,
-            translatedBalance,
-          };
-        }
-      ).filter((cb: CategoryCompanyBreakdown) => Math.abs(cb.translatedBalance) > 0.01);
-
-      filteredAccounts.push({
-        accountCode: entry.accountCode,
-        accountName: entry.accountName,
+      categoryAccounts.push({
+        accountCode: account.accountCode,
+        accountName: account.accountName,
         currentBalance,
         comparativeBalance,
         variance: comparativeBalance !== undefined
           ? currentBalance - comparativeBalance
           : undefined,
-        companyBreakdown,
+        companyBreakdown: [], // Simplified - no company breakdown for performance
       });
     }
 
-    // Also include accounts that only exist in comparative period
-    if (comparativeTB) {
-      const currentAccountCodes = new Set(filteredAccounts.map(a => a.accountCode));
-
-      for (const entry of comparativeTB.trialBalance) {
-        if (entry.isEliminated) continue;
-        if (currentAccountCodes.has(entry.accountCode)) continue;
-
-        const accountInfo = accountCategories.get(entry.accountCode);
-        if (!accountInfo) continue;
-        if (accountInfo.accountType !== accountType) continue;
-        if (accountInfo.balanceSheetCategory !== balanceSheetCategory) continue;
-
-        const comparativeBalance = accountType === "Assets"
-          ? entry.debitBalance - entry.creditBalance
-          : entry.creditBalance - entry.debitBalance;
-
-        if (Math.abs(comparativeBalance) < 0.01) continue;
-
-        filteredAccounts.push({
-          accountCode: entry.accountCode,
-          accountName: entry.accountName,
-          currentBalance: 0,
-          comparativeBalance,
-          variance: -comparativeBalance,
-          companyBreakdown: [], // No current period breakdown
-        });
-      }
-    }
-
     // Sort by account code
-    filteredAccounts.sort((a, b) => a.accountCode.localeCompare(b.accountCode));
+    categoryAccounts.sort((a, b) => a.accountCode.localeCompare(b.accountCode));
 
     console.log(
-      `      ✅ Found ${filteredAccounts.length} consolidated accounts in category "${balanceSheetCategory}"`
+      `      ✅ Found ${categoryAccounts.length} consolidated accounts in category "${balanceSheetCategory}"`
     );
 
-    return filteredAccounts;
+    return categoryAccounts;
   }
 
   /**

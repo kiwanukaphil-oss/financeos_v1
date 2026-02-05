@@ -20,6 +20,13 @@ interface UnclassifiedAccount {
   companyName: string;
 }
 
+interface CategoryAccountDetail {
+  accountCode: string;
+  accountName: string;
+  currentBalance: number;
+  comparativeBalance?: number;
+  variance?: number;
+}
 
 export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
   dimensionalBS,
@@ -32,6 +39,13 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
     UnclassifiedAccount[]
   >([]);
   const [loadingUnclassified, setLoadingUnclassified] = useState(false);
+
+  // Category drill-down modal state
+  const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [selectedAccountType, setSelectedAccountType] = useState<"Assets" | "Liabilities" | null>(null);
+  const [categoryAccounts, setCategoryAccounts] = useState<CategoryAccountDetail[]>([]);
+  const [loadingCategory, setLoadingCategory] = useState(false);
 
   if (!dimensionalBS) {
     return (
@@ -87,6 +101,47 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
       console.error("Error fetching unclassified accounts:", error);
     } finally {
       setLoadingUnclassified(false);
+    }
+  };
+
+  const fetchCategoryAccounts = async (
+    accountType: "Assets" | "Liabilities",
+    category: string
+  ) => {
+    setLoadingCategory(true);
+    setSelectedAccountType(accountType);
+    setSelectedCategory(category);
+    setShowCategoryModal(true);
+
+    try {
+      const response = await fetch(
+        `${API_URL}/api/fs-templates/dimensional-bs/category-accounts`,
+        {
+          method: "POST",
+          headers: getAuthHeaders(),
+          body: JSON.stringify({
+            consolidationGroupId: dimensionalBS.consolidationGroupId,
+            companyId: dimensionalBS.companyId,
+            periodEnd: dimensionalBS.periodEnd,
+            comparativePeriodEnd: dimensionalBS.comparativePeriodEnd,
+            accountType,
+            balanceSheetCategory: category,
+          }),
+        }
+      );
+
+      const data = await response.json();
+      if (data.success) {
+        setCategoryAccounts(data.accounts);
+      } else {
+        console.error("Failed to fetch category accounts:", data.message);
+        setCategoryAccounts([]);
+      }
+    } catch (error) {
+      console.error("Error fetching category accounts:", error);
+      setCategoryAccounts([]);
+    } finally {
+      setLoadingCategory(false);
     }
   };
 
@@ -365,8 +420,12 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
               </td>
             </tr>
             {currentAssets.lineItems.map((item: any, idx: number) => (
-              <tr key={idx} className="border-b hover:bg-gray-50">
-                <td className="px-8 py-2 text-gray-700">
+              <tr
+                key={idx}
+                className="border-b hover:bg-blue-50 cursor-pointer"
+                onClick={() => fetchCategoryAccounts("Assets", item.categoryValue)}
+              >
+                <td className="px-8 py-2 text-gray-700 hover:text-blue-600">
                   {item.categoryValue}
                 </td>
                 <td className="px-4 py-2 text-right font-mono">
@@ -434,8 +493,12 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
               </td>
             </tr>
             {nonCurrentAssets.lineItems.map((item: any, idx: number) => (
-              <tr key={idx} className="border-b hover:bg-gray-50">
-                <td className="px-8 py-2 text-gray-700">
+              <tr
+                key={idx}
+                className="border-b hover:bg-blue-50 cursor-pointer"
+                onClick={() => fetchCategoryAccounts("Assets", item.categoryValue)}
+              >
+                <td className="px-8 py-2 text-gray-700 hover:text-blue-600">
                   {item.categoryValue}
                 </td>
                 <td className="px-4 py-2 text-right font-mono">
@@ -542,8 +605,12 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
               </td>
             </tr>
             {currentLiabilities.lineItems.map((item: any, idx: number) => (
-              <tr key={idx} className="border-b hover:bg-gray-50">
-                <td className="px-8 py-2 text-gray-700">
+              <tr
+                key={idx}
+                className="border-b hover:bg-green-50 cursor-pointer"
+                onClick={() => fetchCategoryAccounts("Liabilities", item.categoryValue)}
+              >
+                <td className="px-8 py-2 text-gray-700 hover:text-green-600">
                   {item.categoryValue}
                 </td>
                 <td className="px-4 py-2 text-right font-mono">
@@ -611,8 +678,12 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
               </td>
             </tr>
             {nonCurrentLiabilities.lineItems.map((item: any, idx: number) => (
-              <tr key={idx} className="border-b hover:bg-gray-50">
-                <td className="px-8 py-2 text-gray-700">
+              <tr
+                key={idx}
+                className="border-b hover:bg-green-50 cursor-pointer"
+                onClick={() => fetchCategoryAccounts("Liabilities", item.categoryValue)}
+              >
+                <td className="px-8 py-2 text-gray-700 hover:text-green-600">
                   {item.categoryValue}
                 </td>
                 <td className="px-4 py-2 text-right font-mono">
@@ -1018,6 +1089,144 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
             <div className="flex items-center justify-end p-6 border-t bg-gray-50">
               <button
                 onClick={() => setShowUnclassifiedModal(false)}
+                className="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Category Accounts Modal */}
+      {showCategoryModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg shadow-xl max-w-4xl w-full mx-4 max-h-[90vh] flex flex-col">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between p-6 border-b">
+              <h3 className="text-xl font-bold">
+                {selectedCategory} - Account Details
+              </h3>
+              <button
+                onClick={() => setShowCategoryModal(false)}
+                className="text-gray-400 hover:text-gray-600"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="flex-1 overflow-y-auto p-6">
+              {loadingCategory ? (
+                <div className="text-center py-8">
+                  <p className="text-gray-600">Loading accounts...</p>
+                </div>
+              ) : categoryAccounts.length === 0 ? (
+                <div className="text-center py-8">
+                  <p className="text-gray-600">No accounts found for this category.</p>
+                </div>
+              ) : (
+                <>
+                  <div className="mb-4">
+                    <p className="text-sm text-gray-600">
+                      {categoryAccounts.length} account(s) in {selectedCategory}
+                    </p>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse">
+                      <thead>
+                        <tr className="bg-gray-100 border-b">
+                          <th className="px-4 py-2 text-left text-sm font-semibold">
+                            Account Code
+                          </th>
+                          <th className="px-4 py-2 text-left text-sm font-semibold">
+                            Account Name
+                          </th>
+                          <th className="px-4 py-2 text-right text-sm font-semibold">
+                            Current
+                          </th>
+                          {hasComparative && (
+                            <>
+                              <th className="px-4 py-2 text-right text-sm font-semibold">
+                                Comparative
+                              </th>
+                              <th className="px-4 py-2 text-right text-sm font-semibold">
+                                Variance
+                              </th>
+                            </>
+                          )}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {categoryAccounts.map((account, idx) => (
+                          <tr key={idx} className="border-b hover:bg-gray-50">
+                            <td className="px-4 py-2 text-sm font-mono font-medium">
+                              {account.accountCode}
+                            </td>
+                            <td className="px-4 py-2 text-sm">
+                              {account.accountName}
+                            </td>
+                            <td className="px-4 py-2 text-sm text-right font-mono font-semibold">
+                              {formatCurrency(account.currentBalance)}
+                            </td>
+                            {hasComparative && (
+                              <>
+                                <td className="px-4 py-2 text-sm text-right font-mono text-gray-600">
+                                  {formatCurrency(account.comparativeBalance)}
+                                </td>
+                                <td className={`px-4 py-2 text-sm text-right font-mono ${(account.variance || 0) > 0 ? 'text-green-600' : (account.variance || 0) < 0 ? 'text-red-600' : ''}`}>
+                                  {account.variance !== undefined ? formatCurrency(account.variance) : '-'}
+                                </td>
+                              </>
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-gray-100 font-bold">
+                          <td colSpan={2} className="px-4 py-2 text-sm text-right">
+                            Total:
+                          </td>
+                          <td className="px-4 py-2 text-sm text-right font-mono">
+                            {formatCurrency(
+                              categoryAccounts.reduce(
+                                (sum, acc) => sum + acc.currentBalance,
+                                0
+                              )
+                            )}
+                          </td>
+                          {hasComparative && (
+                            <>
+                              <td className="px-4 py-2 text-sm text-right font-mono text-gray-600">
+                                {formatCurrency(
+                                  categoryAccounts.reduce(
+                                    (sum, acc) => sum + (acc.comparativeBalance || 0),
+                                    0
+                                  )
+                                )}
+                              </td>
+                              <td className="px-4 py-2 text-sm text-right font-mono">
+                                {formatCurrency(
+                                  categoryAccounts.reduce(
+                                    (sum, acc) => sum + (acc.variance || 0),
+                                    0
+                                  )
+                                )}
+                              </td>
+                            </>
+                          )}
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="flex items-center justify-end p-6 border-t bg-gray-50">
+              <button
+                onClick={() => setShowCategoryModal(false)}
                 className="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700"
               >
                 Close
