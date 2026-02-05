@@ -60,7 +60,9 @@
       "Bash(timeout 15 npm run dev:*)",
       "Bash(npm run type-check:*)",
       "Bash(ls:*)",
-      "Bash(git rm:*)"
+      "Bash(git rm:*)",
+      "Bash(PGPASSWORD=postgres psql:*)",
+      "Bash(Select-Object -First 20)"
     ],
     "deny": [],
     "ask": []

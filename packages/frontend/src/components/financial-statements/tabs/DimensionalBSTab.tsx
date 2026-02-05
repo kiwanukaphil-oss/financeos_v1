@@ -33,6 +33,8 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
 }) => {
   const { periodEnd, comparativePeriodEnd, report, loading, error } = dimensionalBSState;
   const [activeSubTab, setActiveSubTab] = useState<"bs" | "notes">("bs");
+  // Key to force Notes refresh when BS is regenerated
+  const [notesKey, setNotesKey] = useState(0);
 
   const generateReport = async () => {
     if (!groupId && !companyId) {
@@ -73,6 +75,8 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
           error: null,
           loading: false,
         });
+        // Increment key to refresh Notes when BS is regenerated
+        setNotesKey((prev) => prev + 1);
       } else {
         onStateChange({
           ...dimensionalBSState,
@@ -269,17 +273,24 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
         </div>
       )}
 
-      {/* Report Display */}
-      {report && activeSubTab === "bs" && <StructuredBSViewer dimensionalBS={report} />}
+      {/* Report Display - Both components stay mounted, toggle visibility */}
+      {report && (
+        <div className={activeSubTab === "bs" ? "" : "hidden"}>
+          <StructuredBSViewer dimensionalBS={report} />
+        </div>
+      )}
 
-      {/* Notes to Financials */}
-      {report && activeSubTab === "notes" && (
-        <NotesToFinancialsViewer
-          consolidationGroupId={entityType === "group" ? groupId : undefined}
-          companyId={entityType === "company" ? companyId : undefined}
-          periodEnd={periodEnd}
-          comparativePeriodEnd={comparativePeriodEnd || undefined}
-        />
+      {/* Notes to Financials - Persists when switching tabs, refreshes when BS regenerated */}
+      {report && (
+        <div className={activeSubTab === "notes" ? "" : "hidden"}>
+          <NotesToFinancialsViewer
+            key={notesKey}
+            consolidationGroupId={entityType === "group" ? groupId : undefined}
+            companyId={entityType === "company" ? companyId : undefined}
+            periodEnd={periodEnd}
+            comparativePeriodEnd={comparativePeriodEnd || undefined}
+          />
+        </div>
       )}
 
       {/* Help Section */}
