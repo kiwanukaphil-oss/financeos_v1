@@ -670,6 +670,7 @@ export class ConsolidatedTrialBalanceService {
         transaction: {
           transactionDate: dateFilter as any,
           isPosted: true,
+          status: 'POSTED',
         },
       },
     });
@@ -857,6 +858,7 @@ export class ConsolidatedTrialBalanceService {
           WHERE ft."companyId" = ${company.id}
             AND ft."transactionDate" <= ${priorYearEndStr}
             AND ft."isPosted" = true
+            AND ft."status" = 'POSTED'
             AND a."isActive" = true
             AND a."accountType" != 'Retained Earnings'
             AND (
@@ -875,6 +877,7 @@ export class ConsolidatedTrialBalanceService {
           WHERE ft."companyId" = ${company.id}
             AND ft."transactionDate" <= ${priorYearEndStr}
             AND ft."isPosted" = true
+            AND ft."status" = 'POSTED'
             AND a."isActive" = true
             AND a."accountType" != 'Retained Earnings'
             AND (
@@ -1242,6 +1245,7 @@ export class ConsolidatedTrialBalanceService {
               lte: monthEnd,
             },
             isPosted: true,
+            status: 'POSTED',
           },
         },
       });

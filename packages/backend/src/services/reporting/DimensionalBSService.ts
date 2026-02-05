@@ -965,6 +965,7 @@ export class DimensionalBSService {
       WHERE ft."companyId" = '${companyId}'
         AND ft."transactionDate" <= '${periodEndDate}'
         AND ft."isPosted" = true
+        AND ft."status" = 'POSTED'
         AND a."accountType" = '${accountType}'
         AND a."isIntercompany" = false
       GROUP BY a."balanceSheetCategory", a."financialStatementCategory"
@@ -1678,6 +1679,7 @@ export class DimensionalBSService {
         WHERE ft."companyId" = '${company.id}'
           AND ft."transactionDate" <= '${periodEndDate}'
           AND ft."isPosted" = true
+        AND ft."status" = 'POSTED'
           AND a."accountType" = '${accountType}'
           AND a."isIntercompany" = false
           AND a."balanceSheetCategory" IS NULL
@@ -1993,6 +1995,7 @@ export class DimensionalBSService {
       WHERE ft."companyId" = '${companyId}'
         AND ft."transactionDate" <= '${periodEndDate}'
         AND ft."isPosted" = true
+        AND ft."status" = 'POSTED'
         AND a."accountType" = '${accountType}'
         AND a."isIntercompany" = false
         AND a."balanceSheetCategory" = '${balanceSheetCategory}'
@@ -2023,6 +2026,7 @@ export class DimensionalBSService {
         WHERE ft."companyId" = '${companyId}'
           AND ft."transactionDate" <= '${comparativePeriodEndDate}'
           AND ft."isPosted" = true
+        AND ft."status" = 'POSTED'
           AND a."accountType" = '${accountType}'
           AND a."isIntercompany" = false
           AND a."balanceSheetCategory" = '${balanceSheetCategory}'

@@ -887,6 +887,7 @@ export class DimensionalPLService {
         AND ft."transactionDate" >= '${periodStart}'
         AND ft."transactionDate" <= '${periodEndDate}'
         AND ft."isPosted" = true
+        AND ft."status" = 'POSTED'
         AND ${accountTypeFilter}
         AND a."isIntercompany" = false
       GROUP BY "dimensionValue", month
@@ -980,6 +981,7 @@ export class DimensionalPLService {
             AND ft."transactionDate" >= '${periodStart}'
             AND ft."transactionDate" <= '${periodEndDate}'
             AND ft."isPosted" = true
+        AND ft."status" = 'POSTED'
             AND a."accountType" = 'Revenue'
             AND a."isIntercompany" = false
         `;
@@ -1009,6 +1011,7 @@ export class DimensionalPLService {
             AND ft."transactionDate" >= '${periodStart}'
             AND ft."transactionDate" <= '${periodEndDate}'
             AND ft."isPosted" = true
+        AND ft."status" = 'POSTED'
             AND (a."accountType" = 'Expense' OR a."accountType" = 'Cost of Revenue')
             AND a."isIntercompany" = false
         `;
@@ -1041,6 +1044,7 @@ export class DimensionalPLService {
           AND ft."transactionDate" >= ${periodStart}
           AND ft."transactionDate" <= ${periodEndDate}
           AND ft."isPosted" = true
+        AND ft."status" = 'POSTED'
           AND a."accountType" = 'Revenue'
       `;
 
@@ -1054,6 +1058,7 @@ export class DimensionalPLService {
           AND ft."transactionDate" >= ${periodStart}
           AND ft."transactionDate" <= ${periodEndDate}
           AND ft."isPosted" = true
+        AND ft."status" = 'POSTED'
           AND (a."accountType" = 'Expense' OR a."accountType" = 'Cost of Revenue')
       `;
 
@@ -1163,6 +1168,7 @@ export class DimensionalPLService {
           AND ft."transactionDate" >= '${periodStart}'
           AND ft."transactionDate" <= '${periodEndDate}'
           AND ft."isPosted" = true
+        AND ft."status" = 'POSTED'
           AND ${accountTypeFilter}
           AND a."isIntercompany" = false
         GROUP BY ${dimensionField}::TEXT
@@ -1203,6 +1209,7 @@ export class DimensionalPLService {
           AND ft."transactionDate" >= '${periodStart}'
           AND ft."transactionDate" <= '${periodEndDate}'
           AND ft."isPosted" = true
+        AND ft."status" = 'POSTED'
           AND ${accountTypeFilter}
           AND a."isIntercompany" = false
           AND ${dimensionField} IS NULL

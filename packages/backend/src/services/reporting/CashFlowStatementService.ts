@@ -646,6 +646,7 @@ export class CashFlowStatementService {
       WHERE ft."companyId" = ${companyId}
         AND ft."transactionDate" <= ${periodEndDate}
         AND ft."isPosted" = true
+          AND ft."status" = 'POSTED'
         AND a."balanceSheetCategory" = ${balanceSheetCategory}
         AND a."isIntercompany" = false
     `;
@@ -682,6 +683,7 @@ export class CashFlowStatementService {
           AND ft."transactionDate" >= ${periodStart}
           AND ft."transactionDate" <= ${periodEnd}
           AND ft."isPosted" = true
+          AND ft."status" = 'POSTED'
           AND tl."expenseFunction"::TEXT = ${expenseFunction}
           AND a."isIntercompany" = false
       `;
