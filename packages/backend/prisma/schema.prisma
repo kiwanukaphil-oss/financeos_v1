@@ -79,15 +79,15 @@ model Company {
 }
 
 model Account {
-  id                         String            @id @default(cuid())
+  id                         String              @id @default(cuid())
   companyId                  String
   accountCode                String
   accountName                String
   accountType                String
-  isActive                   Boolean           @default(true)
-  createdAt                  DateTime          @default(now())
-  updatedAt                  DateTime          @updatedAt
-  accountLevel               Int               @default(0)
+  isActive                   Boolean             @default(true)
+  createdAt                  DateTime            @default(now())
+  updatedAt                  DateTime            @updatedAt
+  accountLevel               Int                 @default(0)
   defaultBusinessSegment     String?
   defaultExpenseFunction     String?
   defaultRevenueType         String?
@@ -95,12 +95,13 @@ model Account {
   balanceSheetCategory       String?
   cashFlowCategory           CashFlowCategory? // For cash flow statement classification
   cashFlowLineItem           String? // Specific CFS line item mapping (e.g., "Change in Receivables")
+  expenseSubCategory         ExpenseSubCategory? // Sub-classification for GA/SM/RD expenses
   gaapClassification         String?
   ifrsClassification         String?
-  isControlAccount           Boolean           @default(false)
+  isControlAccount           Boolean             @default(false)
   normalBalance              String
   parentAccountId            String?
-  approvalStatus             String            @default("approved")
+  approvalStatus             String              @default("approved")
   approvedAt                 DateTime?
   approvedBy                 String?
   consolidationAccountId     String?
@@ -108,13 +109,13 @@ model Account {
   createdFromUploadId        String?
   defaultDepartment          String?
   consolidationAccountCode   String?
-  eliminateOnConsolidation   Boolean           @default(true)
+  eliminateOnConsolidation   Boolean             @default(true)
   intercompanyCounterparty   String?
   intercompanyType           String?
-  isIntercompany             Boolean           @default(false)
-  company                    Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  parent                     Account?          @relation("AccountHierarchy", fields: [parentAccountId], references: [id])
-  children                   Account[]         @relation("AccountHierarchy")
+  isIntercompany             Boolean             @default(false)
+  company                    Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  parent                     Account?            @relation("AccountHierarchy", fields: [parentAccountId], references: [id])
+  children                   Account[]           @relation("AccountHierarchy")
   transactionLines           TransactionLine[]
   defaultAccountForEntities  Entity[]
 
@@ -270,6 +271,15 @@ enum CashFlowCategory {
   FINANCING // Debt proceeds/repayments, equity issuance, dividends
   CASH_EQUIVALENT // Cash and cash equivalents (excluded from working capital movements)
   EXCLUDED // Retained earnings, OCI (flows through net income, not shown separately)
+}
+
+enum ExpenseSubCategory {
+  PERSONNEL // Personnel costs (salaries, wages, benefits, payroll taxes)
+  PROFESSIONAL_FEES // Professional fees (legal, audit, consulting, advisory)
+  FACILITY_OPS // Facility and operational costs (rent, utilities, maintenance)
+  OTHER_SM // Other Sales & Marketing costs (advertising, trade shows, commissions)
+  OTHER_RD // Other Research & Development costs (prototyping, materials, licenses)
+  OTHER // Other administrative expenses (default for G&A)
 }
 
 model TransactionLine {
@@ -678,7 +688,7 @@ model ConsolidationGroup {
 }
 
 model ConsolidatedChartOfAccounts {
-  id                         String             @id @default(cuid())
+  id                         String              @id @default(cuid())
   consolidationGroupId       String
   accountCode                String
   accountName                String
@@ -688,19 +698,20 @@ model ConsolidatedChartOfAccounts {
   balanceSheetCategory       String?
   cashFlowCategory           CashFlowCategory? // For cash flow statement classification
   cashFlowLineItem           String? // Specific CFS line item mapping (e.g., "Purchases of PPE")
+  expenseSubCategory         ExpenseSubCategory? // Sub-classification for GA/SM/RD expenses
   reportingLineItem          String?
   parentAccountCode          String?
-  accountLevel               Int                @default(0)
-  isControlAccount           Boolean            @default(false)
-  isActive                   Boolean            @default(true)
+  accountLevel               Int                 @default(0)
+  isControlAccount           Boolean             @default(false)
+  isActive                   Boolean             @default(true)
   sortOrder                  Int?
   description                String?
-  eliminateIntercompany      Boolean            @default(false)
-  parentOnlyAccount          Boolean            @default(false)
-  createdAt                  DateTime           @default(now())
-  updatedAt                  DateTime           @updatedAt
+  eliminateIntercompany      Boolean             @default(false)
+  parentOnlyAccount          Boolean             @default(false)
+  createdAt                  DateTime            @default(now())
+  updatedAt                  DateTime            @updatedAt
   createdBy                  String?
-  consolidationGroup         ConsolidationGroup @relation(fields: [consolidationGroupId], references: [id], onDelete: Cascade)
+  consolidationGroup         ConsolidationGroup  @relation(fields: [consolidationGroupId], references: [id], onDelete: Cascade)
 
   @@unique([consolidationGroupId, accountCode])
   @@index([consolidationGroupId])

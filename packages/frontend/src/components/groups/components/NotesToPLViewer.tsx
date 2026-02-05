@@ -23,6 +23,16 @@ interface PLNoteAccountDetail {
   variance?: number;
 }
 
+interface SubCategoryBreakdown {
+  subCategory: "PERSONNEL" | "PROFESSIONAL_FEES" | "FACILITY_OPS" | "OTHER_SM" | "OTHER_RD" | "OTHER";
+  subCategoryLabel: string;
+  accounts: PLNoteAccountDetail[];
+  currentTotal: number;
+  comparativeTotal?: number;
+  variance?: number;
+  isCollapsible: boolean;
+}
+
 interface PLNoteSection {
   noteNumber: number;
   title: string;
@@ -31,6 +41,7 @@ interface PLNoteSection {
   dimensionValue: string;
   narrative: string;
   accounts: PLNoteAccountDetail[];
+  subCategoryBreakdown?: SubCategoryBreakdown[];
   currentTotal: number;
   comparativeTotal?: number;
   variance?: number;
@@ -101,6 +112,7 @@ export const NotesToPLViewer: React.FC<NotesToPLViewerProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedNotes, setExpandedNotes] = useState<Set<number>>(new Set());
+  const [expandedSubCategories, setExpandedSubCategories] = useState<Set<string>>(new Set());
   const [showCountrySummary, setShowCountrySummary] = useState(true);
 
   const hasComparative = !!comparativePeriodEnd;
@@ -168,6 +180,17 @@ export const NotesToPLViewer: React.FC<NotesToPLViewerProps> = ({
 
   const collapseAll = () => {
     setExpandedNotes(new Set());
+  };
+
+  const toggleSubCategory = (noteNumber: number, subCategory: string) => {
+    const key = `${noteNumber}-${subCategory}`;
+    const newExpanded = new Set(expandedSubCategories);
+    if (newExpanded.has(key)) {
+      newExpanded.delete(key);
+    } else {
+      newExpanded.add(key);
+    }
+    setExpandedSubCategories(newExpanded);
   };
 
   const formatCurrency = (amount: number | undefined): string => {
@@ -449,8 +472,142 @@ export const NotesToPLViewer: React.FC<NotesToPLViewerProps> = ({
             {/* Narrative */}
             <p className="text-sm text-gray-600 mb-3 italic">{note.narrative}</p>
 
-            {/* Accounts Table */}
-            {note.accounts.length > 0 ? (
+            {/* Sub-Category Breakdown (for GA, SM, RD expenses) */}
+            {note.subCategoryBreakdown && note.subCategoryBreakdown.length > 0 ? (
+              <div className="space-y-4">
+                {note.subCategoryBreakdown.map((subCat) => {
+                  const subCatKey = `${note.noteNumber}-${subCat.subCategory}`;
+                  const isSubCatExpanded = expandedSubCategories.has(subCatKey);
+
+                  return (
+                    <div key={subCat.subCategory} className="border rounded-lg overflow-hidden">
+                      {/* Sub-category Header */}
+                      <div
+                        className={`flex items-center justify-between px-3 py-2 ${
+                          subCat.isCollapsible ? "bg-gray-100 cursor-pointer hover:bg-gray-200" : "bg-blue-50"
+                        }`}
+                        onClick={() => subCat.isCollapsible && toggleSubCategory(note.noteNumber, subCat.subCategory)}
+                      >
+                        <div className="flex items-center">
+                          {subCat.isCollapsible && (
+                            isSubCatExpanded ? (
+                              <ChevronDown className="w-4 h-4 text-gray-500 mr-2" />
+                            ) : (
+                              <ChevronRight className="w-4 h-4 text-gray-500 mr-2" />
+                            )
+                          )}
+                          <span className="font-medium text-gray-700">
+                            {subCat.subCategoryLabel}
+                          </span>
+                          <span className="ml-2 text-xs text-gray-500">
+                            ({subCat.accounts.length} accounts)
+                          </span>
+                        </div>
+                        <span className="font-mono font-semibold text-gray-700">
+                          {formatCurrency(subCat.currentTotal)}
+                        </span>
+                      </div>
+
+                      {/* Sub-category accounts (always visible for non-collapsible, toggle for collapsible) */}
+                      {(!subCat.isCollapsible || isSubCatExpanded) && subCat.accounts.length > 0 && (
+                        <table className="w-full table-fixed border-collapse">
+                          <thead>
+                            <tr className="bg-gray-50 border-b">
+                              <th className={`${columnWidths.accountCode} px-3 py-2 text-left text-xs font-semibold text-gray-500`}>
+                                Account Code
+                              </th>
+                              <th className="px-3 py-2 text-left text-xs font-semibold text-gray-500">
+                                Account Name
+                              </th>
+                              <th className={`${columnWidths.current} px-3 py-2 text-right text-xs font-semibold text-gray-500`}>
+                                Current
+                              </th>
+                              {hasComparative && (
+                                <>
+                                  <th className={`${columnWidths.comparative} px-3 py-2 text-right text-xs font-semibold text-gray-500`}>
+                                    Comparative
+                                  </th>
+                                  <th className={`${columnWidths.variance} px-3 py-2 text-right text-xs font-semibold text-gray-500`}>
+                                    Variance
+                                  </th>
+                                </>
+                              )}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {subCat.accounts.map((account, idx) => (
+                              <tr key={idx} className="border-b hover:bg-gray-50">
+                                <td className={`${columnWidths.accountCode} px-3 py-1 text-xs font-mono truncate`}>
+                                  {account.accountCode}
+                                </td>
+                                <td className="px-3 py-1 text-xs truncate">{account.accountName}</td>
+                                <td className={`${columnWidths.current} px-3 py-1 text-xs text-right font-mono`}>
+                                  {formatCurrency(account.currentBalance)}
+                                </td>
+                                {hasComparative && (
+                                  <>
+                                    <td className={`${columnWidths.comparative} px-3 py-1 text-xs text-right font-mono text-gray-600`}>
+                                      {formatCurrency(account.comparativeBalance)}
+                                    </td>
+                                    <td
+                                      className={`${columnWidths.variance} px-3 py-1 text-xs text-right font-mono ${
+                                        (account.variance || 0) > 0
+                                          ? "text-green-600"
+                                          : (account.variance || 0) < 0
+                                          ? "text-red-600"
+                                          : ""
+                                      }`}
+                                    >
+                                      {formatCurrency(account.variance)}
+                                    </td>
+                                  </>
+                                )}
+                              </tr>
+                            ))}
+                          </tbody>
+                          <tfoot>
+                            <tr className="bg-gray-100 font-semibold">
+                              <td className={`${columnWidths.accountCode} px-3 py-1 text-xs`}></td>
+                              <td className="px-3 py-1 text-xs text-right">Sub-total:</td>
+                              <td className={`${columnWidths.current} px-3 py-1 text-xs text-right font-mono`}>
+                                {formatCurrency(subCat.currentTotal)}
+                              </td>
+                              {hasComparative && (
+                                <>
+                                  <td className={`${columnWidths.comparative} px-3 py-1 text-xs text-right font-mono text-gray-600`}>
+                                    {formatCurrency(subCat.comparativeTotal)}
+                                  </td>
+                                  <td
+                                    className={`${columnWidths.variance} px-3 py-1 text-xs text-right font-mono ${
+                                      (subCat.variance || 0) > 0
+                                        ? "text-green-600"
+                                        : (subCat.variance || 0) < 0
+                                        ? "text-red-600"
+                                        : ""
+                                    }`}
+                                  >
+                                    {formatCurrency(subCat.variance)}
+                                  </td>
+                                </>
+                              )}
+                            </tr>
+                          </tfoot>
+                        </table>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {/* Grand Total for note */}
+                <div className="flex justify-end items-center pt-2 border-t-2 border-gray-300">
+                  <span className="font-semibold text-gray-700 mr-4">Total {note.title}:</span>
+                  <span className="font-mono font-bold text-gray-900">
+                    {formatCurrency(note.currentTotal)}
+                  </span>
+                </div>
+              </div>
+            ) : note.accounts.length > 0 ? (
+              /* Standard Accounts Table (when no sub-category breakdown) */
               <table className="w-full table-fixed border-collapse">
                 <thead>
                   <tr className="bg-gray-50 border-b">

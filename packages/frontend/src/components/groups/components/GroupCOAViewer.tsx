@@ -27,6 +27,7 @@ interface GroupCOAAccount {
   balanceSheetCategory?: string;
   cashFlowCategory?: string;
   cashFlowLineItem?: string;
+  expenseSubCategory?: string;
   reportingLineItem?: string;
   parentAccountCode?: string;
   accountLevel: number;
@@ -99,6 +100,7 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
     financialStatementCategory?: string;
     balanceSheetCategory?: string;
     cashFlowCategory?: string;
+    expenseSubCategory?: string;
   }>({});
   const [bulkSaving, setBulkSaving] = useState(false);
 
@@ -228,6 +230,7 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
       balanceSheetCategory: account.balanceSheetCategory || "",
       cashFlowCategory: account.cashFlowCategory || "",
       cashFlowLineItem: account.cashFlowLineItem || "",
+      expenseSubCategory: account.expenseSubCategory || "",
       description: account.description || "",
     });
     setShowEditModal(true);
@@ -253,6 +256,7 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
             balanceSheetCategory: editFormData.balanceSheetCategory || null,
             cashFlowCategory: editFormData.cashFlowCategory || null,
             cashFlowLineItem: editFormData.cashFlowLineItem || null,
+            expenseSubCategory: editFormData.expenseSubCategory || null,
             description: editFormData.description || null,
           }),
         }
@@ -272,6 +276,7 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                 balanceSheetCategory: editFormData.balanceSheetCategory || undefined,
                 cashFlowCategory: editFormData.cashFlowCategory || undefined,
                 cashFlowLineItem: editFormData.cashFlowLineItem || undefined,
+                expenseSubCategory: editFormData.expenseSubCategory || undefined,
                 description: editFormData.description || undefined,
               }
             : a
@@ -368,7 +373,7 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
     if (selectedAccountIds.size === 0) return;
 
     // Check if at least one field is being updated
-    if (!bulkEditFormData.financialStatementCategory && !bulkEditFormData.balanceSheetCategory && !bulkEditFormData.cashFlowCategory) {
+    if (!bulkEditFormData.financialStatementCategory && !bulkEditFormData.balanceSheetCategory && !bulkEditFormData.cashFlowCategory && !bulkEditFormData.expenseSubCategory) {
       alert("Please select at least one field to update");
       return;
     }
@@ -399,6 +404,9 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                 }),
                 ...(bulkEditFormData.cashFlowCategory && {
                   cashFlowCategory: bulkEditFormData.cashFlowCategory,
+                }),
+                ...(bulkEditFormData.expenseSubCategory && {
+                  expenseSubCategory: bulkEditFormData.expenseSubCategory,
                 }),
               }),
             }
@@ -431,6 +439,9 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                 }),
                 ...(bulkEditFormData.cashFlowCategory && {
                   cashFlowCategory: bulkEditFormData.cashFlowCategory,
+                }),
+                ...(bulkEditFormData.expenseSubCategory && {
+                  expenseSubCategory: bulkEditFormData.expenseSubCategory,
                 }),
               }
             : a
@@ -556,6 +567,19 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
     CASH_EQUIVALENT: [],
     EXCLUDED: [],
   };
+
+  // Expense Sub-Categories (for GA, SM, RD expense functions)
+  const EXPENSE_SUB_CATEGORIES = [
+    { value: "PERSONNEL", label: "Personnel Costs", description: "Salaries, wages, benefits, payroll taxes" },
+    { value: "PROFESSIONAL_FEES", label: "Professional Fees", description: "Legal, audit, consulting, advisory fees" },
+    { value: "FACILITY_OPS", label: "Facility & Operational Costs", description: "Rent, utilities, maintenance, office supplies" },
+    { value: "OTHER_SM", label: "Other S&M Costs", description: "Other Sales & Marketing costs (advertising, trade shows, commissions)" },
+    { value: "OTHER_RD", label: "Other R&D Costs", description: "Other Research & Development costs (prototyping, materials, licenses)" },
+    { value: "OTHER", label: "Other G&A", description: "Other administrative expenses (default for G&A)" },
+  ];
+
+  // Expense functions that can have sub-category classification
+  const EXPENSE_FUNCTION_TYPES = ["GA", "SM", "RD"];
 
   const exportToCSV = () => {
     const headers = [
@@ -881,6 +905,9 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
                   Cash Flow
                 </th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                  Expense Sub-Cat
+                </th>
                 <th className="px-4 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
                   Consolidation Rules
                 </th>
@@ -894,7 +921,7 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                 <React.Fragment key={accountType}>
                   {/* Account Type Header */}
                   <tr className="bg-gray-100">
-                    <td colSpan={10} className="px-4 py-2">
+                    <td colSpan={11} className="px-4 py-2">
                       <h3 className="font-bold text-gray-800 text-sm uppercase">
                         {accountType}
                       </h3>
@@ -958,6 +985,24 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                           </span>
                         ) : (
                           <span className="text-xs text-gray-400">Not set</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        {account.accountType === "Expense" && account.expenseSubCategory ? (
+                          <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${
+                            account.expenseSubCategory === "PERSONNEL" ? "bg-violet-100 text-violet-800" :
+                            account.expenseSubCategory === "PROFESSIONAL_FEES" ? "bg-cyan-100 text-cyan-800" :
+                            account.expenseSubCategory === "FACILITY_OPS" ? "bg-amber-100 text-amber-800" :
+                            account.expenseSubCategory === "OTHER_SM" ? "bg-rose-100 text-rose-800" :
+                            account.expenseSubCategory === "OTHER_RD" ? "bg-indigo-100 text-indigo-800" :
+                            "bg-gray-100 text-gray-800"
+                          }`}>
+                            {EXPENSE_SUB_CATEGORIES.find(c => c.value === account.expenseSubCategory)?.label || account.expenseSubCategory}
+                          </span>
+                        ) : account.accountType === "Expense" ? (
+                          <span className="text-xs text-gray-400">Not set</span>
+                        ) : (
+                          <span className="text-xs text-gray-300">-</span>
                         )}
                       </td>
                       <td className="px-4 py-3">
@@ -1216,6 +1261,40 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                     />
                   </div>
                 </>
+              )}
+
+              {/* Expense Sub-Category (only for Expense/COGS accounts) */}
+              {(editingAccount?.accountType === "Expense" || editingAccount?.accountType === "Cost of Revenue") && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Expense Sub-Category
+                  </label>
+                  <select
+                    value={editFormData.expenseSubCategory || ""}
+                    onChange={(e) =>
+                      setEditFormData({
+                        ...editFormData,
+                        expenseSubCategory: e.target.value,
+                      })
+                    }
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  >
+                    <option value="">-- Not Set (defaults to Other) --</option>
+                    {EXPENSE_SUB_CATEGORIES.map((cat) => (
+                      <option key={cat.value} value={cat.value}>
+                        {cat.label}
+                      </option>
+                    ))}
+                  </select>
+                  {editFormData.expenseSubCategory && (
+                    <p className="mt-1 text-xs text-gray-500">
+                      {EXPENSE_SUB_CATEGORIES.find(c => c.value === editFormData.expenseSubCategory)?.description}
+                    </p>
+                  )}
+                  <p className="mt-1 text-xs text-blue-600">
+                    Used to group G&A, S&M, R&D expenses in Notes to P&L
+                  </p>
+                </div>
               )}
 
               {/* Info Banner */}
@@ -1555,6 +1634,33 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                 </p>
               </div>
 
+              {/* Expense Sub-Category */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Expense Sub-Category
+                </label>
+                <select
+                  value={bulkEditFormData.expenseSubCategory || ""}
+                  onChange={(e) =>
+                    setBulkEditFormData({
+                      ...bulkEditFormData,
+                      expenseSubCategory: e.target.value,
+                    })
+                  }
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                >
+                  <option value="">-- Leave Unchanged --</option>
+                  {EXPENSE_SUB_CATEGORIES.map((cat) => (
+                    <option key={cat.value} value={cat.value}>
+                      {cat.label} - {cat.description}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-2 text-xs text-gray-500">
+                  Only applies to expense accounts with G&A, S&M, or R&D expense function
+                </p>
+              </div>
+
               {/* Warning Banner */}
               <div className="flex items-start gap-3 p-4 rounded-lg bg-amber-50 border border-amber-200">
                 <AlertCircle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
@@ -1579,7 +1685,7 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
               </button>
               <button
                 onClick={handleBulkSave}
-                disabled={bulkSaving || (!bulkEditFormData.financialStatementCategory && !bulkEditFormData.balanceSheetCategory && !bulkEditFormData.cashFlowCategory)}
+                disabled={bulkSaving || (!bulkEditFormData.financialStatementCategory && !bulkEditFormData.balanceSheetCategory && !bulkEditFormData.cashFlowCategory && !bulkEditFormData.expenseSubCategory)}
                 className="px-4 py-2 bg-green-600 hover:bg-green-700 disabled:bg-gray-300 text-white rounded-lg font-medium transition-colors"
               >
                 {bulkSaving ? "Updating..." : `Update ${selectedAccountIds.size} Accounts`}

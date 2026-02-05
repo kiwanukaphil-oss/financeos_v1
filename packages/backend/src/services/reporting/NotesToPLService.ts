@@ -24,6 +24,19 @@ interface PLNoteAccountDetail {
 }
 
 /**
+ * Sub-category breakdown item (for Personnel, Professional Fees, etc.)
+ */
+export interface SubCategoryBreakdown {
+  subCategory: "PERSONNEL" | "PROFESSIONAL_FEES" | "FACILITY_OPS" | "OTHER_SM" | "OTHER_RD" | "OTHER";
+  subCategoryLabel: string;
+  accounts: PLNoteAccountDetail[];
+  currentTotal: number;
+  comparativeTotal?: number;
+  variance?: number;
+  isCollapsible: boolean;
+}
+
+/**
  * A single note section for P&L
  */
 interface PLNoteSection {
@@ -34,6 +47,7 @@ interface PLNoteSection {
   dimensionValue: string;
   narrative: string;
   accounts: PLNoteAccountDetail[];
+  subCategoryBreakdown?: SubCategoryBreakdown[]; // For GA, SM, RD expense functions
   currentTotal: number;
   comparativeTotal?: number;
   variance?: number;
@@ -333,6 +347,9 @@ export class NotesToPLService {
 
     // Process OPERATING EXPENSES notes
     console.log(`\n   📋 Processing Operating Expenses notes...`);
+    // Expense functions that should have sub-category breakdown
+    const subCategoryEnabledFunctions = ["GA", "SM", "RD"];
+
     for (const lineItem of dimensionalPL.operatingExpenses.lineItems) {
       if (!request.includeZeroBalances && Math.abs(lineItem.currentAmount) < 0.01) {
         continue;
@@ -349,6 +366,21 @@ export class NotesToPLService {
         comparativeRates
       );
 
+      // Get sub-category breakdown for GA, SM, RD expense functions
+      let subCategoryBreakdown: SubCategoryBreakdown[] | undefined = undefined;
+      if (subCategoryEnabledFunctions.includes(lineItem.dimensionValue)) {
+        subCategoryBreakdown = await this.getAccountsByExpenseSubCategory(
+          companies,
+          lineItem.dimensionValue,
+          request.periodEnd,
+          currency,
+          currentRates,
+          request.comparativePeriodEnd,
+          comparativeRates
+        );
+        console.log(`      📊 Sub-category breakdown for ${lineItem.dimensionValue}: ${subCategoryBreakdown.length} sub-categories`);
+      }
+
       notes.push({
         noteNumber: noteNumber++,
         title: this.getExpenseFunctionTitle(lineItem.dimensionValue),
@@ -357,6 +389,7 @@ export class NotesToPLService {
         dimensionValue: lineItem.dimensionValue,
         narrative: this.getNarrativeForDimension("Operating Expenses", lineItem.dimensionValue),
         accounts,
+        subCategoryBreakdown,
         currentTotal: lineItem.currentAmount,
         comparativeTotal: lineItem.comparativeAmount,
         variance: lineItem.variance,
@@ -1148,6 +1181,287 @@ export class NotesToPLService {
     }
 
     throw new Error(`Invalid period format: ${period}`);
+  }
+
+  /**
+   * Sub-category labels mapping
+   */
+  private getSubCategoryLabel(subCategory: string): string {
+    const labels: Record<string, string> = {
+      "PERSONNEL": "Personnel Costs",
+      "PROFESSIONAL_FEES": "Professional Fees",
+      "FACILITY_OPS": "Facility & Operational Costs",
+      "OTHER_SM": "Other Sales & Marketing Costs",
+      "OTHER_RD": "Other Research & Development Costs",
+      "OTHER": "Other Administrative Expenses",
+    };
+    return labels[subCategory] || subCategory;
+  }
+
+  /**
+   * Get accounts grouped by expense sub-category for GA, SM, RD expense functions
+   * Returns a SubCategoryBreakdown array with accounts grouped by their expenseSubCategory
+   */
+  private async getAccountsByExpenseSubCategory(
+    companies: Array<{ id: string; name: string; functionalCurrency: string }>,
+    expenseFunction: string,
+    periodEnd: string,
+    consolidationCurrency: string,
+    currentRates: GlobalExchangeRate[],
+    comparativePeriodEnd?: string,
+    comparativeRates?: GlobalExchangeRate[]
+  ): Promise<SubCategoryBreakdown[]> {
+    if (companies.length === 0) return [];
+
+    // Parse period to get date range
+    const { startDate, endDate } = this.parsePeriodToDateRange(periodEnd);
+    const periodStart = formatDateForQuery(startDate);
+    const periodEndDate = formatDateForQuery(endDate);
+
+    const companyIds = companies.map((c) => c.id);
+    const companyIdsStr = companyIds.map((id) => `'${id}'`).join(",");
+
+    // Query with expense sub-category grouping
+    const currentQuery = `
+      SELECT
+        COALESCE(a."expenseSubCategory"::TEXT, 'OTHER') as "expenseSubCategory",
+        a."accountCode",
+        a."accountName",
+        a."accountType",
+        ft."companyId",
+        TO_CHAR(ft."transactionDate"::DATE, 'YYYY-MM') as month,
+        SUM(COALESCE(tl."debitAmountFunctional", 0))::TEXT as debit,
+        SUM(COALESCE(tl."creditAmountFunctional", 0))::TEXT as credit
+      FROM transaction_lines tl
+      JOIN financial_transactions ft ON tl."transactionId" = ft.id
+      JOIN accounts a ON tl."accountId" = a.id
+      WHERE ft."companyId" IN (${companyIdsStr})
+        AND ft."transactionDate" >= '${periodStart}'
+        AND ft."transactionDate" <= '${periodEndDate}'
+        AND ft."isPosted" = true
+        AND ft."status" = 'POSTED'
+        AND tl."expenseFunction"::TEXT = '${expenseFunction}'
+        AND (a."accountType" = 'Expense' OR a."accountType" = 'Cost of Revenue')
+        AND a."isIntercompany" = false
+      GROUP BY a."expenseSubCategory", a."accountCode", a."accountName", a."accountType", ft."companyId", TO_CHAR(ft."transactionDate"::DATE, 'YYYY-MM')
+      ORDER BY COALESCE(a."expenseSubCategory"::TEXT, 'OTHER'), a."accountCode"
+    `;
+
+    const currentResults: Array<{
+      expenseSubCategory: string;
+      accountCode: string;
+      accountName: string;
+      accountType: string;
+      companyId: string;
+      month: string;
+      debit: string;
+      credit: string;
+    }> = await prisma.$queryRawUnsafe(currentQuery);
+
+    // Build sub-category structure
+    const subCategoryMap = new Map<
+      string,
+      Map<
+        string,
+        {
+          accountCode: string;
+          accountName: string;
+          accountType: string;
+          monthlyByCompany: Map<string, MonthlyBalance[]>;
+        }
+      >
+    >();
+
+    for (const row of currentResults) {
+      const subCat = row.expenseSubCategory;
+      if (!subCategoryMap.has(subCat)) {
+        subCategoryMap.set(subCat, new Map());
+      }
+      const accountMap = subCategoryMap.get(subCat)!;
+
+      if (!accountMap.has(row.accountCode)) {
+        accountMap.set(row.accountCode, {
+          accountCode: row.accountCode,
+          accountName: row.accountName,
+          accountType: row.accountType,
+          monthlyByCompany: new Map(),
+        });
+      }
+
+      const account = accountMap.get(row.accountCode)!;
+      if (!account.monthlyByCompany.has(row.companyId)) {
+        account.monthlyByCompany.set(row.companyId, []);
+      }
+      account.monthlyByCompany.get(row.companyId)!.push({
+        month: row.month,
+        debit: parseFloat(row.debit) || 0,
+        credit: parseFloat(row.credit) || 0,
+      });
+    }
+
+    // Handle comparative period if requested
+    let comparativeSubCategoryMap: Map<
+      string,
+      Map<string, { monthlyByCompany: Map<string, MonthlyBalance[]> }>
+    > | null = null;
+
+    if (comparativePeriodEnd && comparativeRates) {
+      const { startDate: compStartDate, endDate: compEndDate } =
+        this.parsePeriodToDateRange(comparativePeriodEnd);
+      const compPeriodStart = formatDateForQuery(compStartDate);
+      const compPeriodEndDate = formatDateForQuery(compEndDate);
+
+      const comparativeQuery = `
+        SELECT
+          COALESCE(a."expenseSubCategory"::TEXT, 'OTHER') as "expenseSubCategory",
+          a."accountCode",
+          a."accountName",
+          a."accountType",
+          ft."companyId",
+          TO_CHAR(ft."transactionDate"::DATE, 'YYYY-MM') as month,
+          SUM(COALESCE(tl."debitAmountFunctional", 0))::TEXT as debit,
+          SUM(COALESCE(tl."creditAmountFunctional", 0))::TEXT as credit
+        FROM transaction_lines tl
+        JOIN financial_transactions ft ON tl."transactionId" = ft.id
+        JOIN accounts a ON tl."accountId" = a.id
+        WHERE ft."companyId" IN (${companyIdsStr})
+          AND ft."transactionDate" >= '${compPeriodStart}'
+          AND ft."transactionDate" <= '${compPeriodEndDate}'
+          AND ft."isPosted" = true
+          AND ft."status" = 'POSTED'
+          AND tl."expenseFunction"::TEXT = '${expenseFunction}'
+          AND (a."accountType" = 'Expense' OR a."accountType" = 'Cost of Revenue')
+          AND a."isIntercompany" = false
+        GROUP BY a."expenseSubCategory", a."accountCode", a."accountName", a."accountType", ft."companyId", TO_CHAR(ft."transactionDate"::DATE, 'YYYY-MM')
+        ORDER BY COALESCE(a."expenseSubCategory"::TEXT, 'OTHER'), a."accountCode"
+      `;
+
+      const comparativeResults: typeof currentResults =
+        await prisma.$queryRawUnsafe(comparativeQuery);
+
+      comparativeSubCategoryMap = new Map();
+      for (const row of comparativeResults) {
+        const subCat = row.expenseSubCategory;
+        if (!comparativeSubCategoryMap.has(subCat)) {
+          comparativeSubCategoryMap.set(subCat, new Map());
+        }
+        const accountMap = comparativeSubCategoryMap.get(subCat)!;
+
+        if (!accountMap.has(row.accountCode)) {
+          accountMap.set(row.accountCode, { monthlyByCompany: new Map() });
+        }
+
+        const account = accountMap.get(row.accountCode)!;
+        if (!account.monthlyByCompany.has(row.companyId)) {
+          account.monthlyByCompany.set(row.companyId, []);
+        }
+        account.monthlyByCompany.get(row.companyId)!.push({
+          month: row.month,
+          debit: parseFloat(row.debit) || 0,
+          credit: parseFloat(row.credit) || 0,
+        });
+      }
+    }
+
+    // Build sub-category breakdown with translated amounts
+    const subCategories: ("PERSONNEL" | "PROFESSIONAL_FEES" | "FACILITY_OPS" | "OTHER_SM" | "OTHER_RD" | "OTHER")[] = [
+      "PERSONNEL",
+      "PROFESSIONAL_FEES",
+      "FACILITY_OPS",
+      "OTHER_SM",
+      "OTHER_RD",
+      "OTHER",
+    ];
+
+    const breakdown: SubCategoryBreakdown[] = [];
+
+    for (const subCat of subCategories) {
+      const accountMap = subCategoryMap.get(subCat);
+      const accounts: PLNoteAccountDetail[] = [];
+      let subCatTotal = 0;
+      let subCatComparative = 0;
+
+      if (accountMap) {
+        for (const [accountCode, accountData] of accountMap) {
+          let currentBalance = 0;
+
+          // Translate current period amounts
+          for (const [companyId, monthlyBalances] of accountData.monthlyByCompany) {
+            const company = companies.find((c) => c.id === companyId);
+            if (!company) continue;
+
+            const translated = translateBalanceMonthly(
+              monthlyBalances,
+              company.functionalCurrency,
+              consolidationCurrency,
+              currentRates,
+              company.name
+            );
+            // Expenses: debit - credit
+            currentBalance += translated.debit - translated.credit;
+          }
+
+          // Get comparative balance if available
+          let comparativeBalance: number | undefined = undefined;
+          if (comparativeSubCategoryMap && comparativeRates) {
+            const compAccountMap = comparativeSubCategoryMap.get(subCat);
+            if (compAccountMap) {
+              const compAccount = compAccountMap.get(accountCode);
+              if (compAccount) {
+                comparativeBalance = 0;
+                for (const [companyId, monthlyBalances] of compAccount.monthlyByCompany) {
+                  const company = companies.find((c) => c.id === companyId);
+                  if (!company) continue;
+
+                  const translated = translateBalanceMonthly(
+                    monthlyBalances,
+                    company.functionalCurrency,
+                    consolidationCurrency,
+                    comparativeRates,
+                    company.name
+                  );
+                  comparativeBalance += translated.debit - translated.credit;
+                }
+                subCatComparative += comparativeBalance;
+              }
+            }
+          }
+
+          const variance =
+            comparativeBalance !== undefined
+              ? currentBalance - comparativeBalance
+              : undefined;
+
+          accounts.push({
+            accountCode,
+            accountName: accountData.accountName,
+            currentBalance,
+            comparativeBalance,
+            variance,
+          });
+
+          subCatTotal += currentBalance;
+        }
+      }
+
+      // Only include sub-categories with accounts
+      if (accounts.length > 0) {
+        const subCatVariance =
+          subCatComparative !== 0 ? subCatTotal - subCatComparative : undefined;
+
+        breakdown.push({
+          subCategory: subCat,
+          subCategoryLabel: this.getSubCategoryLabel(subCat),
+          accounts: accounts.sort((a, b) => a.accountCode.localeCompare(b.accountCode)),
+          currentTotal: subCatTotal,
+          comparativeTotal: subCatComparative !== 0 ? subCatComparative : undefined,
+          variance: subCatVariance,
+          isCollapsible: subCat === "OTHER", // Only "Other" is collapsible
+        });
+      }
+    }
+
+    return breakdown;
   }
 
   /**

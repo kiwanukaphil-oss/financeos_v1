@@ -1,5 +1,5 @@
 import prisma from "../config/database";
-import { CashFlowCategory } from "@prisma/client";
+import { CashFlowCategory, ExpenseSubCategory } from "@prisma/client";
 
 export interface GroupCOAAccount {
   id: string;
@@ -12,6 +12,7 @@ export interface GroupCOAAccount {
   balanceSheetCategory?: string;
   cashFlowCategory?: string;
   cashFlowLineItem?: string;
+  expenseSubCategory?: string;
   reportingLineItem?: string;
   parentAccountCode?: string;
   accountLevel: number;
@@ -72,6 +73,7 @@ export class GroupCOAService {
         balanceSheetCategory: account.balanceSheetCategory || undefined,
         cashFlowCategory: account.cashFlowCategory || undefined,
         cashFlowLineItem: account.cashFlowLineItem || undefined,
+        expenseSubCategory: account.expenseSubCategory || undefined,
         reportingLineItem: account.reportingLineItem || undefined,
         parentAccountCode: account.parentAccountCode || undefined,
         accountLevel: account.accountLevel,
@@ -327,6 +329,7 @@ export class GroupCOAService {
       balanceSheetCategory?: string;
       cashFlowCategory?: string | null;
       cashFlowLineItem?: string;
+      expenseSubCategory?: string | null;
       reportingLineItem?: string;
       description?: string;
       eliminateIntercompany?: boolean;
@@ -335,13 +338,20 @@ export class GroupCOAService {
     }
   ): Promise<GroupCOAAccount> {
     try {
-      // Build the update data, casting cashFlowCategory to enum if provided
+      // Build the update data, casting enum fields if provided
       const prismaData: any = { ...updateData };
 
       // Handle cashFlowCategory enum conversion
       if (updateData.cashFlowCategory !== undefined) {
         prismaData.cashFlowCategory = updateData.cashFlowCategory
           ? (updateData.cashFlowCategory as CashFlowCategory)
+          : null;
+      }
+
+      // Handle expenseSubCategory enum conversion
+      if (updateData.expenseSubCategory !== undefined) {
+        prismaData.expenseSubCategory = updateData.expenseSubCategory
+          ? (updateData.expenseSubCategory as ExpenseSubCategory)
           : null;
       }
 
@@ -466,6 +476,7 @@ export class GroupCOAService {
       balanceSheetCategory: account.balanceSheetCategory || undefined,
       cashFlowCategory: account.cashFlowCategory || undefined,
       cashFlowLineItem: account.cashFlowLineItem || undefined,
+      expenseSubCategory: account.expenseSubCategory || undefined,
       reportingLineItem: account.reportingLineItem || undefined,
       parentAccountCode: account.parentAccountCode || undefined,
       accountLevel: account.accountLevel,
@@ -540,7 +551,7 @@ export class GroupCOAService {
 
             if (companyAccount) {
               // Update with Group COA tags (always overwrite)
-              // Cast cashFlowCategory to enum type (both ConsolidatedChartOfAccounts and Account use CashFlowCategory enum)
+              // Cast enum types (both ConsolidatedChartOfAccounts and Account use the same enums)
               await prisma.account.update({
                 where: { id: companyAccount.id },
                 data: {
@@ -548,6 +559,7 @@ export class GroupCOAService {
                   financialStatementCategory: groupAccount.financialStatementCategory,
                   cashFlowCategory: groupAccount.cashFlowCategory as CashFlowCategory | null,
                   cashFlowLineItem: groupAccount.cashFlowLineItem,
+                  expenseSubCategory: groupAccount.expenseSubCategory as ExpenseSubCategory | null,
                   updatedAt: new Date()
                 }
               });
