@@ -327,6 +327,15 @@ const NOTE_DEFINITIONS: NoteDefinition[] = [
       "Accumulated translation adjustment (FCTA) represents cumulative exchange differences arising from translating the financial statements of foreign operations into the group's presentation currency. This reserve accumulates period-over-period translation effects.",
     isComputed: true,
   },
+  {
+    title: "Translation Adjustment - Current Period",
+    sectionType: "Equity",
+    accountType: "Equity",
+    balanceSheetCategory: "Translation Adjustment - Current Period",
+    narrative:
+      "Translation adjustment for the current period represents the exchange differences arising from translating foreign operations during the reporting period. This movement is recognized in other comprehensive income.",
+    isComputed: true,
+  },
 ];
 
 /**
