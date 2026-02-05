@@ -281,11 +281,20 @@ export const NotesToFinancialsViewer: React.FC<NotesToFinancialsViewerProps> = (
   );
   const equityNotes = report.notes.filter((n) => n.sectionType === "Equity");
 
+  // Fixed column widths for consistent alignment across all tables
+  const columnWidths = {
+    accountCode: "w-[120px]",
+    accountName: "", // flexible - takes remaining space
+    current: "w-[140px]",
+    comparative: "w-[140px]",
+    variance: "w-[140px]",
+  };
+
   const renderNoteSection = (note: NoteSection) => {
     const isExpanded = expandedNotes.has(note.noteNumber);
 
     return (
-      <div key={note.noteNumber} className="mb-6 border rounded-lg overflow-hidden">
+      <div key={note.noteNumber} className="mb-4 border rounded-lg overflow-hidden">
         {/* Note Header */}
         <div
           className="flex items-center justify-between px-4 py-3 bg-gray-100 cursor-pointer hover:bg-gray-200"
@@ -313,30 +322,30 @@ export const NotesToFinancialsViewer: React.FC<NotesToFinancialsViewerProps> = (
 
         {/* Note Content (expanded) */}
         {isExpanded && (
-          <div className="p-4">
+          <div className="px-4 py-3">
             {/* Narrative */}
-            <p className="text-sm text-gray-600 mb-4 italic">{note.narrative}</p>
+            <p className="text-sm text-gray-600 mb-3 italic">{note.narrative}</p>
 
             {/* Accounts Table */}
             {note.accounts.length > 0 ? (
-              <table className="w-full border-collapse">
+              <table className="w-full table-fixed border-collapse">
                 <thead>
                   <tr className="bg-gray-50 border-b">
-                    <th className="px-3 py-2 text-left text-sm font-semibold text-gray-600">
+                    <th className={`${columnWidths.accountCode} px-3 py-2 text-left text-sm font-semibold text-gray-600`}>
                       Account Code
                     </th>
                     <th className="px-3 py-2 text-left text-sm font-semibold text-gray-600">
                       Account Name
                     </th>
-                    <th className="px-3 py-2 text-right text-sm font-semibold text-gray-600">
+                    <th className={`${columnWidths.current} px-3 py-2 text-right text-sm font-semibold text-gray-600`}>
                       Current
                     </th>
                     {hasComparative && (
                       <>
-                        <th className="px-3 py-2 text-right text-sm font-semibold text-gray-600">
+                        <th className={`${columnWidths.comparative} px-3 py-2 text-right text-sm font-semibold text-gray-600`}>
                           Comparative
                         </th>
-                        <th className="px-3 py-2 text-right text-sm font-semibold text-gray-600">
+                        <th className={`${columnWidths.variance} px-3 py-2 text-right text-sm font-semibold text-gray-600`}>
                           Variance
                         </th>
                       </>
@@ -346,20 +355,20 @@ export const NotesToFinancialsViewer: React.FC<NotesToFinancialsViewerProps> = (
                 <tbody>
                   {note.accounts.map((account, idx) => (
                     <tr key={idx} className="border-b hover:bg-gray-50">
-                      <td className="px-3 py-2 text-sm font-mono">
+                      <td className={`${columnWidths.accountCode} px-3 py-2 text-sm font-mono truncate`}>
                         {account.accountCode}
                       </td>
-                      <td className="px-3 py-2 text-sm">{account.accountName}</td>
-                      <td className="px-3 py-2 text-sm text-right font-mono">
+                      <td className="px-3 py-2 text-sm truncate">{account.accountName}</td>
+                      <td className={`${columnWidths.current} px-3 py-2 text-sm text-right font-mono`}>
                         {formatCurrency(account.currentBalance)}
                       </td>
                       {hasComparative && (
                         <>
-                          <td className="px-3 py-2 text-sm text-right font-mono text-gray-600">
+                          <td className={`${columnWidths.comparative} px-3 py-2 text-sm text-right font-mono text-gray-600`}>
                             {formatCurrency(account.comparativeBalance)}
                           </td>
                           <td
-                            className={`px-3 py-2 text-sm text-right font-mono ${
+                            className={`${columnWidths.variance} px-3 py-2 text-sm text-right font-mono ${
                               (account.variance || 0) > 0
                                 ? "text-green-600"
                                 : (account.variance || 0) < 0
@@ -375,20 +384,19 @@ export const NotesToFinancialsViewer: React.FC<NotesToFinancialsViewerProps> = (
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="bg-gray-100 font-semibold">
-                    <td colSpan={2} className="px-3 py-2 text-sm text-right">
-                      Total:
-                    </td>
-                    <td className="px-3 py-2 text-sm text-right font-mono">
+                  <tr className="bg-gray-100 font-semibold border-t-2 border-gray-300">
+                    <td className={`${columnWidths.accountCode} px-3 py-2 text-sm`}></td>
+                    <td className="px-3 py-2 text-sm text-right">Total:</td>
+                    <td className={`${columnWidths.current} px-3 py-2 text-sm text-right font-mono`}>
                       {formatCurrency(note.currentTotal)}
                     </td>
                     {hasComparative && (
                       <>
-                        <td className="px-3 py-2 text-sm text-right font-mono text-gray-600">
+                        <td className={`${columnWidths.comparative} px-3 py-2 text-sm text-right font-mono text-gray-600`}>
                           {formatCurrency(note.comparativeTotal)}
                         </td>
                         <td
-                          className={`px-3 py-2 text-sm text-right font-mono ${
+                          className={`${columnWidths.variance} px-3 py-2 text-sm text-right font-mono ${
                             (note.variance || 0) > 0
                               ? "text-green-600"
                               : (note.variance || 0) < 0
