@@ -419,25 +419,49 @@ export class CashFlowStatementService {
     currentSection: CFSSection,
     comparativeSection: CFSSection
   ): void {
-    // Create a map of comparative amounts by line item code
-    const comparativeMap = new Map<string, number>();
+    // Create a map of comparative amounts and line items by line item code
+    const comparativeMap = new Map<string, { amount: number; item: CFSLineItem }>();
     for (const item of comparativeSection.lineItems) {
-      comparativeMap.set(item.lineItemCode, item.currentAmount);
+      comparativeMap.set(item.lineItemCode, { amount: item.currentAmount, item });
     }
+
+    // Track which comparative items have been matched
+    const matchedCodes = new Set<string>();
 
     // Merge into current section's line items
     for (const item of currentSection.lineItems) {
-      const comparativeAmount = comparativeMap.get(item.lineItemCode);
-      if (comparativeAmount !== undefined) {
-        item.comparativeAmount = comparativeAmount;
-        item.variance = item.currentAmount - comparativeAmount;
-        if (comparativeAmount !== 0) {
-          item.variancePercent = ((item.currentAmount - comparativeAmount) / Math.abs(comparativeAmount)) * 100;
+      const comparative = comparativeMap.get(item.lineItemCode);
+      if (comparative !== undefined) {
+        matchedCodes.add(item.lineItemCode);
+        item.comparativeAmount = comparative.amount;
+        item.variance = item.currentAmount - comparative.amount;
+        if (comparative.amount !== 0) {
+          item.variancePercent = ((item.currentAmount - comparative.amount) / Math.abs(comparative.amount)) * 100;
         }
       } else {
         // Line item exists in current but not in comparative
         item.comparativeAmount = 0;
         item.variance = item.currentAmount;
+      }
+    }
+
+    // Add line items that exist only in comparative period (not in current)
+    for (const [code, { amount, item }] of comparativeMap.entries()) {
+      if (!matchedCodes.has(code) && !item.isHeader) {
+        // This line item exists in comparative but not in current - add it with 0 current amount
+        currentSection.lineItems.push({
+          lineItemCode: item.lineItemCode,
+          lineItemName: item.lineItemName,
+          currentAmount: 0,
+          comparativeAmount: amount,
+          variance: -amount,
+          variancePercent: amount !== 0 ? -100 : undefined,
+          companyBreakdown: [],
+          isSubtotal: item.isSubtotal,
+          isManualAdjustment: item.isManualAdjustment,
+          isExplicitlyTagged: item.isExplicitlyTagged,
+          indent: item.indent,
+        });
       }
     }
 
