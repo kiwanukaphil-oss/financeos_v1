@@ -176,41 +176,104 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
     if (!cashFlowState.report) return;
 
     const report = cashFlowState.report;
+    const rec = report.reconciliation;
+    const hasComparative = !!cashFlowState.comparativePeriodEnd;
     const rows: string[] = [];
 
-    rows.push("Cash Flow Statement");
-    rows.push(`Period: ${report.periodEnd}`);
+    // Header
+    rows.push("Statement of Cash Flows");
+    rows.push(`Period Ending: ${report.periodEnd}`);
+    if (hasComparative) {
+      rows.push(`Comparative Period: ${cashFlowState.comparativePeriodEnd}`);
+    }
     rows.push(`Currency: ${report.consolidationCurrency}`);
+    rows.push(`Generated: ${new Date(report.generatedAt).toLocaleString()}`);
     rows.push("");
-    rows.push("Line Item,Current Period,Comparative Period,Variance");
+
+    // Column headers
+    if (hasComparative) {
+      rows.push("Line Item,Current Period,Prior Period,Variance");
+    } else {
+      rows.push("Line Item,Amount");
+    }
 
     const addSection = (section: CFSSection) => {
-      rows.push(`"${section.sectionName}",,, `);
+      // Section header
+      if (hasComparative) {
+        rows.push(`"${section.sectionName}",,,`);
+      } else {
+        rows.push(`"${section.sectionName}",`);
+      }
+
+      // Line items
       section.lineItems.forEach((item) => {
         const name = item.indent ? `${"  ".repeat(item.indent)}${item.lineItemName}` : item.lineItemName;
-        rows.push(
-          `"${name}",${item.currentAmount.toFixed(2)},${
-            item.comparativeAmount?.toFixed(2) || ""
-          },${item.variance?.toFixed(2) || ""}`
-        );
+        if (hasComparative) {
+          rows.push(
+            `"${name}",${item.currentAmount.toFixed(2)},${
+              item.comparativeAmount?.toFixed(2) || "0.00"
+            },${item.variance?.toFixed(2) || "0.00"}`
+          );
+        } else {
+          rows.push(`"${name}",${item.currentAmount.toFixed(2)}`);
+        }
       });
-      rows.push(
-        `"Net Cash from ${section.sectionName}",${section.sectionTotal.toFixed(2)},${
-          section.comparativeSectionTotal?.toFixed(2) || ""
-        },`
-      );
+
+      // Section total
+      if (hasComparative) {
+        const sectionVariance = section.sectionTotal - (section.comparativeSectionTotal || 0);
+        rows.push(
+          `"Net Cash from ${section.sectionName}",${section.sectionTotal.toFixed(2)},${
+            section.comparativeSectionTotal?.toFixed(2) || "0.00"
+          },${sectionVariance.toFixed(2)}`
+        );
+      } else {
+        rows.push(`"Net Cash from ${section.sectionName}",${section.sectionTotal.toFixed(2)}`);
+      }
       rows.push("");
     };
 
+    // Add all sections
     addSection(report.operatingActivities);
     addSection(report.investingActivities);
     addSection(report.financingActivities);
 
-    rows.push("Cash Reconciliation,,,");
-    rows.push(`Net Change in Cash,${report.reconciliation.netChangeInCash.toFixed(2)},,`);
-    rows.push(`Beginning Cash Balance,${report.reconciliation.beginningCashBalance.toFixed(2)},,`);
-    rows.push(`FX Effects on Cash,${report.reconciliation.fxEffectsOnCash.toFixed(2)},,`);
-    rows.push(`Ending Cash Balance,${report.reconciliation.endingCashBalance.toFixed(2)},,`);
+    // Cash Reconciliation
+    if (hasComparative) {
+      rows.push("Cash Reconciliation,,,");
+      rows.push(
+        `"Net Change in Cash",${rec.netChangeInCash.toFixed(2)},${
+          rec.comparativeNetChangeInCash?.toFixed(2) || "0.00"
+        },${(rec.netChangeInCash - (rec.comparativeNetChangeInCash || 0)).toFixed(2)}`
+      );
+      rows.push(
+        `"Cash and Cash Equivalents at Beginning",${rec.beginningCashBalance.toFixed(2)},${
+          rec.comparativeBeginningCash?.toFixed(2) || "0.00"
+        },${(rec.beginningCashBalance - (rec.comparativeBeginningCash || 0)).toFixed(2)}`
+      );
+      rows.push(
+        `"Effect of Exchange Rate Changes on Cash",${rec.fxEffectsOnCash.toFixed(2)},${
+          rec.comparativeFxEffectsOnCash?.toFixed(2) || "0.00"
+        },${(rec.fxEffectsOnCash - (rec.comparativeFxEffectsOnCash || 0)).toFixed(2)}`
+      );
+      rows.push(
+        `"Cash and Cash Equivalents at End of Period",${rec.endingCashBalance.toFixed(2)},${
+          rec.comparativeEndingCash?.toFixed(2) || "0.00"
+        },${(rec.endingCashBalance - (rec.comparativeEndingCash || 0)).toFixed(2)}`
+      );
+    } else {
+      rows.push("Cash Reconciliation,");
+      rows.push(`"Net Change in Cash",${rec.netChangeInCash.toFixed(2)}`);
+      rows.push(`"Cash and Cash Equivalents at Beginning",${rec.beginningCashBalance.toFixed(2)}`);
+      rows.push(`"Effect of Exchange Rate Changes on Cash",${rec.fxEffectsOnCash.toFixed(2)}`);
+      rows.push(`"Cash and Cash Equivalents at End of Period",${rec.endingCashBalance.toFixed(2)}`);
+    }
+
+    // Reconciliation status
+    rows.push("");
+    if (!rec.isReconciled) {
+      rows.push(`"Reconciliation Variance",${rec.variance.toFixed(2)}`);
+    }
 
     const blob = new Blob([rows.join("\n")], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
@@ -606,7 +669,17 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
             <input
               type="month"
               value={cashFlowState.periodEnd}
-              onChange={(e) => onStateChange({ ...cashFlowState, periodEnd: e.target.value })}
+              onChange={(e) => {
+                const newPeriod = e.target.value;
+                // Auto-set comparative period to same month last year
+                const [year, month] = newPeriod.split("-");
+                const comparativePeriod = `${parseInt(year) - 1}-${month}`;
+                onStateChange({
+                  ...cashFlowState,
+                  periodEnd: newPeriod,
+                  comparativePeriodEnd: comparativePeriod,
+                });
+              }}
               className="px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
             />
           </div>
