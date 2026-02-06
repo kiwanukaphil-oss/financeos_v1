@@ -13,6 +13,7 @@ import {
   Info,
   Lock,
   FileText,
+  Printer,
 } from "lucide-react";
 import { API_URL, getAuthHeaders } from "../../../services/api";
 import { formatCurrency } from "../../../utils/currencyUtils";
@@ -20,6 +21,7 @@ import { YearEndCloseModal } from "../modals/YearEndCloseModal";
 import { DimensionalPLState } from "../FinancialStatementsPage";
 import { PeriodSelector } from "../../common/PeriodSelector";
 import { NotesToPLViewer } from "../../groups/components/NotesToPLViewer";
+import * as XLSX from "xlsx";
 
 interface DimensionalPLTabProps {
   entityType: "group" | "company";
@@ -202,6 +204,250 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
   const isFiscalYearEnd = (period: string): boolean => {
     const [, month] = period.split("-");
     return month === "12";
+  };
+
+  const exportToExcel = () => {
+    if (!report) return;
+
+    const wb = XLSX.utils.book_new();
+    const wsData: any[][] = [];
+
+    // Helper to format currency for Excel
+    const formatNum = (val: number | undefined): number | string => {
+      if (val === undefined) return "";
+      return val;
+    };
+
+    // Header
+    wsData.push(["CONSOLIDATED DIMENSIONAL P&L"]);
+    wsData.push([`Period: ${formatPeriod(report.periodEnd)}`]);
+    if (report.comparativePeriodEnd) {
+      wsData.push([`Comparative: ${formatPeriod(report.comparativePeriodEnd)}`]);
+    }
+    wsData.push([`Currency: ${report.consolidationCurrency}`]);
+    wsData.push([`Generated: ${new Date(report.generatedAt).toLocaleString()}`]);
+    wsData.push([]);
+
+    // Column headers
+    const headers = ["Line Item", "Current Period"];
+    if (report.comparativePeriodEnd) {
+      headers.push("Comparative", "Variance", "Variance %");
+    }
+    wsData.push(headers);
+
+    // REVENUE Section
+    wsData.push([]);
+    wsData.push(["REVENUE"]);
+    for (const item of report.revenue.lineItems) {
+      const row: any[] = [item.dimensionValue, formatNum(item.currentAmount)];
+      if (report.comparativePeriodEnd) {
+        row.push(
+          formatNum(item.comparativeAmount),
+          formatNum(item.variance),
+          item.variancePercent !== undefined ? `${item.variancePercent.toFixed(1)}%` : ""
+        );
+      }
+      wsData.push(row);
+    }
+    if (report.revenue.unclassified && Math.abs(report.revenue.unclassified.currentAmount) > 0.01) {
+      const row: any[] = ["Unclassified Revenue", formatNum(report.revenue.unclassified.currentAmount)];
+      if (report.comparativePeriodEnd) {
+        row.push(
+          formatNum(report.revenue.unclassified.comparativeAmount),
+          formatNum(report.revenue.unclassified.variance),
+          report.revenue.unclassified.variancePercent !== undefined
+            ? `${report.revenue.unclassified.variancePercent.toFixed(1)}%`
+            : ""
+        );
+      }
+      wsData.push(row);
+    }
+    // Total Revenue row
+    const totalRevenueRow: any[] = ["TOTAL REVENUE", formatNum(report.revenue.sectionTotal)];
+    if (report.comparativePeriodEnd) {
+      const variance = report.revenue.sectionTotal - (report.revenue.comparativeSectionTotal || 0);
+      const variancePercent = report.revenue.comparativeSectionTotal
+        ? (variance / Math.abs(report.revenue.comparativeSectionTotal)) * 100
+        : 0;
+      totalRevenueRow.push(
+        formatNum(report.revenue.comparativeSectionTotal),
+        formatNum(variance),
+        `${variancePercent.toFixed(1)}%`
+      );
+    }
+    wsData.push(totalRevenueRow);
+
+    // COST OF REVENUE Section
+    wsData.push([]);
+    wsData.push(["COST OF REVENUE"]);
+    for (const item of report.costOfRevenue.lineItems) {
+      const row: any[] = [
+        expenseFunctionNames[item.dimensionValue] || item.dimensionValue,
+        formatNum(item.currentAmount),
+      ];
+      if (report.comparativePeriodEnd) {
+        row.push(
+          formatNum(item.comparativeAmount),
+          formatNum(item.variance),
+          item.variancePercent !== undefined ? `${item.variancePercent.toFixed(1)}%` : ""
+        );
+      }
+      wsData.push(row);
+    }
+
+    // GROSS PROFIT
+    wsData.push([]);
+    const grossProfitRow: any[] = ["GROSS PROFIT", formatNum(report.grossProfit.currentAmount)];
+    if (report.comparativePeriodEnd) {
+      grossProfitRow.push(
+        formatNum(report.grossProfit.comparativeAmount),
+        formatNum(report.grossProfit.variance),
+        report.grossProfit.variancePercent !== undefined
+          ? `${report.grossProfit.variancePercent.toFixed(1)}%`
+          : ""
+      );
+    }
+    wsData.push(grossProfitRow);
+
+    // OPERATING EXPENSES Section
+    wsData.push([]);
+    wsData.push(["OPERATING EXPENSES"]);
+    for (const item of report.operatingExpenses.lineItems) {
+      const row: any[] = [
+        expenseFunctionNames[item.dimensionValue] || item.dimensionValue,
+        formatNum(item.currentAmount),
+      ];
+      if (report.comparativePeriodEnd) {
+        row.push(
+          formatNum(item.comparativeAmount),
+          formatNum(item.variance),
+          item.variancePercent !== undefined ? `${item.variancePercent.toFixed(1)}%` : ""
+        );
+      }
+      wsData.push(row);
+    }
+    if (report.operatingExpenses.unclassified && Math.abs(report.operatingExpenses.unclassified.currentAmount) > 0.01) {
+      const row: any[] = ["Unclassified OpEx", formatNum(report.operatingExpenses.unclassified.currentAmount)];
+      if (report.comparativePeriodEnd) {
+        row.push(
+          formatNum(report.operatingExpenses.unclassified.comparativeAmount),
+          formatNum(report.operatingExpenses.unclassified.variance),
+          report.operatingExpenses.unclassified.variancePercent !== undefined
+            ? `${report.operatingExpenses.unclassified.variancePercent.toFixed(1)}%`
+            : ""
+        );
+      }
+      wsData.push(row);
+    }
+
+    // EBIT
+    wsData.push([]);
+    const ebitRow: any[] = ["EBIT (Operating Income)", formatNum(report.ebit.currentAmount)];
+    if (report.comparativePeriodEnd) {
+      ebitRow.push(
+        formatNum(report.ebit.comparativeAmount),
+        formatNum(report.ebit.variance),
+        report.ebit.variancePercent !== undefined ? `${report.ebit.variancePercent.toFixed(1)}%` : ""
+      );
+    }
+    wsData.push(ebitRow);
+
+    // NON-OPERATING ITEMS Section
+    wsData.push([]);
+    wsData.push(["NON-OPERATING ITEMS"]);
+    for (const item of report.nonOperatingItems.lineItems) {
+      const row: any[] = [
+        expenseFunctionNames[item.dimensionValue] || item.dimensionValue,
+        formatNum(item.currentAmount),
+      ];
+      if (report.comparativePeriodEnd) {
+        row.push(
+          formatNum(item.comparativeAmount),
+          formatNum(item.variance),
+          item.variancePercent !== undefined ? `${item.variancePercent.toFixed(1)}%` : ""
+        );
+      }
+      wsData.push(row);
+    }
+
+    // EBT
+    wsData.push([]);
+    const ebtRow: any[] = ["Earnings Before Tax (EBT)", formatNum(report.ebt.currentAmount)];
+    if (report.comparativePeriodEnd) {
+      ebtRow.push(
+        formatNum(report.ebt.comparativeAmount),
+        formatNum(report.ebt.variance),
+        report.ebt.variancePercent !== undefined ? `${report.ebt.variancePercent.toFixed(1)}%` : ""
+      );
+    }
+    wsData.push(ebtRow);
+
+    // Income Tax
+    if (report.incomeTax) {
+      const taxRow: any[] = ["Income Tax Expense", formatNum(report.incomeTax.currentAmount)];
+      if (report.comparativePeriodEnd) {
+        taxRow.push(
+          formatNum(report.incomeTax.comparativeAmount),
+          formatNum(report.incomeTax.variance),
+          report.incomeTax.variancePercent !== undefined ? `${report.incomeTax.variancePercent.toFixed(1)}%` : ""
+        );
+      }
+      wsData.push(taxRow);
+    }
+
+    // NET INCOME
+    wsData.push([]);
+    const netIncomeRow: any[] = ["NET INCOME", formatNum(report.netIncome.currentAmount)];
+    if (report.comparativePeriodEnd) {
+      netIncomeRow.push(
+        formatNum(report.netIncome.comparativeAmount),
+        formatNum(report.netIncome.variance),
+        report.netIncome.variancePercent !== undefined ? `${report.netIncome.variancePercent.toFixed(1)}%` : ""
+      );
+    }
+    wsData.push(netIncomeRow);
+
+    // Reconciliation (if shown)
+    if (showReconciliation) {
+      wsData.push([]);
+      wsData.push([]);
+      wsData.push(["RECONCILIATION TO TRIAL BALANCE"]);
+      wsData.push(["", "Trial Balance", "Dimensional", "Variance"]);
+      wsData.push([
+        "Revenue",
+        formatNum(report.reconciliation.trialBalanceRevenue),
+        formatNum(report.reconciliation.dimensionalRevenue),
+        formatNum(report.reconciliation.revenueVariance),
+      ]);
+      wsData.push([
+        "Expenses",
+        formatNum(report.reconciliation.trialBalanceExpenses),
+        formatNum(report.reconciliation.dimensionalExpenses),
+        formatNum(report.reconciliation.expenseVariance),
+      ]);
+      wsData.push(["Status", report.reconciliation.isReconciled ? "Reconciled" : "Variance Detected"]);
+    }
+
+    const ws = XLSX.utils.aoa_to_sheet(wsData);
+
+    // Set column widths
+    ws["!cols"] = [
+      { wch: 35 }, // Line Item
+      { wch: 18 }, // Current
+      { wch: 18 }, // Comparative
+      { wch: 15 }, // Variance
+      { wch: 12 }, // Variance %
+    ];
+
+    XLSX.utils.book_append_sheet(wb, ws, "P&L");
+
+    // Generate filename
+    const filename = `Dimensional_PL_${period}.xlsx`;
+    XLSX.writeFile(wb, filename);
+  };
+
+  const handlePrint = () => {
+    window.print();
   };
 
   const formatPeriod = (period: string): string => {
@@ -526,10 +772,22 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
             <span>{loading ? "Generating..." : "Generate Report"}</span>
           </button>
           {report && (
-            <button className="px-4 py-2 border border-gray-300 rounded-md hover:bg-gray-50 flex items-center space-x-2">
-              <Download className="w-4 h-4" />
-              <span>Export</span>
-            </button>
+            <>
+              <button
+                onClick={exportToExcel}
+                className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 flex items-center space-x-2"
+              >
+                <Download className="w-4 h-4" />
+                <span>Excel</span>
+              </button>
+              <button
+                onClick={handlePrint}
+                className="px-4 py-2 border border-gray-300 rounded-md hover:bg-gray-50 flex items-center space-x-2"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Print</span>
+              </button>
+            </>
           )}
           {report && entityType === "group" && isFiscalYearEnd(period) && (
             <button
