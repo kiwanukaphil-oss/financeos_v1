@@ -158,108 +158,207 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
     const wb = XLSX.utils.book_new();
     const wsData: any[][] = [];
 
+    // Helper function to format numbers for Excel
+    const formatNum = (val: number | undefined): number | string => {
+      if (val === undefined || val === null) return "";
+      return val;
+    };
+
+    // Helper to create a row with or without comparative columns
+    const makeRow = (
+      label: string,
+      current: number | undefined,
+      comparative?: number | undefined,
+      variance?: number | undefined
+    ): any[] => {
+      if (hasComparative) {
+        return [label, formatNum(current), formatNum(comparative), formatNum(variance)];
+      }
+      return [label, formatNum(current)];
+    };
+
     // Header
     wsData.push(["STATEMENT OF FINANCIAL POSITION"]);
     wsData.push([`As at ${formatPeriod(dimensionalBS.periodEnd)}`]);
+    if (hasComparative) {
+      wsData.push([`Comparative: ${formatPeriod(dimensionalBS.comparativePeriodEnd)}`]);
+    }
     wsData.push([`Currency: ${currency}`]);
     wsData.push([]); // Empty row
 
+    // Column headers
+    if (hasComparative) {
+      wsData.push(["", "Current", "Comparative", "Variance"]);
+    }
+
     // ASSETS Section
-    wsData.push(["ASSETS", ""]);
+    wsData.push(hasComparative ? ["ASSETS", "", "", ""] : ["ASSETS", ""]);
     wsData.push([]); // Empty row
 
     // Current Assets
-    wsData.push(["Current Assets", ""]);
+    wsData.push(hasComparative ? ["Current Assets", "", "", ""] : ["Current Assets", ""]);
     currentAssets.lineItems.forEach((item: any) => {
-      wsData.push([`  ${item.categoryValue}`, item.currentAmount]);
+      wsData.push(makeRow(
+        `  ${item.categoryValue}`,
+        item.currentAmount,
+        item.comparativeAmount,
+        item.variance
+      ));
     });
     if (hasUnclassifiedCurrentAssets) {
-      wsData.push([
+      wsData.push(makeRow(
         "  ⚠ Unclassified Current Assets",
         currentAssets.unclassified.currentAmount,
-      ]);
+        currentAssets.unclassified.comparativeAmount,
+        currentAssets.unclassified.variance
+      ));
     }
-    wsData.push(["Total Current Assets", currentAssets.sectionTotal]);
+    wsData.push(makeRow(
+      "Total Current Assets",
+      currentAssets.sectionTotal,
+      currentAssets.comparativeSectionTotal,
+      (currentAssets.sectionTotal || 0) - (currentAssets.comparativeSectionTotal || 0)
+    ));
     wsData.push([]); // Empty row
 
     // Non-Current Assets
-    wsData.push(["Non-Current Assets", ""]);
+    wsData.push(hasComparative ? ["Non-Current Assets", "", "", ""] : ["Non-Current Assets", ""]);
     nonCurrentAssets.lineItems.forEach((item: any) => {
-      wsData.push([`  ${item.categoryValue}`, item.currentAmount]);
+      wsData.push(makeRow(
+        `  ${item.categoryValue}`,
+        item.currentAmount,
+        item.comparativeAmount,
+        item.variance
+      ));
     });
     if (hasUnclassifiedNonCurrentAssets) {
-      wsData.push([
+      wsData.push(makeRow(
         "  ⚠ Unclassified Non-Current Assets",
         nonCurrentAssets.unclassified.currentAmount,
-      ]);
+        nonCurrentAssets.unclassified.comparativeAmount,
+        nonCurrentAssets.unclassified.variance
+      ));
     }
-    wsData.push(["Total Non-Current Assets", nonCurrentAssets.sectionTotal]);
+    wsData.push(makeRow(
+      "Total Non-Current Assets",
+      nonCurrentAssets.sectionTotal,
+      nonCurrentAssets.comparativeSectionTotal,
+      (nonCurrentAssets.sectionTotal || 0) - (nonCurrentAssets.comparativeSectionTotal || 0)
+    ));
     wsData.push([]); // Empty row
 
-    wsData.push(["TOTAL ASSETS", totalAssets]);
+    wsData.push(makeRow(
+      "TOTAL ASSETS",
+      totalAssets,
+      dimensionalBS.totals.totalAssets.comparative,
+      (totalAssets || 0) - (dimensionalBS.totals.totalAssets.comparative || 0)
+    ));
     wsData.push([]); // Empty row
     wsData.push([]); // Empty row
 
     // LIABILITIES AND EQUITY Section
-    wsData.push(["LIABILITIES AND EQUITY", ""]);
+    wsData.push(hasComparative ? ["LIABILITIES AND EQUITY", "", "", ""] : ["LIABILITIES AND EQUITY", ""]);
     wsData.push([]); // Empty row
 
     // Current Liabilities
-    wsData.push(["Current Liabilities", ""]);
+    wsData.push(hasComparative ? ["Current Liabilities", "", "", ""] : ["Current Liabilities", ""]);
     currentLiabilities.lineItems.forEach((item: any) => {
-      wsData.push([`  ${item.categoryValue}`, item.currentAmount]);
+      wsData.push(makeRow(
+        `  ${item.categoryValue}`,
+        item.currentAmount,
+        item.comparativeAmount,
+        item.variance
+      ));
     });
     if (hasUnclassifiedCurrentLiabilities) {
-      wsData.push([
+      wsData.push(makeRow(
         "  ⚠ Unclassified Current Liabilities",
         currentLiabilities.unclassified.currentAmount,
-      ]);
+        currentLiabilities.unclassified.comparativeAmount,
+        currentLiabilities.unclassified.variance
+      ));
     }
-    wsData.push(["Total Current Liabilities", currentLiabilities.sectionTotal]);
+    wsData.push(makeRow(
+      "Total Current Liabilities",
+      currentLiabilities.sectionTotal,
+      currentLiabilities.comparativeSectionTotal,
+      (currentLiabilities.sectionTotal || 0) - (currentLiabilities.comparativeSectionTotal || 0)
+    ));
     wsData.push([]); // Empty row
 
     // Non-Current Liabilities
-    wsData.push(["Non-Current Liabilities", ""]);
+    wsData.push(hasComparative ? ["Non-Current Liabilities", "", "", ""] : ["Non-Current Liabilities", ""]);
     nonCurrentLiabilities.lineItems.forEach((item: any) => {
-      wsData.push([`  ${item.categoryValue}`, item.currentAmount]);
+      wsData.push(makeRow(
+        `  ${item.categoryValue}`,
+        item.currentAmount,
+        item.comparativeAmount,
+        item.variance
+      ));
     });
     if (hasUnclassifiedNonCurrentLiabilities) {
-      wsData.push([
+      wsData.push(makeRow(
         "  ⚠ Unclassified Non-Current Liabilities",
         nonCurrentLiabilities.unclassified.currentAmount,
-      ]);
+        nonCurrentLiabilities.unclassified.comparativeAmount,
+        nonCurrentLiabilities.unclassified.variance
+      ));
     }
-    wsData.push([
+    wsData.push(makeRow(
       "Total Non-Current Liabilities",
       nonCurrentLiabilities.sectionTotal,
-    ]);
+      nonCurrentLiabilities.comparativeSectionTotal,
+      (nonCurrentLiabilities.sectionTotal || 0) - (nonCurrentLiabilities.comparativeSectionTotal || 0)
+    ));
     wsData.push([]); // Empty row
 
-    wsData.push(["Total Liabilities", totalLiabilities]);
+    wsData.push(makeRow(
+      "Total Liabilities",
+      totalLiabilities,
+      dimensionalBS.totals.totalLiabilities.comparative,
+      (totalLiabilities || 0) - (dimensionalBS.totals.totalLiabilities.comparative || 0)
+    ));
     wsData.push([]); // Empty row
 
     // Equity
-    wsData.push(["Equity", ""]);
+    wsData.push(hasComparative ? ["Equity", "", "", ""] : ["Equity", ""]);
     equity.lineItems.forEach((item: any) => {
-      wsData.push([`  ${item.categoryValue}`, item.currentAmount]);
+      wsData.push(makeRow(
+        `  ${item.categoryValue}`,
+        item.currentAmount,
+        item.comparativeAmount,
+        item.variance
+      ));
     });
     if (hasUnclassifiedEquity) {
-      wsData.push([
+      wsData.push(makeRow(
         "  ⚠ Unclassified Equity",
         equity.unclassified.currentAmount,
-      ]);
+        equity.unclassified.comparativeAmount,
+        equity.unclassified.variance
+      ));
     }
-    wsData.push(["Total Equity", totalEquity]);
+    wsData.push(makeRow(
+      "Total Equity",
+      totalEquity,
+      dimensionalBS.totals.totalEquity.comparative,
+      (totalEquity || 0) - (dimensionalBS.totals.totalEquity.comparative || 0)
+    ));
     wsData.push([]); // Empty row
 
-    wsData.push(["TOTAL LIABILITIES AND EQUITY", totalLiabilitiesAndEquity]);
+    wsData.push(makeRow(
+      "TOTAL LIABILITIES AND EQUITY",
+      totalLiabilitiesAndEquity,
+      dimensionalBS.totals.totalLiabilitiesAndEquity.comparative,
+      (totalLiabilitiesAndEquity || 0) - (dimensionalBS.totals.totalLiabilitiesAndEquity.comparative || 0)
+    ));
     wsData.push([]); // Empty row
 
     // Balance Check
-    wsData.push(["BALANCE CHECK", ""]);
-    wsData.push(["Total Assets", totalAssets]);
-    wsData.push(["Total Liabilities + Equity", totalLiabilitiesAndEquity]);
-    wsData.push(["Variance", variance]);
+    wsData.push(hasComparative ? ["BALANCE CHECK", "", "", ""] : ["BALANCE CHECK", ""]);
+    wsData.push(makeRow("Total Assets", totalAssets));
+    wsData.push(makeRow("Total Liabilities + Equity", totalLiabilitiesAndEquity));
+    wsData.push(makeRow("Variance", variance));
     wsData.push([
       "Status",
       isBalanced ? "✓ BALANCED" : "✗ OUT OF BALANCE",
@@ -299,8 +398,12 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
     // Create worksheet
     const ws = XLSX.utils.aoa_to_sheet(wsData);
 
-    // Set column widths
-    ws["!cols"] = [{ wch: 50 }, { wch: 20 }];
+    // Set column widths - wider when comparative data included
+    if (hasComparative) {
+      ws["!cols"] = [{ wch: 50 }, { wch: 18 }, { wch: 18 }, { wch: 18 }];
+    } else {
+      ws["!cols"] = [{ wch: 50 }, { wch: 20 }];
+    }
 
     // Add worksheet to workbook
     XLSX.utils.book_append_sheet(wb, ws, "Balance Sheet");
