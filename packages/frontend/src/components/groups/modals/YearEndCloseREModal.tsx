@@ -71,7 +71,11 @@ export const YearEndCloseREModal: React.FC<YearEndCloseREModalProps> = ({
     setNetIncome(null);
 
     try {
-      // Generate P&L for the fiscal year to get net income
+      // Calculate fiscal year start (assuming calendar year, e.g., 2024-12 -> 2024-01)
+      const [year] = fiscalYearEndPeriod.split("-");
+      const fiscalYearStartPeriod = `${year}-01`;
+
+      // Generate P&L for the full fiscal year to get net income
       const response = await fetch(
         `${API_URL}/api/fs-templates/dimensional-pl/generate`,
         {
@@ -82,6 +86,7 @@ export const YearEndCloseREModal: React.FC<YearEndCloseREModalProps> = ({
           },
           body: JSON.stringify({
             consolidationGroupId: groupId,
+            periodStart: fiscalYearStartPeriod,
             periodEnd: fiscalYearEndPeriod,
             // Don't need comparative for this purpose
           }),
@@ -322,7 +327,7 @@ export const YearEndCloseREModal: React.FC<YearEndCloseREModalProps> = ({
                   What does this do?
                 </h4>
                 <ul className="text-sm text-indigo-700 space-y-1 list-disc list-inside">
-                  <li>Automatically calculates Net Income from the P&L for the selected period</li>
+                  <li>Automatically calculates Net Income from the full-year P&L (Jan-Dec)</li>
                   <li>Posts Net Income to the Retained Earnings ledger</li>
                   <li>This becomes the opening RE balance for the next fiscal year</li>
                   <li>The entry will appear in the RE ledger with type "Year-End"</li>
@@ -357,7 +362,7 @@ export const YearEndCloseREModal: React.FC<YearEndCloseREModalProps> = ({
                         Calculating Net Income...
                       </p>
                       <p className="text-xs text-blue-600">
-                        Generating P&L report for {fiscalYearEndPeriod}
+                        Generating full-year P&L report for FY {fiscalYearEndPeriod.split("-")[0]}
                       </p>
                     </div>
                   </div>
