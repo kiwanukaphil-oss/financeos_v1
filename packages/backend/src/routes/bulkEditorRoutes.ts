@@ -64,7 +64,7 @@ const buildWhereClause = (filters: FilterCondition[]): any => {
   const conditions: any[] = [];
 
   // Define enum fields that should only check null (not empty string) for is_blank/is_not_blank
-  const enumFields = ['expenseFunction'];
+  const enumFields = ['expenseFunction', 'cashFlowTag'];
 
   for (const filter of filters) {
     const { field, operator, value, value2 } = filter;
@@ -379,6 +379,7 @@ router.get("/transaction-lines", async (req: Request, res: Response) => {
       projectCode: line.projectCode,
       expenseFunction: line.expenseFunction,
       revenueType: line.revenueType,
+      cashFlowTag: line.cashFlowTag,
     }));
 
     res.json({
@@ -514,6 +515,7 @@ router.put("/transaction-lines/bulk", async (req: Request, res: Response) => {
       "expenseFunction",
       "revenueType",
       "lineDescription",
+      "cashFlowTag",
     ];
 
     for (const update of updates as BulkUpdateField[]) {
@@ -723,6 +725,7 @@ router.get("/export", async (req: Request, res: Response) => {
       "Project Code": line.projectCode || "",
       "Expense Function": line.expenseFunction || "",
       "Revenue Type": line.revenueType || "",
+      "Cash Flow Tag": line.cashFlowTag || "",
     }));
 
     // Create workbook
@@ -750,6 +753,7 @@ router.get("/export", async (req: Request, res: Response) => {
       { wch: 15 }, // Project Code (editable)
       { wch: 18 }, // Expense Function (editable)
       { wch: 15 }, // Revenue Type (editable)
+      { wch: 18 }, // Cash Flow Tag (editable)
     ];
 
     XLSX.utils.book_append_sheet(workbook, dataSheet, "Transaction Lines");
@@ -781,6 +785,7 @@ router.get("/export", async (req: Request, res: Response) => {
       { "Instructions": "  - Project Code" },
       { "Instructions": "  - Expense Function" },
       { "Instructions": "  - Revenue Type" },
+      { "Instructions": "  - Cash Flow Tag (INTEREST_PAID, LOAN_DRAWDOWN, LOAN_REPAYMENT, PPE_PURCHASE, etc.)" },
       { "Instructions": "" },
       { "Instructions": "READ-ONLY COLUMNS (for reference only, changes ignored):" },
       { "Instructions": "  - Line ID (DO NOT MODIFY - used for matching)" },
@@ -988,6 +993,18 @@ router.post("/import/preview", upload.single("file"), async (req: Request, res: 
         });
       }
 
+      // Cash Flow Tag
+      const newCashFlowTag = row["Cash Flow Tag"] ?? "";
+      const oldCashFlowTag = currentLine.cashFlowTag ?? "";
+      if (newCashFlowTag !== oldCashFlowTag) {
+        rowChanges.fields.push({
+          field: "cashFlowTag",
+          label: "Cash Flow Tag",
+          oldValue: oldCashFlowTag || "(empty)",
+          newValue: newCashFlowTag || "(empty)",
+        });
+      }
+
       if (rowChanges.fields.length > 0) {
         changes.push(rowChanges);
       } else {
@@ -1119,6 +1136,11 @@ router.post("/import/apply", upload.single("file"), async (req: Request, res: Re
         updateData.revenueType = newRevType || null;
       }
 
+      const newCashFlowTag = row["Cash Flow Tag"] ?? "";
+      if (newCashFlowTag !== (currentLine.cashFlowTag ?? "")) {
+        updateData.cashFlowTag = newCashFlowTag || null;
+      }
+
       // Only update if there are changes
       if (Object.keys(updateData).length > 0) {
         updatePromises.push(
@@ -1174,7 +1196,7 @@ router.get("/field-values", async (req: Request, res: Response) => {
     }
 
     // Only allow specific fields
-    const allowedFields = ["department", "projectCode", "expenseFunction", "revenueType"];
+    const allowedFields = ["department", "projectCode", "expenseFunction", "revenueType", "cashFlowTag"];
     if (!allowedFields.includes(field)) {
       return res.status(400).json({
         success: false,

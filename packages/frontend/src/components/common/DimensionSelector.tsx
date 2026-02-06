@@ -8,12 +8,14 @@ import {
   useCreateDimensionValue,
   DimensionType,
   ExpenseFunction,
+  CashFlowTag,
   EXPENSE_FUNCTION_OPTIONS,
+  CASH_FLOW_TAG_OPTIONS,
 } from "../../hooks/useDimensions";
 
 interface DimensionSelectorProps {
   companyId: string;
-  dimension: "expenseFunction" | DimensionType;
+  dimension: "expenseFunction" | "cashFlowTag" | DimensionType;
   value: string | null | undefined;
   onChange: (value: string | null) => void;
   placeholder?: string;
@@ -39,17 +41,19 @@ export const DimensionSelector: React.FC<DimensionSelectorProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // For expense function, use hardcoded options
+  // For expense function and cashFlowTag, use hardcoded options
   const isExpenseFunction = dimension === "expenseFunction";
+  const isCashFlowTag = dimension === "cashFlowTag";
+  const isHardcodedEnum = isExpenseFunction || isCashFlowTag;
 
-  // Fetch dimension values from API (skip for expense function)
+  // Fetch dimension values from API (skip for hardcoded enums)
   const {
     values: dimensionValues,
     loading,
     refetch,
   } = useDimensionValues(
     companyId,
-    isExpenseFunction ? "department" : (dimension as DimensionType)
+    isHardcodedEnum ? "department" : (dimension as DimensionType)
   );
 
   const { createValue, creating } = useCreateDimensionValue();
@@ -58,6 +62,14 @@ export const DimensionSelector: React.FC<DimensionSelectorProps> = ({
   const getOptions = () => {
     if (isExpenseFunction) {
       return EXPENSE_FUNCTION_OPTIONS.map((opt) => ({
+        id: opt.value,
+        value: opt.value,
+        label: opt.label,
+      }));
+    }
+
+    if (isCashFlowTag) {
+      return CASH_FLOW_TAG_OPTIONS.map((opt) => ({
         id: opt.value,
         value: opt.value,
         label: opt.label,
@@ -82,7 +94,7 @@ export const DimensionSelector: React.FC<DimensionSelectorProps> = ({
 
   // Check if search term is new (doesn't match any existing values)
   useEffect(() => {
-    if (!isExpenseFunction && allowCreate && searchTerm.trim()) {
+    if (!isHardcodedEnum && allowCreate && searchTerm.trim()) {
       const exactMatch = options.find(
         (opt) => opt.value.toLowerCase() === searchTerm.trim().toLowerCase()
       );
@@ -90,7 +102,7 @@ export const DimensionSelector: React.FC<DimensionSelectorProps> = ({
     } else {
       setShowCreateOption(false);
     }
-  }, [searchTerm, options, isExpenseFunction, allowCreate]);
+  }, [searchTerm, options, isHardcodedEnum, allowCreate]);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -206,7 +218,7 @@ export const DimensionSelector: React.FC<DimensionSelectorProps> = ({
   };
 
   const handleCreateNew = async () => {
-    if (!searchTerm.trim() || isExpenseFunction || creating) return;
+    if (!searchTerm.trim() || isHardcodedEnum || creating) return;
 
     const newValue = await createValue(
       companyId,
@@ -228,6 +240,8 @@ export const DimensionSelector: React.FC<DimensionSelectorProps> = ({
     switch (dimension) {
       case "expenseFunction":
         return "Select expense function...";
+      case "cashFlowTag":
+        return "Select cash flow tag...";
       case "revenueType":
         return "Select revenue type...";
       case "department":

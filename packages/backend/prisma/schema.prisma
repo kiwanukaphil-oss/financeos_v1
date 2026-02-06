@@ -282,6 +282,20 @@ enum ExpenseSubCategory {
   OTHER // Other administrative expenses (default for G&A)
 }
 
+enum CashFlowTag {
+  INTEREST_PAID // Cash interest payments
+  LOAN_DRAWDOWN // Loan proceeds received
+  LOAN_REPAYMENT // Loan principal repayments
+  PPE_PURCHASE // Cash spent on PPE/equipment
+  PPE_DISPOSAL // Cash received from selling PPE
+  DIVIDEND_PAID // Cash dividends paid
+  DIVIDEND_RECEIVED // Cash dividends received
+  EQUITY_ISSUANCE // Cash from issuing shares
+  EQUITY_BUYBACK // Cash spent on share buybacks
+  OTHER_INVESTING // Other investing cash flows
+  OTHER_FINANCING // Other financing cash flows
+}
+
 model TransactionLine {
   id                       String           @id @default(cuid())
   transactionId            String
@@ -294,6 +308,7 @@ model TransactionLine {
   lineNumber               Int              @default(1)
   expenseFunction          ExpenseFunction?
   revenueType              String?
+  cashFlowTag              CashFlowTag?      // Explicit cash flow classification for CFS
   businessSegment          String?
   department               String?
   projectCode              String?
@@ -317,6 +332,7 @@ model TransactionLine {
   @@index([entityId])
   @@index([expenseFunction])
   @@index([revenueType])
+  @@index([cashFlowTag])
   @@index([businessSegment])
   @@index([department])
   @@map("transaction_lines")

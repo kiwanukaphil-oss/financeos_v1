@@ -12,6 +12,18 @@ const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:3001/api"
 
 export type DimensionType = "revenueType" | "department" | "projectCode";
 export type ExpenseFunction = "COGS" | "RD" | "SM" | "GA" | "INT" | "DEPR" | "TAX" | "OTHER";
+export type CashFlowTag =
+  | "INTEREST_PAID"
+  | "LOAN_DRAWDOWN"
+  | "LOAN_REPAYMENT"
+  | "PPE_PURCHASE"
+  | "PPE_DISPOSAL"
+  | "DIVIDEND_PAID"
+  | "DIVIDEND_RECEIVED"
+  | "EQUITY_ISSUANCE"
+  | "EQUITY_BUYBACK"
+  | "OTHER_INVESTING"
+  | "OTHER_FINANCING";
 
 export interface DimensionValue {
   id: string;
@@ -39,6 +51,24 @@ export const EXPENSE_FUNCTION_OPTIONS = [
   { value: "DEPR", label: "Depreciation & Amortization" },
   { value: "TAX", label: "Income Tax" },
   { value: "OTHER", label: "Other / Miscellaneous" },
+] as const;
+
+// ==============================================================================
+// CASH FLOW TAG OPTIONS (Hardcoded Enum for Cash Flow Statement Classification)
+// ==============================================================================
+
+export const CASH_FLOW_TAG_OPTIONS = [
+  { value: "INTEREST_PAID", label: "Interest Paid (Cash)" },
+  { value: "LOAN_DRAWDOWN", label: "Loan Drawdown (Proceeds)" },
+  { value: "LOAN_REPAYMENT", label: "Loan Repayment (Principal)" },
+  { value: "PPE_PURCHASE", label: "PPE Purchase" },
+  { value: "PPE_DISPOSAL", label: "PPE Disposal (Proceeds)" },
+  { value: "DIVIDEND_PAID", label: "Dividend Paid" },
+  { value: "DIVIDEND_RECEIVED", label: "Dividend Received" },
+  { value: "EQUITY_ISSUANCE", label: "Equity Issuance" },
+  { value: "EQUITY_BUYBACK", label: "Equity Buyback" },
+  { value: "OTHER_INVESTING", label: "Other Investing" },
+  { value: "OTHER_FINANCING", label: "Other Financing" },
 ] as const;
 
 // ==============================================================================
@@ -422,5 +452,14 @@ export function getDimensionLabel(dimensionType: DimensionType): string {
 export function getExpenseFunctionLabel(value: ExpenseFunction | null): string {
   if (!value) return "";
   const option = EXPENSE_FUNCTION_OPTIONS.find((opt) => opt.value === value);
+  return option?.label || value;
+}
+
+/**
+ * Get cash flow tag label from value
+ */
+export function getCashFlowTagLabel(value: CashFlowTag | null): string {
+  if (!value) return "";
+  const option = CASH_FLOW_TAG_OPTIONS.find((opt) => opt.value === value);
   return option?.label || value;
 }

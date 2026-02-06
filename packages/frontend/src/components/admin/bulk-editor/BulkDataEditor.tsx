@@ -53,6 +53,7 @@ interface TransactionLine {
   projectCode: string | null;
   expenseFunction: string | null;
   revenueType: string | null;
+  cashFlowTag: string | null;
 }
 
 interface Entity {
@@ -90,6 +91,7 @@ const fieldDefinitions: FieldDefinition[] = [
   { key: "projectCode", label: "Project Code", type: "text" },
   { key: "expenseFunction", label: "Expense Function", type: "text" },
   { key: "revenueType", label: "Revenue Type", type: "text" },
+  { key: "cashFlowTag", label: "Cash Flow Tag", type: "text" },
   {
     key: "status",
     label: "Status",
@@ -111,6 +113,7 @@ const editableFields = [
   { key: "projectCode", label: "Project Code", type: "text" },
   { key: "expenseFunction", label: "Expense Function", type: "text" },
   { key: "revenueType", label: "Revenue Type", type: "text" },
+  { key: "cashFlowTag", label: "Cash Flow Tag", type: "text" },
   { key: "lineDescription", label: "Description", type: "text" },
 ];
 
@@ -659,14 +662,14 @@ const BulkDataEditor: React.FC = () => {
       }
 
       // Use DimensionSelector for dimension fields
-      const isDimensionField = ["department", "projectCode", "expenseFunction", "revenueType"].includes(field);
+      const isDimensionField = ["department", "projectCode", "expenseFunction", "revenueType", "cashFlowTag"].includes(field);
 
       if (isDimensionField && selectedCompanyId) {
         return (
           <td className={`px-3 py-2 ${cellClassName}`}>
             <DimensionSelector
               companyId={selectedCompanyId}
-              dimension={field as "expenseFunction" | "department" | "projectCode" | "revenueType"}
+              dimension={field as "expenseFunction" | "cashFlowTag" | "department" | "projectCode" | "revenueType"}
               value={editingValue}
               onChange={async (value) => {
                 setEditingValue(value || "");
@@ -695,7 +698,7 @@ const BulkDataEditor: React.FC = () => {
     }
 
     // Not editing - show clickable cell
-    const isEditable = ["entityId", "department", "projectCode", "description", "expenseFunction", "revenueType"].includes(field);
+    const isEditable = ["entityId", "department", "projectCode", "description", "expenseFunction", "revenueType", "cashFlowTag"].includes(field);
 
     // Get the initial value for editing - special handling for description to include fallback
     const getInitialValue = () => {
@@ -992,6 +995,9 @@ const BulkDataEditor: React.FC = () => {
                     Rev Type
                   </th>
                   <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                    CF Tag
+                  </th>
+                  <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">
                     Status
                   </th>
                 </tr>
@@ -1081,6 +1087,13 @@ const BulkDataEditor: React.FC = () => {
                       "revenueType",
                       <span className="text-sm text-gray-600">
                         {line.revenueType || <span className="text-gray-400 italic">Click to set</span>}
+                      </span>
+                    )}
+                    {renderEditableCell(
+                      line,
+                      "cashFlowTag",
+                      <span className="text-sm text-gray-600">
+                        {line.cashFlowTag || <span className="text-gray-400 italic">Click to set</span>}
                       </span>
                     )}
                     <td className="px-3 py-2 text-sm">
@@ -1215,10 +1228,10 @@ const BulkDataEditor: React.FC = () => {
                       onEntityCreated={fetchEntities}
                       placeholder="Select or create entity..."
                     />
-                  ) : ["department", "projectCode", "expenseFunction", "revenueType"].includes(bulkUpdateField) ? (
+                  ) : ["department", "projectCode", "expenseFunction", "revenueType", "cashFlowTag"].includes(bulkUpdateField) ? (
                     <DimensionSelector
                       companyId={selectedCompanyId}
-                      dimension={bulkUpdateField as "expenseFunction" | "department" | "projectCode" | "revenueType"}
+                      dimension={bulkUpdateField as "expenseFunction" | "cashFlowTag" | "department" | "projectCode" | "revenueType"}
                       value={bulkUpdateValue}
                       onChange={(value) => setBulkUpdateValue(value || "")}
                       allowCreate={true}
