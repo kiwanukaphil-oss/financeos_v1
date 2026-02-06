@@ -72,6 +72,7 @@ export interface CashReconciliation {
   isReconciled: boolean;
   comparativeNetChangeInCash?: number;
   comparativeBeginningCash?: number;
+  comparativeFxEffectsOnCash?: number;
   comparativeEndingCash?: number;
 }
 
@@ -295,6 +296,20 @@ export class CashFlowStatementService {
       );
     }
 
+    // Calculate comparative period if provided
+    if (request.comparativePeriodEnd) {
+      console.log("\n   📊 Calculating Comparative Period...");
+      await this.calculateComparativePeriod(
+        request,
+        companies,
+        consolidationCurrency,
+        operatingActivities,
+        investingActivities,
+        financingActivities,
+        reconciliation
+      );
+    }
+
     console.log("\n   ✅ Cash Flow Statement generation complete");
     console.log("=".repeat(80));
 
@@ -311,6 +326,123 @@ export class CashFlowStatementService {
       reconciliation,
       validation,
     };
+  }
+
+  /**
+   * Calculate comparative period amounts and merge into current period sections
+   */
+  private async calculateComparativePeriod(
+    request: CashFlowStatementRequest,
+    companies: Company[],
+    consolidationCurrency: string,
+    operatingActivities: CFSSection,
+    investingActivities: CFSSection,
+    financingActivities: CFSSection,
+    reconciliation: CashReconciliation
+  ): Promise<void> {
+    const comparativePeriodEnd = request.comparativePeriodEnd!;
+
+    // Calculate YTD period range for comparative P&L
+    const comparativeYtdPeriod = this.getYTDPeriodRange(comparativePeriodEnd);
+    const comparativePriorPeriod = this.getYearStartPriorPeriod(comparativePeriodEnd);
+
+    // Get exchange rates for comparative period
+    const comparativeRates = await this.getExchangeRates(comparativePeriodEnd, consolidationCurrency);
+    const comparativePriorRates = await this.getExchangeRates(comparativePriorPeriod, consolidationCurrency);
+
+    // Calculate comparative Operating Activities
+    const comparativeOperating = await this.calculateOperatingActivities(
+      { ...request, periodEnd: comparativePeriodEnd },
+      companies,
+      comparativePriorPeriod,
+      comparativePeriodEnd,
+      comparativeYtdPeriod,
+      consolidationCurrency,
+      comparativeRates,
+      comparativePriorRates
+    );
+
+    // Calculate comparative Investing Activities
+    const comparativeInvesting = await this.calculateInvestingActivities(
+      companies,
+      comparativePriorPeriod,
+      comparativePeriodEnd,
+      comparativeYtdPeriod,
+      consolidationCurrency,
+      comparativeRates,
+      comparativePriorRates
+    );
+
+    // Calculate comparative Financing Activities
+    const comparativeFinancing = await this.calculateFinancingActivities(
+      companies,
+      comparativePriorPeriod,
+      comparativePeriodEnd,
+      comparativeYtdPeriod,
+      consolidationCurrency,
+      comparativeRates,
+      comparativePriorRates
+    );
+
+    // Merge comparative amounts into current period line items
+    this.mergeComparativeAmounts(operatingActivities, comparativeOperating);
+    this.mergeComparativeAmounts(investingActivities, comparativeInvesting);
+    this.mergeComparativeAmounts(financingActivities, comparativeFinancing);
+
+    // Calculate comparative reconciliation
+    const comparativeNetCashFlow =
+      comparativeOperating.sectionTotal +
+      comparativeInvesting.sectionTotal +
+      comparativeFinancing.sectionTotal;
+
+    const comparativeReconciliation = await this.reconcileCashBalance(
+      companies,
+      comparativePriorPeriod,
+      comparativePeriodEnd,
+      comparativeNetCashFlow,
+      consolidationCurrency,
+      comparativeRates,
+      comparativePriorRates
+    );
+
+    // Add comparative values to reconciliation
+    reconciliation.comparativeNetChangeInCash = comparativeReconciliation.netChangeInCash;
+    reconciliation.comparativeBeginningCash = comparativeReconciliation.beginningCashBalance;
+    reconciliation.comparativeFxEffectsOnCash = comparativeReconciliation.fxEffectsOnCash;
+    reconciliation.comparativeEndingCash = comparativeReconciliation.endingCashBalance;
+  }
+
+  /**
+   * Merge comparative amounts into current period section
+   */
+  private mergeComparativeAmounts(
+    currentSection: CFSSection,
+    comparativeSection: CFSSection
+  ): void {
+    // Create a map of comparative amounts by line item code
+    const comparativeMap = new Map<string, number>();
+    for (const item of comparativeSection.lineItems) {
+      comparativeMap.set(item.lineItemCode, item.currentAmount);
+    }
+
+    // Merge into current section's line items
+    for (const item of currentSection.lineItems) {
+      const comparativeAmount = comparativeMap.get(item.lineItemCode);
+      if (comparativeAmount !== undefined) {
+        item.comparativeAmount = comparativeAmount;
+        item.variance = item.currentAmount - comparativeAmount;
+        if (comparativeAmount !== 0) {
+          item.variancePercent = ((item.currentAmount - comparativeAmount) / Math.abs(comparativeAmount)) * 100;
+        }
+      } else {
+        // Line item exists in current but not in comparative
+        item.comparativeAmount = 0;
+        item.variance = item.currentAmount;
+      }
+    }
+
+    // Set section-level comparative total
+    currentSection.comparativeSectionTotal = comparativeSection.sectionTotal;
   }
 
   /**

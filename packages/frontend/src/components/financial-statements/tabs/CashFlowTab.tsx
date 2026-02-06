@@ -77,6 +77,10 @@ interface CashReconciliation {
   calculatedEndingCash: number;
   variance: number;
   isReconciled: boolean;
+  comparativeNetChangeInCash?: number;
+  comparativeBeginningCash?: number;
+  comparativeFxEffectsOnCash?: number;
+  comparativeEndingCash?: number;
 }
 
 interface CashFlowStatementResult {
@@ -222,35 +226,71 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
 
     return (
       <div className="border border-gray-200 rounded-lg mb-4 overflow-hidden">
-        {/* Section Header */}
+        {/* Section Header - uses same column structure as table for alignment */}
         <div
-          className={`flex items-center justify-between p-4 cursor-pointer ${colorClass} hover:opacity-90`}
+          className={`cursor-pointer ${colorClass} hover:opacity-90`}
           onClick={() => toggleSection(section.sectionName)}
         >
-          <div className="flex items-center gap-3">
-            {isExpanded ? <ChevronDown className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
-            {icon}
-            <span className="font-semibold text-lg">{section.sectionName}</span>
-          </div>
-          <div className="flex items-center gap-4">
-            <span className={`font-bold text-lg ${section.sectionTotal >= 0 ? "text-green-700" : "text-red-700"}`}>
-              {formatCurrency(section.sectionTotal, currency)}
-            </span>
+          <div className="flex items-center w-full">
+            {/* Section Name - matches Line Item column width */}
+            <div
+              className="flex items-center gap-3 p-4"
+              style={{ width: cashFlowState.comparativePeriodEnd ? '50%' : '70%' }}
+            >
+              {isExpanded ? <ChevronDown className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
+              {icon}
+              <span className="font-semibold text-lg">{section.sectionName}</span>
+            </div>
+            {/* Current Total - matches Current column width */}
+            <div
+              className="text-right p-4"
+              style={{ width: cashFlowState.comparativePeriodEnd ? '16%' : '30%' }}
+            >
+              <div className="text-xs text-gray-500 uppercase">Current</div>
+              <span className={`font-bold text-lg ${section.sectionTotal >= 0 ? "text-green-700" : "text-red-700"}`}>
+                {formatCurrency(section.sectionTotal, currency)}
+              </span>
+            </div>
+            {/* Prior Total - matches Prior column width */}
+            {cashFlowState.comparativePeriodEnd && (
+              <div className="text-right p-4" style={{ width: '17%' }}>
+                <div className="text-xs text-gray-500 uppercase">Prior</div>
+                <span className="font-bold text-lg text-gray-600">
+                  {section.comparativeSectionTotal !== undefined
+                    ? formatCurrency(section.comparativeSectionTotal, currency)
+                    : ""}
+                </span>
+              </div>
+            )}
+            {/* Empty space for Variance column */}
+            {cashFlowState.comparativePeriodEnd && (
+              <div className="p-4" style={{ width: '17%' }}></div>
+            )}
           </div>
         </div>
 
         {/* Section Content */}
         {isExpanded && (
           <div className="p-4 bg-white">
-            <table className="w-full">
+            <table className="w-full table-fixed">
               <thead>
                 <tr className="border-b border-gray-200">
-                  <th className="text-left py-2 px-3 text-sm font-medium text-gray-600">Line Item</th>
-                  <th className="text-right py-2 px-3 text-sm font-medium text-gray-600">Current</th>
+                  <th
+                    className="text-left py-2 px-3 text-sm font-medium text-gray-600"
+                    style={{ width: cashFlowState.comparativePeriodEnd ? '50%' : '70%' }}
+                  >
+                    Line Item
+                  </th>
+                  <th
+                    className="text-right py-2 px-3 text-sm font-medium text-gray-600 whitespace-nowrap"
+                    style={{ width: cashFlowState.comparativePeriodEnd ? '16%' : '30%' }}
+                  >
+                    Current
+                  </th>
                   {cashFlowState.comparativePeriodEnd && (
                     <>
-                      <th className="text-right py-2 px-3 text-sm font-medium text-gray-600">Prior</th>
-                      <th className="text-right py-2 px-3 text-sm font-medium text-gray-600">Variance</th>
+                      <th className="text-right py-2 px-3 text-sm font-medium text-gray-600 whitespace-nowrap" style={{ width: '17%' }}>Prior</th>
+                      <th className="text-right py-2 px-3 text-sm font-medium text-gray-600 whitespace-nowrap" style={{ width: '17%' }}>Variance</th>
                     </>
                   )}
                 </tr>
@@ -288,18 +328,18 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
                           )}
                         </div>
                       </td>
-                      <td className={`text-right py-2 px-3 font-mono ${item.isHeader ? "" : ""}`}>
+                      <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                         {item.isHeader ? "" : formatCurrency(item.currentAmount, currency)}
                       </td>
                       {cashFlowState.comparativePeriodEnd && (
                         <>
-                          <td className="text-right py-2 px-3 font-mono text-gray-500">
+                          <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
                             {item.comparativeAmount !== undefined
                               ? formatCurrency(item.comparativeAmount, currency)
                               : ""}
                           </td>
                           <td
-                            className={`text-right py-2 px-3 font-mono ${
+                            className={`text-right py-2 px-3 font-mono whitespace-nowrap ${
                               item.variance && item.variance > 0
                                 ? "text-green-600"
                                 : item.variance && item.variance < 0
@@ -319,13 +359,13 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
                           <td className="py-1 px-3 pl-12 text-gray-600">
                             {breakdown.companyName} ({breakdown.originalCurrency})
                           </td>
-                          <td className="text-right py-1 px-3 font-mono text-gray-600">
+                          <td className="text-right py-1 px-3 font-mono text-gray-600 whitespace-nowrap">
                             {formatCurrency(breakdown.translatedMovement, currency)}
                           </td>
                           {cashFlowState.comparativePeriodEnd && (
                             <>
-                              <td className="text-right py-1 px-3"></td>
-                              <td className="text-right py-1 px-3"></td>
+                              <td className="text-right py-1 px-3 whitespace-nowrap"></td>
+                              <td className="text-right py-1 px-3 whitespace-nowrap"></td>
                             </>
                           )}
                         </tr>
@@ -337,7 +377,7 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
                 <tr className="border-t-2 border-gray-300 font-bold bg-gray-50">
                   <td className="py-3 px-3">Net Cash from {section.sectionName}</td>
                   <td
-                    className={`text-right py-3 px-3 font-mono ${
+                    className={`text-right py-3 px-3 font-mono whitespace-nowrap ${
                       section.sectionTotal >= 0 ? "text-green-700" : "text-red-700"
                     }`}
                   >
@@ -345,12 +385,16 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
                   </td>
                   {cashFlowState.comparativePeriodEnd && (
                     <>
-                      <td className="text-right py-3 px-3 font-mono text-gray-500">
+                      <td className="text-right py-3 px-3 font-mono text-gray-500 whitespace-nowrap">
                         {section.comparativeSectionTotal !== undefined
                           ? formatCurrency(section.comparativeSectionTotal, currency)
                           : ""}
                       </td>
-                      <td className="text-right py-3 px-3"></td>
+                      <td className="text-right py-3 px-3 whitespace-nowrap">
+                        {section.comparativeSectionTotal !== undefined
+                          ? formatCurrency(section.sectionTotal - section.comparativeSectionTotal, currency)
+                          : ""}
+                      </td>
                     </>
                   )}
                 </tr>
@@ -384,6 +428,7 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
     if (!cashFlowState.report) return null;
 
     const rec = cashFlowState.report.reconciliation;
+    const hasComparative = !!cashFlowState.comparativePeriodEnd;
 
     return (
       <div className="border border-gray-200 rounded-lg overflow-hidden">
@@ -399,28 +444,87 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
           </div>
         </div>
         <div className="p-4 bg-white">
-          <table className="w-full">
+          <table className="w-full table-fixed">
+            {/* Header row - matches main table column widths */}
+            <thead>
+              <tr className="border-b border-gray-200">
+                <th
+                  className="text-left py-2 px-3 text-sm font-medium text-gray-600"
+                  style={{ width: hasComparative ? '50%' : '70%' }}
+                ></th>
+                <th
+                  className="text-right py-2 px-3 text-sm font-medium text-gray-600 whitespace-nowrap"
+                  style={{ width: hasComparative ? '16%' : '30%' }}
+                >
+                  Current
+                </th>
+                {hasComparative && (
+                  <>
+                    <th
+                      className="text-right py-2 px-3 text-sm font-medium text-gray-600 whitespace-nowrap"
+                      style={{ width: '17%' }}
+                    >
+                      Prior
+                    </th>
+                    <th
+                      className="text-right py-2 px-3 text-sm font-medium text-gray-600 whitespace-nowrap"
+                      style={{ width: '17%' }}
+                    >
+                      Variance
+                    </th>
+                  </>
+                )}
+              </tr>
+            </thead>
             <tbody>
               <tr className="border-b border-gray-100">
                 <td className="py-2 px-3 text-gray-700">Net Change in Cash</td>
                 <td
-                  className={`text-right py-2 px-3 font-mono font-semibold ${
+                  className={`text-right py-2 px-3 font-mono font-semibold whitespace-nowrap ${
                     rec.netChangeInCash >= 0 ? "text-green-700" : "text-red-700"
                   }`}
                 >
                   {formatCurrency(rec.netChangeInCash, currency)}
                 </td>
+                {hasComparative && (
+                  <>
+                    <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
+                      {rec.comparativeNetChangeInCash !== undefined
+                        ? formatCurrency(rec.comparativeNetChangeInCash, currency)
+                        : ""}
+                    </td>
+                    <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
+                      {rec.comparativeNetChangeInCash !== undefined
+                        ? formatCurrency(rec.netChangeInCash - rec.comparativeNetChangeInCash, currency)
+                        : ""}
+                    </td>
+                  </>
+                )}
               </tr>
               <tr className="border-b border-gray-100">
                 <td className="py-2 px-3 text-gray-700">Cash and Cash Equivalents at Beginning</td>
-                <td className="text-right py-2 px-3 font-mono">
+                <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                   {formatCurrency(rec.beginningCashBalance, currency)}
                 </td>
+                {hasComparative && (
+                  <>
+                    <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
+                      {rec.comparativeBeginningCash !== undefined
+                        ? formatCurrency(rec.comparativeBeginningCash, currency)
+                        : ""}
+                    </td>
+                    <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
+                      {rec.comparativeBeginningCash !== undefined
+                        ? formatCurrency(rec.beginningCashBalance - rec.comparativeBeginningCash, currency)
+                        : ""}
+                    </td>
+                  </>
+                )}
               </tr>
               <tr className="border-b border-gray-100">
                 <td className="py-2 px-3 text-gray-700">Effect of Exchange Rate Changes on Cash</td>
                 <td
-                  className={`text-right py-2 px-3 font-mono ${
+                  className={`text-right py-2 px-3 font-mono whitespace-nowrap ${
                     rec.fxEffectsOnCash !== 0
                       ? rec.fxEffectsOnCash > 0
                         ? "text-green-600"
@@ -430,12 +534,40 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
                 >
                   {formatCurrency(rec.fxEffectsOnCash, currency)}
                 </td>
+                {hasComparative && (
+                  <>
+                    <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
+                      {rec.comparativeFxEffectsOnCash !== undefined
+                        ? formatCurrency(rec.comparativeFxEffectsOnCash, currency)
+                        : ""}
+                    </td>
+                    <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
+                      {rec.comparativeFxEffectsOnCash !== undefined
+                        ? formatCurrency(rec.fxEffectsOnCash - rec.comparativeFxEffectsOnCash, currency)
+                        : ""}
+                    </td>
+                  </>
+                )}
               </tr>
               <tr className="border-t-2 border-gray-300 font-bold bg-gray-50">
                 <td className="py-3 px-3 text-gray-900">Cash and Cash Equivalents at End of Period</td>
-                <td className="text-right py-3 px-3 font-mono text-lg">
+                <td className="text-right py-3 px-3 font-mono text-lg whitespace-nowrap">
                   {formatCurrency(rec.endingCashBalance, currency)}
                 </td>
+                {hasComparative && (
+                  <>
+                    <td className="text-right py-3 px-3 font-mono text-gray-500 whitespace-nowrap">
+                      {rec.comparativeEndingCash !== undefined
+                        ? formatCurrency(rec.comparativeEndingCash, currency)
+                        : ""}
+                    </td>
+                    <td className="text-right py-3 px-3 font-mono whitespace-nowrap">
+                      {rec.comparativeEndingCash !== undefined
+                        ? formatCurrency(rec.endingCashBalance - rec.comparativeEndingCash, currency)
+                        : ""}
+                    </td>
+                  </>
+                )}
               </tr>
               {!rec.isReconciled && (
                 <tr className="bg-yellow-50">
@@ -445,9 +577,15 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
                       Variance (calculated - actual)
                     </span>
                   </td>
-                  <td className="text-right py-2 px-3 font-mono text-yellow-800">
+                  <td className="text-right py-2 px-3 font-mono text-yellow-800 whitespace-nowrap">
                     {formatCurrency(rec.variance, currency)}
                   </td>
+                  {hasComparative && (
+                    <>
+                      <td className="text-right py-2 px-3"></td>
+                      <td className="text-right py-2 px-3"></td>
+                    </>
+                  )}
                 </tr>
               )}
             </tbody>
