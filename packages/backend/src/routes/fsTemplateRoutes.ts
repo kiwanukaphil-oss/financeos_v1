@@ -923,6 +923,72 @@ router.get("/cash-flow-statement/adjustments/summary", authenticateUser, async (
 });
 
 // =============================================================================
+// Statement of Changes in Equity (SOCE) Routes
+// =============================================================================
+
+/**
+ * POST /api/fs-templates/soce/generate
+ * Generate Statement of Changes in Equity
+ *
+ * Body:
+ * - consolidationGroupId or companyId (required)
+ * - fiscalYearEnd: YYYY-MM (required) - The last month of the fiscal year (e.g., "2024-12")
+ */
+router.post("/soce/generate", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const {
+      consolidationGroupId,
+      companyId,
+      fiscalYearEnd,
+    } = req.body;
+
+    // Validation
+    if (!consolidationGroupId && !companyId) {
+      return res.status(400).json({
+        success: false,
+        message: "Either consolidationGroupId or companyId is required",
+      });
+    }
+
+    if (!fiscalYearEnd) {
+      return res.status(400).json({
+        success: false,
+        message: "fiscalYearEnd is required (format: YYYY-MM, e.g., '2024-12')",
+      });
+    }
+
+    if (!/^\d{4}-\d{2}$/.test(fiscalYearEnd)) {
+      return res.status(400).json({
+        success: false,
+        message: "fiscalYearEnd must be in format YYYY-MM (e.g., '2024-12')",
+      });
+    }
+
+    // Generate SOCE
+    const { SOCEService } = await import("../services/reporting/SOCEService");
+    const service = new SOCEService();
+
+    const report = await service.generateSOCE({
+      consolidationGroupId,
+      companyId,
+      fiscalYearEnd,
+    });
+
+    res.json({
+      success: true,
+      report,
+    });
+  } catch (error: any) {
+    console.error("Error generating SOCE:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to generate Statement of Changes in Equity",
+      error: process.env.NODE_ENV === "development" ? error.stack : undefined,
+    });
+  }
+});
+
+// =============================================================================
 // Trial Balance Helper Functions
 // =============================================================================
 

@@ -1734,18 +1734,19 @@ export class ConsolidatedTrialBalanceService {
         fiscalYearEndPeriod
       );
 
-      // Find both CTA entries in TB (opening + movement)
+      // Find the CTA movement entry in TB (Translation Adjustment - Current Period)
       const openingEntry = tbResult.trialBalance.find(e => e.accountCode === 'ACTA');
       const movementEntry = tbResult.trialBalance.find(e => e.accountCode === 'CTAMV');
 
-      if (!openingEntry || !movementEntry) {
-        throw new Error('CTA entries not found in TB');
+      if (!movementEntry) {
+        throw new Error('CTA movement entry (CTAMV) not found in TB');
       }
 
-      // The NET balance (opening + movement) is what we post to ledger
-      const ctaAmount = openingEntry.netBalance + movementEntry.netBalance;
+      // Post only the MOVEMENT to ledger - the opening is already in the ledger from prior year
+      // The movement amount matches "Translation Adjustment - Current Period" in the TB
+      const ctaAmount = movementEntry.netBalance;
 
-      console.log(`   💱 CTA Opening: ${openingEntry.netBalance.toFixed(2)}, Movement: ${movementEntry.netBalance.toFixed(2)}, Net: ${ctaAmount.toFixed(2)}`);
+      console.log(`   💱 CTA Opening: ${openingEntry?.netBalance.toFixed(2) || '0.00'}, Movement (posting): ${ctaAmount.toFixed(2)}`);
 
       // Import CTA Ledger Service
       const { GroupCTALedgerService } = await import('./GroupCTALedgerService');
@@ -1757,7 +1758,7 @@ export class ConsolidatedTrialBalanceService {
       // So we need to flip the sign to maintain correct balance
       const ledgerAmount = -ctaAmount;
 
-      // Post NET to CTA ledger (this becomes next year's opening)
+      // Post movement to CTA ledger (adds to cumulative balance for next year's opening)
       await ctaLedger.postMonthlyCTA({
         consolidationGroupId,
         period: fiscalYearEndPeriod,
@@ -1766,11 +1767,11 @@ export class ConsolidatedTrialBalanceService {
         createdBy: closedBy
       });
 
-      console.log(`   ✅ Year-end CTA posted to ledger`);
+      console.log(`   ✅ Year-end CTA movement posted to ledger`);
 
       return {
         success: true,
-        message: `Year-end CTA of ${ctaAmount.toFixed(2)} posted to CTA ledger for period ${fiscalYearEndPeriod}`,
+        message: `Year-end CTA movement of ${ctaAmount.toFixed(2)} posted to CTA ledger for period ${fiscalYearEndPeriod}`,
         ctaAmount
       };
     } catch (error: any) {

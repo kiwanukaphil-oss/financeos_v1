@@ -22,6 +22,7 @@ import TrialBalanceTab from "./tabs/TrialBalanceTab";
 import DimensionalPLTab from "./tabs/DimensionalPLTab";
 import DimensionalBSTab from "./tabs/DimensionalBSTab";
 import CashFlowTab, { CashFlowState } from "./tabs/CashFlowTab";
+import SOCETab, { SOCEState } from "./tabs/SOCETab";
 import CashFlowAdjustmentModal from "./modals/CashFlowAdjustmentModal";
 import { GroupRELedgerViewer } from "../groups/components/GroupRELedgerViewer";
 import { GroupCTALedgerViewer } from "../groups/components/GroupCTALedgerViewer";
@@ -29,7 +30,7 @@ import { OpeningBalanceModal } from "../groups/modals/OpeningBalanceModal";
 import { ManualREEntryModal } from "../groups/modals/ManualREEntryModal";
 import { ManualCTAEntryModal } from "../groups/modals/ManualCTAEntryModal";
 
-type FSTab = "trial-balance" | "dimensional-pl" | "dimensional-bs" | "cash-flow" | "re-ledger" | "cta-ledger";
+type FSTab = "trial-balance" | "dimensional-pl" | "dimensional-bs" | "cash-flow" | "soce" | "re-ledger" | "cta-ledger";
 type View = "entity-type-selection" | "group-selection" | "company-selection" | "fs-workspace";
 type EntityType = "group" | "company";
 
@@ -187,6 +188,14 @@ const FinancialStatementsPage: React.FC = () => {
     selectedSection: null,
   });
 
+  // SOCE state - persists across tab switches
+  const [soceState, setSoceState] = useState<SOCEState>({
+    fiscalYearEnd: getCurrentPeriod(),
+    report: null,
+    loading: false,
+    error: null,
+  });
+
   // Load consolidation groups
   const loadGroups = async () => {
     setLoadingGroups(true);
@@ -247,6 +256,12 @@ const FinancialStatementsPage: React.FC = () => {
       name: "Cash Flow",
       icon: DollarSign,
       description: "Statement of Cash Flows (Indirect)",
+    },
+    {
+      id: "soce" as FSTab,
+      name: "SOCE",
+      icon: TrendingUp,
+      description: "Statement of Changes in Equity",
     },
     {
       id: "re-ledger" as FSTab,
@@ -367,6 +382,14 @@ const FinancialStatementsPage: React.FC = () => {
             {...commonProps}
             cashFlowState={cashFlowState}
             onStateChange={setCashFlowState}
+          />
+        );
+      case "soce":
+        return (
+          <SOCETab
+            {...commonProps}
+            soceState={soceState}
+            onStateChange={setSoceState}
           />
         );
       case "re-ledger":
