@@ -18,6 +18,7 @@ export type CashFlowTag =
   | "LOAN_REPAYMENT"
   | "PPE_PURCHASE"
   | "PPE_DISPOSAL"
+  | "INVESTMENT_IN_ASSOCIATE"
   | "DIVIDEND_PAID"
   | "DIVIDEND_RECEIVED"
   | "EQUITY_ISSUANCE"
@@ -63,6 +64,7 @@ export const CASH_FLOW_TAG_OPTIONS = [
   { value: "LOAN_REPAYMENT", label: "Loan Repayment (Principal)" },
   { value: "PPE_PURCHASE", label: "PPE Purchase" },
   { value: "PPE_DISPOSAL", label: "PPE Disposal (Proceeds)" },
+  { value: "INVESTMENT_IN_ASSOCIATE", label: "Investment in Associate" },
   { value: "DIVIDEND_PAID", label: "Dividend Paid" },
   { value: "DIVIDEND_RECEIVED", label: "Dividend Received" },
   { value: "EQUITY_ISSUANCE", label: "Equity Issuance" },

@@ -288,6 +288,7 @@ enum CashFlowTag {
   LOAN_REPAYMENT // Loan principal repayments
   PPE_PURCHASE // Cash spent on PPE/equipment
   PPE_DISPOSAL // Cash received from selling PPE
+  INVESTMENT_IN_ASSOCIATE // Investment in associates/joint ventures
   DIVIDEND_PAID // Cash dividends paid
   DIVIDEND_RECEIVED // Cash dividends received
   EQUITY_ISSUANCE // Cash from issuing shares

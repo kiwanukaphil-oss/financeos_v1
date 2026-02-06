@@ -598,7 +598,7 @@ export class CashFlowStatementService {
     // PRIORITY 1: Get explicitly tagged investing cash flows
     const taggedFlows = await this.getTaggedCashFlows(
       companies,
-      ["PPE_PURCHASE", "PPE_DISPOSAL", "OTHER_INVESTING"] as CashFlowTag[],
+      ["PPE_PURCHASE", "PPE_DISPOSAL", "INVESTMENT_IN_ASSOCIATE", "OTHER_INVESTING"] as CashFlowTag[],
       periodStart,
       periodEnd,
       consolidationCurrency,
@@ -608,6 +608,9 @@ export class CashFlowStatementService {
     // Track if we have PPE-related tags
     const hasPPETags = (taggedFlows.PPE_PURCHASE && taggedFlows.PPE_PURCHASE !== 0) ||
                        (taggedFlows.PPE_DISPOSAL && taggedFlows.PPE_DISPOSAL !== 0);
+
+    // Track if we have investment-related tags
+    const hasInvestmentTags = taggedFlows.INVESTMENT_IN_ASSOCIATE && taggedFlows.INVESTMENT_IN_ASSOCIATE !== 0;
 
     // Add tagged PPE purchases (cash outflow = negative)
     if (taggedFlows.PPE_PURCHASE && taggedFlows.PPE_PURCHASE !== 0) {
@@ -631,10 +634,26 @@ export class CashFlowStatementService {
       });
     }
 
+    // Add tagged Investment in Associate (cash outflow = negative)
+    if (taggedFlows.INVESTMENT_IN_ASSOCIATE && taggedFlows.INVESTMENT_IN_ASSOCIATE !== 0) {
+      lineItems.push({
+        lineItemCode: "CFS_INV_ASSOCIATE",
+        lineItemName: "Investment in Associates",
+        currentAmount: -Math.abs(taggedFlows.INVESTMENT_IN_ASSOCIATE), // Outflow
+        companyBreakdown: [],
+        isExplicitlyTagged: true,
+      });
+    }
+
     // PRIORITY 2 (FALLBACK): Use balance movements for categories without tags
     for (const [category, lineItemName] of Object.entries(INVESTING_CATEGORIES)) {
       // Skip PPE category if we have explicit PPE tags
       if (hasPPETags && category === "Property, Plant and Equipment") {
+        continue;
+      }
+
+      // Skip Long-term Investments category if we have explicit investment tags
+      if (hasInvestmentTags && category === "Long-term Investments") {
         continue;
       }
 
@@ -652,9 +671,11 @@ export class CashFlowStatementService {
         // For investing assets, increase = cash outflow (negative)
         const cashImpact = -movement.totalMovement;
 
+        // Mark as estimated if no explicit tags exist for investing activities
+        const hasAnyInvestingTags = hasPPETags || hasInvestmentTags;
         lineItems.push({
           lineItemCode: `CFS_INV_${category.replace(/\s+/g, "_").toUpperCase()}`,
-          lineItemName: hasPPETags ? lineItemName : `${lineItemName} (est.)`, // Mark as estimated if no tags
+          lineItemName: hasAnyInvestingTags ? lineItemName : `${lineItemName} (est.)`,
           currentAmount: cashImpact,
           companyBreakdown: movement.breakdown,
           isExplicitlyTagged: false,
