@@ -71,11 +71,12 @@ export const YearEndCloseREModal: React.FC<YearEndCloseREModalProps> = ({
     setNetIncome(null);
 
     try {
-      // Calculate fiscal year start (assuming calendar year, e.g., 2024-12 -> 2024-01)
+      // Calculate fiscal year period range (assuming calendar year, e.g., 2024-12 -> 2024-01:2024-12)
       const [year] = fiscalYearEndPeriod.split("-");
-      const fiscalYearStartPeriod = `${year}-01`;
+      const fiscalYearPeriodRange = `${year}-01:${fiscalYearEndPeriod}`;
 
       // Generate P&L for the full fiscal year to get net income
+      // Use range format YYYY-MM:YYYY-MM which the backend supports
       const response = await fetch(
         `${API_URL}/api/fs-templates/dimensional-pl/generate`,
         {
@@ -86,9 +87,7 @@ export const YearEndCloseREModal: React.FC<YearEndCloseREModalProps> = ({
           },
           body: JSON.stringify({
             consolidationGroupId: groupId,
-            periodStart: fiscalYearStartPeriod,
-            periodEnd: fiscalYearEndPeriod,
-            // Don't need comparative for this purpose
+            periodEnd: fiscalYearPeriodRange, // Range format: 2024-01:2024-12
           }),
         }
       );
