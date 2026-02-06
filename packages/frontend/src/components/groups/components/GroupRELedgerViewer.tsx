@@ -15,6 +15,7 @@ import {
 import { API_URL, getAuthHeaders } from "../../../services/api";
 import { EditREEntryModal } from "../modals/EditREEntryModal";
 import { DeleteREEntryModal } from "../modals/DeleteREEntryModal";
+import { YearEndCloseREModal } from "../modals/YearEndCloseREModal";
 
 interface RELedgerEntry {
   id: string;
@@ -61,6 +62,7 @@ export const GroupRELedgerViewer: React.FC<GroupRELedgerViewerProps> = ({
   const [runningBalance, setRunningBalance] = useState<number>(0);
   const [editingEntry, setEditingEntry] = useState<RELedgerEntry | null>(null);
   const [deletingEntry, setDeletingEntry] = useState<RELedgerEntry | null>(null);
+  const [isYearEndCloseModalOpen, setIsYearEndCloseModalOpen] = useState(false);
 
   useEffect(() => {
     fetchLedgerEntries();
@@ -237,6 +239,13 @@ export const GroupRELedgerViewer: React.FC<GroupRELedgerViewerProps> = ({
           >
             <FileText className="h-4 w-4 mr-2" />
             Manual Entry
+          </button>
+          <button
+            onClick={() => setIsYearEndCloseModalOpen(true)}
+            className="inline-flex items-center px-3 py-2 border border-indigo-300 shadow-sm text-sm font-medium rounded-md text-indigo-700 bg-indigo-50 hover:bg-indigo-100"
+          >
+            <Lock className="h-4 w-4 mr-2" />
+            Close Year-End
           </button>
           <button
             onClick={exportToExcel}
@@ -468,6 +477,19 @@ export const GroupRELedgerViewer: React.FC<GroupRELedgerViewerProps> = ({
           onSuccess={handleDeleteSuccess}
         />
       )}
+
+      {/* Year-End Close Modal */}
+      <YearEndCloseREModal
+        isOpen={isYearEndCloseModalOpen}
+        onClose={() => setIsYearEndCloseModalOpen(false)}
+        groupId={groupId}
+        groupName={groupName}
+        consolidationCurrency={consolidationCurrency}
+        onSuccess={() => {
+          setIsYearEndCloseModalOpen(false);
+          fetchLedgerEntries(); // Refresh the ledger after closing
+        }}
+      />
     </div>
   );
 };
