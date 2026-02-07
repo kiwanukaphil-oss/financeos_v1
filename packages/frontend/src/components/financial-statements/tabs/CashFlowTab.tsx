@@ -288,7 +288,7 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
     const isExpanded = cashFlowState.expandedSections.has(section.sectionName);
 
     return (
-      <div className="border border-gray-200 rounded-lg mb-4 overflow-hidden">
+      <div className="border border-gray-200 rounded-lg mb-6 overflow-hidden">
         {/* Section Header - uses same column structure as table for alignment */}
         <div
           className={`cursor-pointer ${colorClass} hover:opacity-90`}
@@ -495,10 +495,9 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
 
     return (
       <div className="border border-gray-200 rounded-lg overflow-hidden">
-        <div className="bg-purple-50 p-4">
+        <div className="bg-gray-50 px-4 py-3">
           <div className="flex items-center gap-3">
-            <DollarSign className="w-5 h-5 text-purple-600" />
-            <span className="font-semibold text-lg text-purple-900">Cash Reconciliation</span>
+            <span className="font-semibold text-lg text-gray-900">Cash Reconciliation</span>
             {rec.isReconciled ? (
               <CheckCircle className="w-5 h-5 text-green-600" />
             ) : (
@@ -662,6 +661,11 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
     <div className="space-y-6">
       {/* Configuration Panel */}
       <div className="bg-white border border-gray-200 rounded-lg p-4">
+        <div className="flex items-center space-x-2 mb-4">
+          <DollarSign className="w-5 h-5 text-blue-600" />
+          <h2 className="text-lg font-semibold text-gray-900">Cash Flow Statement</h2>
+        </div>
+
         <div className="flex flex-wrap items-center gap-4">
           {/* Period Selection */}
           <div className="flex items-center gap-2">
@@ -680,7 +684,7 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
                   comparativePeriodEnd: comparativePeriod,
                 });
               }}
-              className="px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+              className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 sm:text-sm"
             />
           </div>
 
@@ -691,7 +695,7 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
               type="month"
               value={cashFlowState.comparativePeriodEnd}
               onChange={(e) => onStateChange({ ...cashFlowState, comparativePeriodEnd: e.target.value })}
-              className="px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+              className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 sm:text-sm"
             />
           </div>
 
