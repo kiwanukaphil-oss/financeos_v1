@@ -169,10 +169,10 @@ export default function AppLayout() {
     },
     {
       id: 'fs-designer',
-      name: 'FS Designer',
+      name: 'Statements',
       path: '/financial-statements',
       icon: FileSpreadsheet,
-      description: 'Design financial statement templates',
+      description: 'Financial statement generation',
     },
     {
       id: 'reports',
