@@ -593,14 +593,14 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
       currentMargin?: number;
       comparativeMargin?: number;
     },
-    bgColor: string = "bg-green-50",
-    borderColor: string = "border-green-500"
+    _bgColor: string = "bg-green-50",
+    _borderColor: string = "border-green-500"
   ) => {
     const varianceColor = getVarianceColor(data.variance, false); // Profit lines: higher is better
 
     return (
-      <div className={`border-t-2 ${borderColor}`}>
-        <div className={`${bgColor} px-4 py-3`}>
+      <div className="border-t-2 border-gray-300">
+        <div className="bg-gray-50 px-4 py-3">
           <div className="grid grid-cols-5 gap-4 items-center">
             <div className="font-bold text-base">{label}</div>
             <div className="text-right">
@@ -653,7 +653,7 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
       <div
         key={item.dimensionValue}
         className={`${
-          isUnclassified ? "bg-yellow-50 border-l-4 border-yellow-400" : ""
+          isUnclassified ? "bg-yellow-50" : ""
         }`}
       >
         <div className="grid grid-cols-5 gap-4 items-center py-2 px-4 hover:bg-gray-50">
@@ -702,15 +702,15 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
   };
 
   return (
-    <div className="p-6">
+    <div className="space-y-6">
       {/* Configuration Panel */}
-      <div className="bg-white rounded-lg shadow p-6 mb-6">
-        <div className="flex items-center justify-between mb-6">
+      <div className="bg-white border border-gray-200 rounded-lg p-4">
+        <div className="flex items-center justify-between mb-4">
           <div className="flex items-center space-x-2">
-            <TrendingUp className="w-6 h-6 text-blue-600" />
-            <h2 className="text-xl font-semibold">Dimensional P&L</h2>
+            <TrendingUp className="w-5 h-5 text-blue-600" />
+            <h2 className="text-lg font-semibold text-gray-900">Dimensional P&L</h2>
           </div>
-          <div className="flex items-center space-x-2 text-sm text-gray-600">
+          <div className="flex items-center space-x-2 text-sm text-gray-500">
             <Info className="w-4 h-4" />
             <span>By Expense Function & Revenue Type</span>
           </div>
@@ -762,55 +762,76 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
           </div>
         </div>
 
-        <div className="flex space-x-3">
+        <div className="flex items-center gap-2">
           <button
             onClick={handleGenerate}
             disabled={loading}
-            className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 flex items-center space-x-2"
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-            <span>{loading ? "Generating..." : "Generate Report"}</span>
+            {loading ? "Generating..." : "Generate"}
           </button>
           {report && (
             <>
               <button
                 onClick={exportToExcel}
-                className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 flex items-center space-x-2"
+                className="flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
               >
                 <Download className="w-4 h-4" />
-                <span>Excel</span>
+                Export
               </button>
               <button
                 onClick={handlePrint}
-                className="px-4 py-2 border border-gray-300 rounded-md hover:bg-gray-50 flex items-center space-x-2"
+                className="flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
               >
                 <Printer className="w-4 h-4" />
-                <span>Print</span>
+                Print
               </button>
             </>
           )}
           {report && entityType === "group" && isFiscalYearEnd(period) && (
             <button
               onClick={() => setIsYearEndModalOpen(true)}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 flex items-center space-x-2"
+              className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 ml-auto"
             >
               <Lock className="w-4 h-4" />
-              <span>Year-End Close</span>
+              Year-End Close
             </button>
           )}
         </div>
-
-        {error && (
-          <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-md flex items-start space-x-2">
-            <AlertTriangle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
-            <span className="text-red-700">{error}</span>
-          </div>
-        )}
       </div>
+
+      {/* Error Display */}
+      {error && (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
+          <AlertTriangle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
+          <div>
+            <p className="text-red-800 font-medium">Error generating report</p>
+            <p className="text-red-600 text-sm">{error}</p>
+          </div>
+        </div>
+      )}
+
+      {/* Validation Warnings */}
+      {report && report.validation.warnings.length > 0 && (
+        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-yellow-600 flex-shrink-0 mt-0.5" />
+            <div>
+              <p className="text-yellow-800 font-medium">Warnings</p>
+              <ul className="text-yellow-700 text-sm mt-1 list-disc list-inside">
+                {report.validation.warnings.map((warning, idx) => (
+                  <li key={idx}>{warning}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Sub-Tab Navigation - Only show when report exists */}
       {report && (
-        <div className="bg-white rounded-lg shadow mb-6">
+        <div className="bg-white rounded-lg border border-gray-200">
           <div className="border-b border-gray-200">
             <nav className="flex -mb-px">
               <button
@@ -847,46 +868,28 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
       {/* Report Display - Both components stay mounted, toggle visibility */}
       {report && (
         <div className={activeSubTab === "pl" ? "" : "hidden"}>
-        <div className="bg-white rounded-lg shadow p-6">
+        <div>
           {/* Header */}
-          <div className="mb-6 pb-4 border-b">
-            <h3 className="text-2xl font-bold text-center mb-2">
-              CONSOLIDATED DIMENSIONAL P&L
-            </h3>
-            <div className="text-center text-gray-600">
-              <div>
-                Period: {formatPeriod(report.periodEnd)} | Comparative:{" "}
-                {report.comparativePeriodEnd
-                  ? formatPeriod(report.comparativePeriodEnd)
-                  : "None"}
-              </div>
-              <div className="text-sm">Currency: {report.consolidationCurrency}</div>
-            </div>
+          <div className="text-center mb-6">
+            <h2 className="text-xl font-bold text-gray-900">
+              Consolidated Dimensional P&L
+            </h2>
+            <p className="text-gray-600">
+              Period: {formatPeriod(report.periodEnd)}
+              {report.comparativePeriodEnd
+                ? ` | Comparative: ${formatPeriod(report.comparativePeriodEnd)}`
+                : ""}
+            </p>
+            <p className="text-sm text-gray-500">({report.consolidationCurrency})</p>
           </div>
 
-          {/* Validation Warnings */}
-          {report.validation.warnings.length > 0 && (
-            <div className="mb-6 p-4 bg-yellow-50 border border-yellow-200 rounded-md">
-              <div className="flex items-start space-x-2">
-                <AlertTriangle className="w-5 h-5 text-yellow-600 flex-shrink-0 mt-0.5" />
-                <div className="flex-1">
-                  <p className="font-medium text-yellow-800 mb-2">Warnings:</p>
-                  <ul className="list-disc list-inside space-y-1 text-sm text-yellow-700">
-                    {report.validation.warnings.map((warning, idx) => (
-                      <li key={idx}>{warning}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* REVENUE */}
-          <div className="mb-6">
-            <div className="bg-blue-50 border-b-2 border-blue-600 p-3 mb-2">
-              <h4 className="font-bold text-lg">REVENUE</h4>
+          <div className="border border-gray-200 rounded-lg overflow-hidden mb-6">
+            <div className="bg-blue-50 px-4 py-3">
+              <span className="font-semibold text-lg text-blue-900">Revenue</span>
             </div>
-            <div className="grid grid-cols-5 gap-4 px-4 py-2 bg-gray-100 font-semibold text-sm">
+            <div className="p-4 bg-white">
+            <div className="grid grid-cols-5 gap-4 px-4 py-2 border-b border-gray-200 text-sm font-medium text-gray-600">
               <div>Revenue Type</div>
               <div className="text-right">Current</div>
               <div className="text-right">Comparative</div>
@@ -898,7 +901,7 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
             )}
             {report.revenue.unclassified && Math.abs(report.revenue.unclassified.currentAmount) > 0.01 &&
               renderLineItem(report.revenue.unclassified, true, false)}
-            <div className="border-t-2 border-blue-400 bg-blue-100 px-4 py-3">
+            <div className="border-t-2 border-gray-300 bg-gray-50 px-4 py-3">
               <div className="grid grid-cols-5 gap-4 items-center">
                 <div className="font-bold text-base">Total Revenue</div>
                 <div className="text-right font-mono font-bold">
@@ -941,14 +944,16 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
                 </div>
               </div>
             </div>
+            </div>
           </div>
 
           {/* COST OF REVENUE */}
-          <div className="mb-6">
-            <div className="bg-amber-50 border-b-2 border-amber-600 p-3 mb-2">
-              <h4 className="font-bold text-lg">COST OF REVENUE</h4>
+          <div className="border border-gray-200 rounded-lg overflow-hidden mb-6">
+            <div className="bg-amber-50 px-4 py-3">
+              <span className="font-semibold text-lg text-amber-900">Cost of Revenue</span>
             </div>
-            <div className="grid grid-cols-5 gap-4 px-4 py-2 bg-gray-100 font-semibold text-sm">
+            <div className="p-4 bg-white">
+            <div className="grid grid-cols-5 gap-4 px-4 py-2 border-b border-gray-200 text-sm font-medium text-gray-600">
               <div>Expense Type</div>
               <div className="text-right">Current</div>
               <div className="text-right">Comparative</div>
@@ -960,6 +965,7 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
             )}
             {report.costOfRevenue.unclassified && Math.abs(report.costOfRevenue.unclassified.currentAmount) > 0.01 &&
               renderLineItem(report.costOfRevenue.unclassified, true, true)}
+            </div>
           </div>
 
           {/* GROSS PROFIT */}
@@ -971,11 +977,12 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
           )}
 
           {/* OPERATING EXPENSES */}
-          <div className="mb-6 mt-6">
-            <div className="bg-red-50 border-b-2 border-red-600 p-3 mb-2">
-              <h4 className="font-bold text-lg">OPERATING EXPENSES</h4>
+          <div className="border border-gray-200 rounded-lg overflow-hidden mb-6">
+            <div className="bg-red-50 px-4 py-3">
+              <span className="font-semibold text-lg text-red-900">Operating Expenses</span>
             </div>
-            <div className="grid grid-cols-5 gap-4 px-4 py-2 bg-gray-100 font-semibold text-sm">
+            <div className="p-4 bg-white">
+            <div className="grid grid-cols-5 gap-4 px-4 py-2 border-b border-gray-200 text-sm font-medium text-gray-600">
               <div>Expense Function</div>
               <div className="text-right">Current</div>
               <div className="text-right">Comparative</div>
@@ -987,6 +994,7 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
             )}
             {report.operatingExpenses.unclassified && Math.abs(report.operatingExpenses.unclassified.currentAmount) > 0.01 &&
               renderLineItem(report.operatingExpenses.unclassified, true, true)}
+            </div>
           </div>
 
           {/* EBIT (Operating Income) */}
@@ -998,11 +1006,12 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
           )}
 
           {/* NON-OPERATING ITEMS */}
-          <div className="mb-6 mt-6">
-            <div className="bg-purple-50 border-b-2 border-purple-600 p-3 mb-2">
-              <h4 className="font-bold text-lg">NON-OPERATING ITEMS</h4>
+          <div className="border border-gray-200 rounded-lg overflow-hidden mb-6">
+            <div className="bg-purple-50 px-4 py-3">
+              <span className="font-semibold text-lg text-purple-900">Non-Operating Items</span>
             </div>
-            <div className="grid grid-cols-5 gap-4 px-4 py-2 bg-gray-100 font-semibold text-sm">
+            <div className="p-4 bg-white">
+            <div className="grid grid-cols-5 gap-4 px-4 py-2 border-b border-gray-200 text-sm font-medium text-gray-600">
               <div>Item</div>
               <div className="text-right">Current</div>
               <div className="text-right">Comparative</div>
@@ -1014,6 +1023,7 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
             )}
             {report.nonOperatingItems.unclassified && Math.abs(report.nonOperatingItems.unclassified.currentAmount) > 0.01 &&
               renderLineItem(report.nonOperatingItems.unclassified, true, true)}
+            </div>
           </div>
 
           {/* EBT (Earnings Before Tax) */}
@@ -1026,12 +1036,27 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
 
           {/* Income Tax (if exists as separate line) */}
           {report.incomeTax && (
-            <div className="mb-6 mt-6">
-              <div className="bg-gray-50 border-b border-gray-400 p-3">
-                <div className="flex justify-between items-center">
+            <div className="border-t-2 border-gray-300">
+              <div className="bg-gray-50 px-4 py-3">
+                <div className="grid grid-cols-5 gap-4 items-center">
                   <div className="font-semibold">Income Tax Expense</div>
-                  <div className="font-mono">
+                  <div className="text-right font-mono font-bold">
                     {formatCurrency(report.incomeTax.currentAmount)}
+                  </div>
+                  <div className="text-right font-mono">
+                    {report.incomeTax.comparativeAmount !== undefined
+                      ? formatCurrency(report.incomeTax.comparativeAmount)
+                      : "-"}
+                  </div>
+                  <div className="text-right font-mono">
+                    {report.incomeTax.variance !== undefined
+                      ? formatVariance(report.incomeTax.variance)
+                      : "-"}
+                  </div>
+                  <div className="text-right font-mono">
+                    {report.incomeTax.variancePercent !== undefined
+                      ? formatVariancePercent(report.incomeTax.variancePercent)
+                      : "-"}
                   </div>
                 </div>
               </div>
@@ -1048,76 +1073,78 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
 
           {/* Reconciliation */}
           {showReconciliation && (
-            <div className="mb-4">
-              <div className="bg-purple-50 border-b-2 border-purple-600 p-3 mb-2">
-                <h4 className="font-bold text-lg">RECONCILIATION TO TRIAL BALANCE</h4>
+            <div className="border border-gray-200 rounded-lg overflow-hidden mt-6">
+              <div className="bg-gray-50 px-4 py-3">
+                <span className="font-semibold text-lg text-gray-900">Reconciliation to Trial Balance</span>
               </div>
-              <div className="grid grid-cols-4 gap-4 px-4 py-2 bg-gray-100 font-semibold text-sm">
-                <div></div>
-                <div className="text-right">Trial Balance</div>
-                <div className="text-right">Dimensional</div>
-                <div className="text-right">Variance</div>
-              </div>
-              <div className="grid grid-cols-4 gap-4 px-4 py-2">
-                <div>Revenue</div>
-                <div className="text-right font-mono">
-                  {formatCurrency(report.reconciliation.trialBalanceRevenue)}
+              <div className="p-4 bg-white">
+                <div className="grid grid-cols-4 gap-4 px-4 py-2 border-b border-gray-200 text-sm font-medium text-gray-600">
+                  <div></div>
+                  <div className="text-right">Trial Balance</div>
+                  <div className="text-right">Dimensional</div>
+                  <div className="text-right">Variance</div>
                 </div>
-                <div className="text-right font-mono">
-                  {formatCurrency(report.reconciliation.dimensionalRevenue)}
+                <div className="grid grid-cols-4 gap-4 px-4 py-2 border-b border-gray-100 hover:bg-gray-50">
+                  <div className="text-gray-700">Revenue</div>
+                  <div className="text-right font-mono">
+                    {formatCurrency(report.reconciliation.trialBalanceRevenue)}
+                  </div>
+                  <div className="text-right font-mono">
+                    {formatCurrency(report.reconciliation.dimensionalRevenue)}
+                  </div>
+                  <div className="text-right font-mono flex items-center justify-end space-x-2">
+                    <span
+                      className={
+                        report.reconciliation.revenueVariance < 0.01
+                          ? "text-green-600"
+                          : "text-red-600"
+                      }
+                    >
+                      {formatCurrency(report.reconciliation.revenueVariance)}
+                    </span>
+                    {report.reconciliation.revenueVariance < 0.01 && (
+                      <CheckCircle className="w-4 h-4 text-green-600" />
+                    )}
+                  </div>
                 </div>
-                <div className="text-right font-mono flex items-center justify-end space-x-2">
-                  <span
-                    className={
-                      report.reconciliation.revenueVariance < 0.01
-                        ? "text-green-600"
-                        : "text-red-600"
-                    }
-                  >
-                    {formatCurrency(report.reconciliation.revenueVariance)}
-                  </span>
-                  {report.reconciliation.revenueVariance < 0.01 && (
-                    <CheckCircle className="w-4 h-4 text-green-600" />
-                  )}
+                <div className="grid grid-cols-4 gap-4 px-4 py-2 border-b border-gray-100 hover:bg-gray-50">
+                  <div className="text-gray-700">Expenses</div>
+                  <div className="text-right font-mono">
+                    {formatCurrency(report.reconciliation.trialBalanceExpenses)}
+                  </div>
+                  <div className="text-right font-mono">
+                    {formatCurrency(report.reconciliation.dimensionalExpenses)}
+                  </div>
+                  <div className="text-right font-mono flex items-center justify-end space-x-2">
+                    <span
+                      className={
+                        report.reconciliation.expenseVariance < 0.01
+                          ? "text-green-600"
+                          : "text-red-600"
+                      }
+                    >
+                      {formatCurrency(report.reconciliation.expenseVariance)}
+                    </span>
+                    {report.reconciliation.expenseVariance < 0.01 && (
+                      <CheckCircle className="w-4 h-4 text-green-600" />
+                    )}
+                  </div>
                 </div>
-              </div>
-              <div className="grid grid-cols-4 gap-4 px-4 py-2 bg-gray-50">
-                <div>Expenses</div>
-                <div className="text-right font-mono">
-                  {formatCurrency(report.reconciliation.trialBalanceExpenses)}
-                </div>
-                <div className="text-right font-mono">
-                  {formatCurrency(report.reconciliation.dimensionalExpenses)}
-                </div>
-                <div className="text-right font-mono flex items-center justify-end space-x-2">
-                  <span
-                    className={
-                      report.reconciliation.expenseVariance < 0.01
-                        ? "text-green-600"
-                        : "text-red-600"
-                    }
-                  >
-                    {formatCurrency(report.reconciliation.expenseVariance)}
-                  </span>
-                  {report.reconciliation.expenseVariance < 0.01 && (
-                    <CheckCircle className="w-4 h-4 text-green-600" />
-                  )}
-                </div>
-              </div>
-              <div className="px-4 py-3 bg-gray-200 font-semibold flex items-center justify-between">
-                <div>Status</div>
-                <div className="flex items-center space-x-2">
-                  {report.reconciliation.isReconciled ? (
-                    <>
-                      <CheckCircle className="w-5 h-5 text-green-600" />
-                      <span className="text-green-600">✓ Reconciled</span>
-                    </>
-                  ) : (
-                    <>
-                      <AlertTriangle className="w-5 h-5 text-red-600" />
-                      <span className="text-red-600">⚠ Variance Detected</span>
-                    </>
-                  )}
+                <div className="border-t-2 border-gray-300 bg-gray-50 px-4 py-3 font-semibold flex items-center justify-between">
+                  <div>Status</div>
+                  <div className="flex items-center space-x-2">
+                    {report.reconciliation.isReconciled ? (
+                      <>
+                        <CheckCircle className="w-5 h-5 text-green-600" />
+                        <span className="text-green-600">Reconciled</span>
+                      </>
+                    ) : (
+                      <>
+                        <AlertTriangle className="w-5 h-5 text-red-600" />
+                        <span className="text-red-600">Variance Detected</span>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1138,6 +1165,11 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
           />
         </div>
       )}
+
+      {/* Report Footer */}
+      <div className="text-center text-sm text-gray-500 pt-4">
+        P&L structured by expense function & revenue type. Multi-currency consolidation uses average rates per IFRS/IAS 1 & IAS 21.
+      </div>
 
       {/* Year-End Close Modal */}
       {report && groupId && (
