@@ -13,8 +13,8 @@ import { DimensionalPLService } from "./DimensionalPLService";
 export interface CashFlowStatementRequest {
   consolidationGroupId?: string;
   companyId?: string;
-  periodEnd: string; // Format: YYYY-MM (ending month of the period)
-  comparativePeriodEnd?: string; // Optional comparative period
+  periodEnd: string; // Format: YYYY-MM, YYYY-QN, YYYY, or YYYY-MM:YYYY-MM
+  comparativePeriodEnd?: string; // Optional comparative period (same format options)
 }
 
 /**
@@ -168,9 +168,15 @@ export class CashFlowStatementService {
     }
 
     if (!request.periodEnd) {
-      validation.errors.push("periodEnd is required (format: YYYY-MM)");
+      validation.errors.push("periodEnd is required");
       throw new Error(validation.errors[0]);
     }
+
+    // Resolve multi-format periods to YYYY-MM for internal calculations
+    const resolvedPeriodEnd = this.resolveToEndMonth(request.periodEnd);
+    const resolvedComparativePeriodEnd = request.comparativePeriodEnd
+      ? this.resolveToEndMonth(request.comparativePeriodEnd)
+      : undefined;
 
     // Get entity details
     let companies: Company[] = [];
@@ -214,15 +220,15 @@ export class CashFlowStatementService {
     }
 
     // Calculate YTD period range for P&L (January to selected month)
-    const ytdPeriod = this.getYTDPeriodRange(request.periodEnd);
+    const ytdPeriod = this.getYTDPeriodRange(resolvedPeriodEnd);
     console.log(`   📅 YTD period for P&L: ${ytdPeriod}`);
 
     // Determine the prior period for balance movements (December of prior year)
-    const priorPeriod = this.getYearStartPriorPeriod(request.periodEnd);
+    const priorPeriod = this.getYearStartPriorPeriod(resolvedPeriodEnd);
     console.log(`   📅 Prior period for balance movements: ${priorPeriod}`);
 
     // Get exchange rates (closing rates for balance sheet items)
-    const currentRates = await this.getExchangeRates(request.periodEnd, consolidationCurrency);
+    const currentRates = await this.getExchangeRates(resolvedPeriodEnd, consolidationCurrency);
     const priorRates = await this.getExchangeRates(priorPeriod, consolidationCurrency);
 
     // Calculate each section
@@ -231,7 +237,7 @@ export class CashFlowStatementService {
       request,
       companies,
       priorPeriod,
-      request.periodEnd,
+      resolvedPeriodEnd,
       ytdPeriod, // YTD range for P&L (Net Income, Depreciation, Interest)
       consolidationCurrency,
       currentRates,
@@ -242,7 +248,7 @@ export class CashFlowStatementService {
     const investingActivities = await this.calculateInvestingActivities(
       companies,
       priorPeriod,
-      request.periodEnd,
+      resolvedPeriodEnd,
       ytdPeriod, // YTD range for tagged cash flows
       consolidationCurrency,
       currentRates,
@@ -253,7 +259,7 @@ export class CashFlowStatementService {
     const financingActivities = await this.calculateFinancingActivities(
       companies,
       priorPeriod,
-      request.periodEnd,
+      resolvedPeriodEnd,
       ytdPeriod, // YTD range for interest paid
       consolidationCurrency,
       currentRates,
@@ -263,7 +269,7 @@ export class CashFlowStatementService {
     // Get manual adjustments and apply them
     const adjustments = await this.getManualAdjustments(
       request.consolidationGroupId || request.companyId!,
-      request.periodEnd,
+      resolvedPeriodEnd,
       !!request.consolidationGroupId
     );
 
@@ -282,7 +288,7 @@ export class CashFlowStatementService {
     const reconciliation = await this.reconcileCashBalance(
       companies,
       priorPeriod,
-      request.periodEnd,
+      resolvedPeriodEnd,
       operatingActivities.sectionTotal + investingActivities.sectionTotal + financingActivities.sectionTotal,
       consolidationCurrency,
       currentRates,
@@ -340,22 +346,23 @@ export class CashFlowStatementService {
     financingActivities: CFSSection,
     reconciliation: CashReconciliation
   ): Promise<void> {
-    const comparativePeriodEnd = request.comparativePeriodEnd!;
+    // Resolve comparative period to YYYY-MM for internal calculations
+    const resolvedComparative = this.resolveToEndMonth(request.comparativePeriodEnd!);
 
     // Calculate YTD period range for comparative P&L
-    const comparativeYtdPeriod = this.getYTDPeriodRange(comparativePeriodEnd);
-    const comparativePriorPeriod = this.getYearStartPriorPeriod(comparativePeriodEnd);
+    const comparativeYtdPeriod = this.getYTDPeriodRange(resolvedComparative);
+    const comparativePriorPeriod = this.getYearStartPriorPeriod(resolvedComparative);
 
     // Get exchange rates for comparative period
-    const comparativeRates = await this.getExchangeRates(comparativePeriodEnd, consolidationCurrency);
+    const comparativeRates = await this.getExchangeRates(resolvedComparative, consolidationCurrency);
     const comparativePriorRates = await this.getExchangeRates(comparativePriorPeriod, consolidationCurrency);
 
     // Calculate comparative Operating Activities
     const comparativeOperating = await this.calculateOperatingActivities(
-      { ...request, periodEnd: comparativePeriodEnd },
+      { ...request, periodEnd: resolvedComparative },
       companies,
       comparativePriorPeriod,
-      comparativePeriodEnd,
+      resolvedComparative,
       comparativeYtdPeriod,
       consolidationCurrency,
       comparativeRates,
@@ -366,7 +373,7 @@ export class CashFlowStatementService {
     const comparativeInvesting = await this.calculateInvestingActivities(
       companies,
       comparativePriorPeriod,
-      comparativePeriodEnd,
+      resolvedComparative,
       comparativeYtdPeriod,
       consolidationCurrency,
       comparativeRates,
@@ -377,7 +384,7 @@ export class CashFlowStatementService {
     const comparativeFinancing = await this.calculateFinancingActivities(
       companies,
       comparativePriorPeriod,
-      comparativePeriodEnd,
+      resolvedComparative,
       comparativeYtdPeriod,
       consolidationCurrency,
       comparativeRates,
@@ -398,7 +405,7 @@ export class CashFlowStatementService {
     const comparativeReconciliation = await this.reconcileCashBalance(
       companies,
       comparativePriorPeriod,
-      comparativePeriodEnd,
+      resolvedComparative,
       comparativeNetCashFlow,
       consolidationCurrency,
       comparativeRates,
@@ -1440,9 +1447,70 @@ export class CashFlowStatementService {
    * For Cash Flow Statement, this represents the full period for P&L items
    * Input: "2025-12" -> Output: "2025-01:2025-12"
    */
+  /**
+   * Resolve any period format to its ending YYYY-MM
+   * Month: 2025-06 → 2025-06
+   * Quarter: 2025-Q2 → 2025-06
+   * Year: 2025 → 2025-12
+   * Range: 2025-01:2025-06 → 2025-06
+   */
+  private resolveToEndMonth(period: string): string {
+    // Quarter: YYYY-QN
+    if (/^\d{4}-Q[1-4]$/.test(period)) {
+      const [year, quarter] = period.split("-");
+      const q = parseInt(quarter.substring(1));
+      const endMonth = q * 3;
+      return `${year}-${String(endMonth).padStart(2, "0")}`;
+    }
+
+    // Annual: YYYY
+    if (/^\d{4}$/.test(period)) {
+      return `${period}-12`;
+    }
+
+    // Range: YYYY-MM:YYYY-MM
+    if (/^\d{4}-\d{2}:\d{4}-\d{2}$/.test(period)) {
+      return period.split(":")[1];
+    }
+
+    // Month: YYYY-MM (default)
+    return period;
+  }
+
+  /**
+   * Resolve any period format to its starting YYYY-MM
+   * Month: 2025-06 → 2025-06
+   * Quarter: 2025-Q2 → 2025-04
+   * Year: 2025 → 2025-01
+   * Range: 2025-01:2025-06 → 2025-01
+   */
+  private resolveToStartMonth(period: string): string {
+    // Quarter: YYYY-QN
+    if (/^\d{4}-Q[1-4]$/.test(period)) {
+      const [year, quarter] = period.split("-");
+      const q = parseInt(quarter.substring(1));
+      const startMonth = (q - 1) * 3 + 1;
+      return `${year}-${String(startMonth).padStart(2, "0")}`;
+    }
+
+    // Annual: YYYY
+    if (/^\d{4}$/.test(period)) {
+      return `${period}-01`;
+    }
+
+    // Range: YYYY-MM:YYYY-MM
+    if (/^\d{4}-\d{2}:\d{4}-\d{2}$/.test(period)) {
+      return period.split(":")[0];
+    }
+
+    // Month: YYYY-MM (default)
+    return period;
+  }
+
   private getYTDPeriodRange(periodEnd: string): string {
-    const [year, month] = periodEnd.split("-");
-    return `${year}-01:${periodEnd}`;
+    const endMonth = this.resolveToEndMonth(periodEnd);
+    const [year] = endMonth.split("-");
+    return `${year}-01:${endMonth}`;
   }
 
   /**
@@ -1450,30 +1518,26 @@ export class CashFlowStatementService {
    * This is December of the prior year (the opening balance date for the year)
    * Input: "2025-12" -> Output: "2024-12"
    * Input: "2025-06" -> Output: "2024-12"
+   * Input: "2025-Q2" -> Output: "2024-12"
+   * Input: "2025" -> Output: "2024-12"
    */
   private getYearStartPriorPeriod(periodEnd: string): string {
-    const [year] = periodEnd.split("-").map(Number);
+    const endMonth = this.resolveToEndMonth(periodEnd);
+    const [year] = endMonth.split("-").map(Number);
     return `${year - 1}-12`;
   }
 
   /**
    * Parse a period string to start and end dates
-   * Supports both single month (YYYY-MM) and range (YYYY-MM:YYYY-MM) formats
+   * Supports YYYY-MM, YYYY-QN, YYYY, and YYYY-MM:YYYY-MM formats
    */
   private parsePeriodToDates(period: string): { periodStart: string; periodEnd: string } {
-    // Handle range format: YYYY-MM:YYYY-MM
-    if (period.includes(":")) {
-      const [start, end] = period.split(":");
-      return {
-        periodStart: `${start}-01`,
-        periodEnd: this.getLastDayOfMonth(end),
-      };
-    }
+    const startMonth = this.resolveToStartMonth(period);
+    const endMonth = this.resolveToEndMonth(period);
 
-    // Handle single month format: YYYY-MM
     return {
-      periodStart: `${period}-01`,
-      periodEnd: this.getLastDayOfMonth(period),
+      periodStart: `${startMonth}-01`,
+      periodEnd: this.getLastDayOfMonth(endMonth),
     };
   }
 }

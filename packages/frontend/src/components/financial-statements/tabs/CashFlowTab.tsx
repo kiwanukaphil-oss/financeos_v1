@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { API_URL, getAuthHeaders } from "../../../services/api";
 import { formatCurrency } from "../../../utils/currencyUtils";
+import { PeriodSelector } from "../../common/PeriodSelector";
 
 interface CashFlowTabProps {
   entityType: "group" | "company";
@@ -109,6 +110,31 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
   onStateChange,
 }) => {
   const [expandedLineItems, setExpandedLineItems] = useState<Set<string>>(new Set());
+
+  const getPriorYearPeriod = (period: string): string => {
+    // Month: 2025-03 → 2024-03
+    if (/^\d{4}-\d{2}$/.test(period)) {
+      const [year, month] = period.split("-");
+      return `${parseInt(year) - 1}-${month}`;
+    }
+    // Quarter: 2025-Q2 → 2024-Q2
+    if (/^\d{4}-Q[1-4]$/.test(period)) {
+      const [year, quarter] = period.split("-");
+      return `${parseInt(year) - 1}-${quarter}`;
+    }
+    // Annual: 2025 → 2024
+    if (/^\d{4}$/.test(period)) {
+      return `${parseInt(period) - 1}`;
+    }
+    // Range: 2025-01:2025-06 → 2024-01:2024-06
+    if (/^\d{4}-\d{2}:\d{4}-\d{2}$/.test(period)) {
+      const [start, end] = period.split(":");
+      const [startYear, startMonth] = start.split("-");
+      const [endYear, endMonth] = end.split("-");
+      return `${parseInt(startYear) - 1}-${startMonth}:${parseInt(endYear) - 1}-${endMonth}`;
+    }
+    return period;
+  };
 
   const generateReport = async () => {
     onStateChange({ ...cashFlowState, loading: true, error: null });
@@ -666,64 +692,57 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
           <h2 className="text-lg font-semibold text-gray-900">Cash Flow Statement</h2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4">
-          {/* Period Selection */}
-          <div className="flex items-center gap-2">
-            <label className="text-sm font-medium text-gray-700">Period End:</label>
-            <input
-              type="month"
+        <div className="grid grid-cols-3 gap-4 mb-4">
+          <div>
+            <PeriodSelector
+              label="Period"
               value={cashFlowState.periodEnd}
-              onChange={(e) => {
-                const newPeriod = e.target.value;
-                // Auto-set comparative period to same month last year
-                const [year, month] = newPeriod.split("-");
-                const comparativePeriod = `${parseInt(year) - 1}-${month}`;
+              onChange={(newPeriod) => {
                 onStateChange({
                   ...cashFlowState,
                   periodEnd: newPeriod,
-                  comparativePeriodEnd: comparativePeriod,
+                  comparativePeriodEnd: getPriorYearPeriod(newPeriod),
                 });
               }}
-              className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 sm:text-sm"
             />
           </div>
-
-          {/* Comparative Period */}
-          <div className="flex items-center gap-2">
-            <label className="text-sm font-medium text-gray-700">Comparative:</label>
-            <input
-              type="month"
+          <div>
+            <PeriodSelector
+              label="Comparative Period (Optional)"
               value={cashFlowState.comparativePeriodEnd}
-              onChange={(e) => onStateChange({ ...cashFlowState, comparativePeriodEnd: e.target.value })}
-              className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 sm:text-sm"
+              onChange={(newComparativePeriod) =>
+                onStateChange({
+                  ...cashFlowState,
+                  comparativePeriodEnd: newComparativePeriod,
+                })
+              }
             />
           </div>
+        </div>
 
-          {/* Actions */}
-          <div className="flex items-center gap-2 ml-auto">
-            <button
-              onClick={generateReport}
-              disabled={cashFlowState.loading}
-              className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {cashFlowState.loading ? (
-                <RefreshCw className="w-4 h-4 animate-spin" />
-              ) : (
-                <RefreshCw className="w-4 h-4" />
-              )}
-              Generate
-            </button>
-
-            {cashFlowState.report && (
-              <button
-                onClick={exportToCSV}
-                className="flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
-              >
-                <Download className="w-4 h-4" />
-                Export
-              </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={generateReport}
+            disabled={cashFlowState.loading}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {cashFlowState.loading ? (
+              <RefreshCw className="w-4 h-4 animate-spin" />
+            ) : (
+              <RefreshCw className="w-4 h-4" />
             )}
-          </div>
+            Generate
+          </button>
+
+          {cashFlowState.report && (
+            <button
+              onClick={exportToCSV}
+              className="flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
+            >
+              <Download className="w-4 h-4" />
+              Export
+            </button>
+          )}
         </div>
       </div>
 

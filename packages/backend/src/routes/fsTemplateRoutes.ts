@@ -626,8 +626,8 @@ router.post("/notes-to-pl/generate", authenticateUser, async (req: Request, res:
  *
  * Body:
  * - consolidationGroupId or companyId (required)
- * - periodEnd: YYYY-MM (required)
- * - comparativePeriodEnd: YYYY-MM (optional)
+ * - periodEnd: YYYY-MM (month), YYYY-QN (quarter), YYYY (annual), or YYYY-MM:YYYY-MM (range) (required)
+ * - comparativePeriodEnd: YYYY-MM (month), YYYY-QN (quarter), YYYY (annual), or YYYY-MM:YYYY-MM (range) (optional)
  */
 router.post("/cash-flow-statement/generate", authenticateUser, async (req: Request, res: Response) => {
   try {
@@ -649,21 +649,28 @@ router.post("/cash-flow-statement/generate", authenticateUser, async (req: Reque
     if (!periodEnd) {
       return res.status(400).json({
         success: false,
-        message: "periodEnd is required (format: YYYY-MM)",
+        message: "periodEnd is required (format: YYYY-MM, YYYY-QN, YYYY, or YYYY-MM:YYYY-MM)",
       });
     }
 
-    if (!/^\d{4}-\d{2}$/.test(periodEnd)) {
+    const cfsPeriodFormats = [
+      /^\d{4}-\d{2}$/,           // Month: YYYY-MM
+      /^\d{4}-Q[1-4]$/,          // Quarter: YYYY-QN
+      /^\d{4}$/,                 // Annual: YYYY
+      /^\d{4}-\d{2}:\d{4}-\d{2}$/ // Range: YYYY-MM:YYYY-MM
+    ];
+
+    if (!cfsPeriodFormats.some(regex => regex.test(periodEnd))) {
       return res.status(400).json({
         success: false,
-        message: "periodEnd must be in format YYYY-MM",
+        message: "periodEnd must be in format: YYYY-MM (month), YYYY-QN (quarter), YYYY (annual), or YYYY-MM:YYYY-MM (range)",
       });
     }
 
-    if (comparativePeriodEnd && !/^\d{4}-\d{2}$/.test(comparativePeriodEnd)) {
+    if (comparativePeriodEnd && !cfsPeriodFormats.some(regex => regex.test(comparativePeriodEnd))) {
       return res.status(400).json({
         success: false,
-        message: "comparativePeriodEnd must be in format YYYY-MM",
+        message: "comparativePeriodEnd must be in format: YYYY-MM (month), YYYY-QN (quarter), YYYY (annual), or YYYY-MM:YYYY-MM (range)",
       });
     }
 
