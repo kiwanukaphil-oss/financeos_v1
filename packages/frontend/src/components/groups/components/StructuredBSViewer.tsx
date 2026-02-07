@@ -455,41 +455,38 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="bg-white rounded-lg shadow p-6">
-        <div className="flex items-start justify-between mb-4">
-          <div className="flex-1">
-            <h3 className="text-2xl font-bold text-center mb-2">
-              STATEMENT OF FINANCIAL POSITION
-            </h3>
-            <p className="text-center text-gray-600">
-              As at {formatPeriod(dimensionalBS.periodEnd)}
-              {hasComparative && (
-                <span className="text-gray-500">
-                  {" "}(Comparative: {formatPeriod(dimensionalBS.comparativePeriodEnd)})
-                </span>
-              )}
-            </p>
-            <p className="text-center text-sm text-gray-500 mt-1">
-              Currency: {currency}
-            </p>
-          </div>
-          <button
-            onClick={exportToExcel}
-            className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 rounded-lg text-white font-medium transition-colors"
-          >
-            <Download className="w-4 h-4" />
-            Export to Excel
-          </button>
-        </div>
+      <div className="text-center mb-6">
+        <h3 className="text-xl font-bold text-gray-900">
+          Statement of Financial Position
+        </h3>
+        <p className="text-gray-600">
+          As at {formatPeriod(dimensionalBS.periodEnd)}
+          {hasComparative && (
+            <span className="text-gray-500">
+              {" "}(Comparative: {formatPeriod(dimensionalBS.comparativePeriodEnd)})
+            </span>
+          )}
+        </p>
+        <p className="text-sm text-gray-500">
+          ({currency})
+        </p>
+        <button
+          onClick={exportToExcel}
+          className="mt-3 inline-flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 text-sm"
+        >
+          <Download className="w-4 h-4" />
+          Export to Excel
+        </button>
       </div>
 
       {/* Warnings */}
       {hasUnclassified && (
-        <div className="bg-yellow-50 border-l-4 border-yellow-400 p-4">
-          <div className="flex">
-            <AlertTriangle className="h-5 w-5 text-yellow-400" />
-            <div className="ml-3">
-              <p className="text-sm text-yellow-700">
+        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-yellow-600 flex-shrink-0 mt-0.5" />
+            <div>
+              <p className="text-yellow-800 font-medium">Warnings</p>
+              <p className="text-sm text-yellow-700 mt-1">
                 Some accounts are missing balanceSheetCategory tags. Click on
                 "Unclassified" items to view details.
               </p>
@@ -499,47 +496,50 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
       )}
 
       {/* Assets Section */}
-      <div className="bg-white rounded-lg shadow overflow-hidden">
-        <div className="bg-blue-600 text-white px-6 py-3">
-          <h4 className="text-lg font-bold">ASSETS</h4>
+      <div className="border border-gray-200 rounded-lg overflow-hidden">
+        <div className="bg-blue-50 px-4 py-3">
+          <span className="font-semibold text-lg text-blue-900">Assets</span>
         </div>
 
-        <table className="w-full">
-          {hasComparative && (
-            <thead>
-              <tr className="bg-gray-100 border-b text-sm">
-                <th className="px-6 py-2 text-left"></th>
-                <th className="px-4 py-2 text-right font-semibold">Current</th>
-                <th className="px-4 py-2 text-right font-semibold">Comparative</th>
-                <th className="px-4 py-2 text-right font-semibold">Variance</th>
-              </tr>
-            </thead>
-          )}
+        <div className="p-4 bg-white">
+        <table className="w-full table-fixed">
+          <thead>
+            <tr className="border-b border-gray-200">
+              <th className="text-left py-2 px-3 text-sm font-medium text-gray-600" style={{ width: hasComparative ? '46%' : '70%' }}></th>
+              <th className="text-right py-2 px-3 text-sm font-medium text-gray-600 whitespace-nowrap" style={{ width: hasComparative ? '18%' : '30%' }}>Current</th>
+              {hasComparative && (
+                <>
+                  <th className="text-right py-2 px-3 text-sm font-medium text-gray-600 whitespace-nowrap" style={{ width: '18%' }}>Comparative</th>
+                  <th className="text-right py-2 px-3 text-sm font-medium text-gray-600 whitespace-nowrap" style={{ width: '18%' }}>Variance</th>
+                </>
+              )}
+            </tr>
+          </thead>
           <tbody>
             {/* Current Assets */}
-            <tr className="bg-blue-50">
-              <td className="px-6 py-2 font-semibold text-blue-900" colSpan={hasComparative ? 4 : 2}>
+            <tr className="bg-gray-50">
+              <td className="py-2 px-3 font-semibold text-gray-900" colSpan={hasComparative ? 4 : 2}>
                 Current Assets
               </td>
             </tr>
             {currentAssets.lineItems.map((item: any, idx: number) => (
               <tr
                 key={idx}
-                className="border-b hover:bg-blue-50 cursor-pointer"
+                className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer"
                 onClick={() => fetchCategoryAccounts("Assets", item.categoryValue)}
               >
-                <td className="px-8 py-2 text-gray-700 hover:text-blue-600">
+                <td className="py-2 px-3 text-gray-700 hover:text-blue-600" style={{ paddingLeft: '24px' }}>
                   {item.categoryValue}
                 </td>
-                <td className="px-4 py-2 text-right font-mono">
+                <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                   {formatCurrency(item.currentAmount)}
                 </td>
                 {hasComparative && (
                   <>
-                    <td className="px-4 py-2 text-right font-mono text-gray-600">
+                    <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
                       {formatCurrency(item.comparativeAmount)}
                     </td>
-                    <td className={`px-4 py-2 text-right font-mono ${item.variance > 0 ? 'text-green-600' : item.variance < 0 ? 'text-red-600' : ''}`}>
+                    <td className={`text-right py-2 px-3 font-mono whitespace-nowrap ${item.variance > 0 ? 'text-green-600' : item.variance < 0 ? 'text-red-600' : ''}`}>
                       {item.variance !== undefined ? formatCurrency(item.variance) : '-'}
                     </td>
                   </>
@@ -547,42 +547,42 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
               </tr>
             ))}
             {hasUnclassifiedCurrentAssets && (
-              <tr className="border-b bg-yellow-50 hover:bg-yellow-100">
-                <td className="px-8 py-2">
+              <tr className="border-b border-gray-100 bg-yellow-50 hover:bg-yellow-100">
+                <td className="py-2 px-3" style={{ paddingLeft: '24px' }}>
                   <button
                     onClick={() => fetchUnclassifiedAccounts("Assets")}
                     className="flex items-center space-x-2 text-yellow-700 hover:text-yellow-900"
                   >
                     <Search className="w-4 h-4" />
-                    <span>⚠ Unclassified Current Assets</span>
+                    <span>Unclassified Current Assets</span>
                   </button>
                 </td>
-                <td className="px-4 py-2 text-right font-mono text-yellow-700">
+                <td className="text-right py-2 px-3 font-mono text-yellow-700 whitespace-nowrap">
                   {formatCurrency(currentAssets.unclassified.currentAmount)}
                 </td>
                 {hasComparative && (
                   <>
-                    <td className="px-4 py-2 text-right font-mono text-gray-600">
+                    <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
                       {formatCurrency(currentAssets.unclassified.comparativeAmount)}
                     </td>
-                    <td className="px-4 py-2 text-right font-mono">
+                    <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                       {formatCurrency(currentAssets.unclassified.variance)}
                     </td>
                   </>
                 )}
               </tr>
             )}
-            <tr className="bg-blue-100 font-semibold border-t">
-              <td className="px-6 py-2">Total Current Assets</td>
-              <td className="px-4 py-2 text-right font-mono">
+            <tr className="border-t-2 border-gray-300 font-bold bg-gray-50">
+              <td className="py-2 px-3">Total Current Assets</td>
+              <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                 {formatCurrency(currentAssets.sectionTotal)}
               </td>
               {hasComparative && (
                 <>
-                  <td className="px-4 py-2 text-right font-mono text-gray-600">
+                  <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
                     {formatCurrency(currentAssets.comparativeSectionTotal)}
                   </td>
-                  <td className="px-4 py-2 text-right font-mono">
+                  <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                     {formatCurrency((currentAssets.sectionTotal || 0) - (currentAssets.comparativeSectionTotal || 0))}
                   </td>
                 </>
@@ -590,29 +590,29 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
             </tr>
 
             {/* Non-Current Assets */}
-            <tr className="bg-blue-50">
-              <td className="px-6 py-2 font-semibold text-blue-900" colSpan={hasComparative ? 4 : 2}>
+            <tr className="bg-gray-50">
+              <td className="py-2 px-3 font-semibold text-gray-900" colSpan={hasComparative ? 4 : 2}>
                 Non-Current Assets
               </td>
             </tr>
             {nonCurrentAssets.lineItems.map((item: any, idx: number) => (
               <tr
                 key={idx}
-                className="border-b hover:bg-blue-50 cursor-pointer"
+                className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer"
                 onClick={() => fetchCategoryAccounts("Assets", item.categoryValue)}
               >
-                <td className="px-8 py-2 text-gray-700 hover:text-blue-600">
+                <td className="py-2 px-3 text-gray-700 hover:text-blue-600" style={{ paddingLeft: '24px' }}>
                   {item.categoryValue}
                 </td>
-                <td className="px-4 py-2 text-right font-mono">
+                <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                   {formatCurrency(item.currentAmount)}
                 </td>
                 {hasComparative && (
                   <>
-                    <td className="px-4 py-2 text-right font-mono text-gray-600">
+                    <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
                       {formatCurrency(item.comparativeAmount)}
                     </td>
-                    <td className={`px-4 py-2 text-right font-mono ${item.variance > 0 ? 'text-green-600' : item.variance < 0 ? 'text-red-600' : ''}`}>
+                    <td className={`text-right py-2 px-3 font-mono whitespace-nowrap ${item.variance > 0 ? 'text-green-600' : item.variance < 0 ? 'text-red-600' : ''}`}>
                       {item.variance !== undefined ? formatCurrency(item.variance) : '-'}
                     </td>
                   </>
@@ -620,42 +620,42 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
               </tr>
             ))}
             {hasUnclassifiedNonCurrentAssets && (
-              <tr className="border-b bg-yellow-50 hover:bg-yellow-100">
-                <td className="px-8 py-2">
+              <tr className="border-b border-gray-100 bg-yellow-50 hover:bg-yellow-100">
+                <td className="py-2 px-3" style={{ paddingLeft: '24px' }}>
                   <button
                     onClick={() => fetchUnclassifiedAccounts("Assets")}
                     className="flex items-center space-x-2 text-yellow-700 hover:text-yellow-900"
                   >
                     <Search className="w-4 h-4" />
-                    <span>⚠ Unclassified Non-Current Assets</span>
+                    <span>Unclassified Non-Current Assets</span>
                   </button>
                 </td>
-                <td className="px-4 py-2 text-right font-mono text-yellow-700">
+                <td className="text-right py-2 px-3 font-mono text-yellow-700 whitespace-nowrap">
                   {formatCurrency(nonCurrentAssets.unclassified.currentAmount)}
                 </td>
                 {hasComparative && (
                   <>
-                    <td className="px-4 py-2 text-right font-mono text-gray-600">
+                    <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
                       {formatCurrency(nonCurrentAssets.unclassified.comparativeAmount)}
                     </td>
-                    <td className="px-4 py-2 text-right font-mono">
+                    <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                       {formatCurrency(nonCurrentAssets.unclassified.variance)}
                     </td>
                   </>
                 )}
               </tr>
             )}
-            <tr className="bg-blue-100 font-semibold border-t">
-              <td className="px-6 py-2">Total Non-Current Assets</td>
-              <td className="px-4 py-2 text-right font-mono">
+            <tr className="border-t-2 border-gray-300 font-bold bg-gray-50">
+              <td className="py-2 px-3">Total Non-Current Assets</td>
+              <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                 {formatCurrency(nonCurrentAssets.sectionTotal)}
               </td>
               {hasComparative && (
                 <>
-                  <td className="px-4 py-2 text-right font-mono text-gray-600">
+                  <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
                     {formatCurrency(nonCurrentAssets.comparativeSectionTotal)}
                   </td>
-                  <td className="px-4 py-2 text-right font-mono">
+                  <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                     {formatCurrency((nonCurrentAssets.sectionTotal || 0) - (nonCurrentAssets.comparativeSectionTotal || 0))}
                   </td>
                 </>
@@ -663,17 +663,17 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
             </tr>
 
             {/* Total Assets */}
-            <tr className="bg-blue-600 text-white font-bold border-t-2">
-              <td className="px-6 py-3">TOTAL ASSETS</td>
-              <td className="px-4 py-3 text-right font-mono text-lg">
+            <tr className="border-t-2 border-gray-300 font-bold bg-gray-50">
+              <td className="py-3 px-3">Total Assets</td>
+              <td className="text-right py-3 px-3 font-mono text-lg whitespace-nowrap">
                 {formatCurrency(totalAssets)}
               </td>
               {hasComparative && (
                 <>
-                  <td className="px-4 py-3 text-right font-mono">
+                  <td className="text-right py-3 px-3 font-mono text-gray-500 whitespace-nowrap">
                     {formatCurrency(dimensionalBS.totals.totalAssets.comparative)}
                   </td>
-                  <td className="px-4 py-3 text-right font-mono">
+                  <td className="text-right py-3 px-3 font-mono whitespace-nowrap">
                     {formatCurrency((totalAssets || 0) - (dimensionalBS.totals.totalAssets.comparative || 0))}
                   </td>
                 </>
@@ -681,50 +681,54 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
             </tr>
           </tbody>
         </table>
+        </div>
       </div>
 
       {/* Liabilities and Equity Section */}
-      <div className="bg-white rounded-lg shadow overflow-hidden">
-        <div className="bg-green-600 text-white px-6 py-3">
-          <h4 className="text-lg font-bold">LIABILITIES AND EQUITY</h4>
+      <div className="border border-gray-200 rounded-lg overflow-hidden">
+        <div className="bg-green-50 px-4 py-3">
+          <span className="font-semibold text-lg text-green-900">Liabilities and Equity</span>
         </div>
 
-        <table className="w-full">
-          {hasComparative && (
-            <thead>
-              <tr className="bg-gray-100 border-b text-sm">
-                <th className="px-6 py-2 text-left"></th>
-                <th className="px-4 py-2 text-right font-semibold">Current</th>
-                <th className="px-4 py-2 text-right font-semibold">Comparative</th>
-                <th className="px-4 py-2 text-right font-semibold">Variance</th>
-              </tr>
-            </thead>
-          )}
+        <div className="p-4 bg-white">
+        <table className="w-full table-fixed">
+          <thead>
+            <tr className="border-b border-gray-200">
+              <th className="text-left py-2 px-3 text-sm font-medium text-gray-600" style={{ width: hasComparative ? '46%' : '70%' }}></th>
+              <th className="text-right py-2 px-3 text-sm font-medium text-gray-600 whitespace-nowrap" style={{ width: hasComparative ? '18%' : '30%' }}>Current</th>
+              {hasComparative && (
+                <>
+                  <th className="text-right py-2 px-3 text-sm font-medium text-gray-600 whitespace-nowrap" style={{ width: '18%' }}>Comparative</th>
+                  <th className="text-right py-2 px-3 text-sm font-medium text-gray-600 whitespace-nowrap" style={{ width: '18%' }}>Variance</th>
+                </>
+              )}
+            </tr>
+          </thead>
           <tbody>
             {/* Current Liabilities */}
-            <tr className="bg-green-50">
-              <td className="px-6 py-2 font-semibold text-green-900" colSpan={hasComparative ? 4 : 2}>
+            <tr className="bg-gray-50">
+              <td className="py-2 px-3 font-semibold text-gray-900" colSpan={hasComparative ? 4 : 2}>
                 Current Liabilities
               </td>
             </tr>
             {currentLiabilities.lineItems.map((item: any, idx: number) => (
               <tr
                 key={idx}
-                className="border-b hover:bg-green-50 cursor-pointer"
+                className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer"
                 onClick={() => fetchCategoryAccounts("Liabilities", item.categoryValue)}
               >
-                <td className="px-8 py-2 text-gray-700 hover:text-green-600">
+                <td className="py-2 px-3 text-gray-700 hover:text-blue-600" style={{ paddingLeft: '24px' }}>
                   {item.categoryValue}
                 </td>
-                <td className="px-4 py-2 text-right font-mono">
+                <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                   {formatCurrency(item.currentAmount)}
                 </td>
                 {hasComparative && (
                   <>
-                    <td className="px-4 py-2 text-right font-mono text-gray-600">
+                    <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
                       {formatCurrency(item.comparativeAmount)}
                     </td>
-                    <td className={`px-4 py-2 text-right font-mono ${item.variance > 0 ? 'text-green-600' : item.variance < 0 ? 'text-red-600' : ''}`}>
+                    <td className={`text-right py-2 px-3 font-mono whitespace-nowrap ${item.variance > 0 ? 'text-green-600' : item.variance < 0 ? 'text-red-600' : ''}`}>
                       {item.variance !== undefined ? formatCurrency(item.variance) : '-'}
                     </td>
                   </>
@@ -732,42 +736,42 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
               </tr>
             ))}
             {hasUnclassifiedCurrentLiabilities && (
-              <tr className="border-b bg-yellow-50 hover:bg-yellow-100">
-                <td className="px-8 py-2">
+              <tr className="border-b border-gray-100 bg-yellow-50 hover:bg-yellow-100">
+                <td className="py-2 px-3" style={{ paddingLeft: '24px' }}>
                   <button
                     onClick={() => fetchUnclassifiedAccounts("Liabilities")}
                     className="flex items-center space-x-2 text-yellow-700 hover:text-yellow-900"
                   >
                     <Search className="w-4 h-4" />
-                    <span>⚠ Unclassified Current Liabilities</span>
+                    <span>Unclassified Current Liabilities</span>
                   </button>
                 </td>
-                <td className="px-4 py-2 text-right font-mono text-yellow-700">
+                <td className="text-right py-2 px-3 font-mono text-yellow-700 whitespace-nowrap">
                   {formatCurrency(currentLiabilities.unclassified.currentAmount)}
                 </td>
                 {hasComparative && (
                   <>
-                    <td className="px-4 py-2 text-right font-mono text-gray-600">
+                    <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
                       {formatCurrency(currentLiabilities.unclassified.comparativeAmount)}
                     </td>
-                    <td className="px-4 py-2 text-right font-mono">
+                    <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                       {formatCurrency(currentLiabilities.unclassified.variance)}
                     </td>
                   </>
                 )}
               </tr>
             )}
-            <tr className="bg-green-100 font-semibold border-t">
-              <td className="px-6 py-2">Total Current Liabilities</td>
-              <td className="px-4 py-2 text-right font-mono">
+            <tr className="border-t-2 border-gray-300 font-bold bg-gray-50">
+              <td className="py-2 px-3">Total Current Liabilities</td>
+              <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                 {formatCurrency(currentLiabilities.sectionTotal)}
               </td>
               {hasComparative && (
                 <>
-                  <td className="px-4 py-2 text-right font-mono text-gray-600">
+                  <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
                     {formatCurrency(currentLiabilities.comparativeSectionTotal)}
                   </td>
-                  <td className="px-4 py-2 text-right font-mono">
+                  <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                     {formatCurrency((currentLiabilities.sectionTotal || 0) - (currentLiabilities.comparativeSectionTotal || 0))}
                   </td>
                 </>
@@ -775,29 +779,29 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
             </tr>
 
             {/* Non-Current Liabilities */}
-            <tr className="bg-green-50">
-              <td className="px-6 py-2 font-semibold text-green-900" colSpan={hasComparative ? 4 : 2}>
+            <tr className="bg-gray-50">
+              <td className="py-2 px-3 font-semibold text-gray-900" colSpan={hasComparative ? 4 : 2}>
                 Non-Current Liabilities
               </td>
             </tr>
             {nonCurrentLiabilities.lineItems.map((item: any, idx: number) => (
               <tr
                 key={idx}
-                className="border-b hover:bg-green-50 cursor-pointer"
+                className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer"
                 onClick={() => fetchCategoryAccounts("Liabilities", item.categoryValue)}
               >
-                <td className="px-8 py-2 text-gray-700 hover:text-green-600">
+                <td className="py-2 px-3 text-gray-700 hover:text-blue-600" style={{ paddingLeft: '24px' }}>
                   {item.categoryValue}
                 </td>
-                <td className="px-4 py-2 text-right font-mono">
+                <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                   {formatCurrency(item.currentAmount)}
                 </td>
                 {hasComparative && (
                   <>
-                    <td className="px-4 py-2 text-right font-mono text-gray-600">
+                    <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
                       {formatCurrency(item.comparativeAmount)}
                     </td>
-                    <td className={`px-4 py-2 text-right font-mono ${item.variance > 0 ? 'text-green-600' : item.variance < 0 ? 'text-red-600' : ''}`}>
+                    <td className={`text-right py-2 px-3 font-mono whitespace-nowrap ${item.variance > 0 ? 'text-green-600' : item.variance < 0 ? 'text-red-600' : ''}`}>
                       {item.variance !== undefined ? formatCurrency(item.variance) : '-'}
                     </td>
                   </>
@@ -805,42 +809,42 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
               </tr>
             ))}
             {hasUnclassifiedNonCurrentLiabilities && (
-              <tr className="border-b bg-yellow-50 hover:bg-yellow-100">
-                <td className="px-8 py-2">
+              <tr className="border-b border-gray-100 bg-yellow-50 hover:bg-yellow-100">
+                <td className="py-2 px-3" style={{ paddingLeft: '24px' }}>
                   <button
                     onClick={() => fetchUnclassifiedAccounts("Liabilities")}
                     className="flex items-center space-x-2 text-yellow-700 hover:text-yellow-900"
                   >
                     <Search className="w-4 h-4" />
-                    <span>⚠ Unclassified Non-Current Liabilities</span>
+                    <span>Unclassified Non-Current Liabilities</span>
                   </button>
                 </td>
-                <td className="px-4 py-2 text-right font-mono text-yellow-700">
+                <td className="text-right py-2 px-3 font-mono text-yellow-700 whitespace-nowrap">
                   {formatCurrency(nonCurrentLiabilities.unclassified.currentAmount)}
                 </td>
                 {hasComparative && (
                   <>
-                    <td className="px-4 py-2 text-right font-mono text-gray-600">
+                    <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
                       {formatCurrency(nonCurrentLiabilities.unclassified.comparativeAmount)}
                     </td>
-                    <td className="px-4 py-2 text-right font-mono">
+                    <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                       {formatCurrency(nonCurrentLiabilities.unclassified.variance)}
                     </td>
                   </>
                 )}
               </tr>
             )}
-            <tr className="bg-green-100 font-semibold border-t">
-              <td className="px-6 py-2">Total Non-Current Liabilities</td>
-              <td className="px-4 py-2 text-right font-mono">
+            <tr className="border-t-2 border-gray-300 font-bold bg-gray-50">
+              <td className="py-2 px-3">Total Non-Current Liabilities</td>
+              <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                 {formatCurrency(nonCurrentLiabilities.sectionTotal)}
               </td>
               {hasComparative && (
                 <>
-                  <td className="px-4 py-2 text-right font-mono text-gray-600">
+                  <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
                     {formatCurrency(nonCurrentLiabilities.comparativeSectionTotal)}
                   </td>
-                  <td className="px-4 py-2 text-right font-mono">
+                  <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                     {formatCurrency((nonCurrentLiabilities.sectionTotal || 0) - (nonCurrentLiabilities.comparativeSectionTotal || 0))}
                   </td>
                 </>
@@ -848,17 +852,17 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
             </tr>
 
             {/* Total Liabilities */}
-            <tr className="bg-green-200 font-bold border-t">
-              <td className="px-6 py-2">Total Liabilities</td>
-              <td className="px-4 py-2 text-right font-mono">
+            <tr className="border-t-2 border-gray-300 font-bold bg-gray-50">
+              <td className="py-2 px-3">Total Liabilities</td>
+              <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                 {formatCurrency(totalLiabilities)}
               </td>
               {hasComparative && (
                 <>
-                  <td className="px-4 py-2 text-right font-mono text-gray-600">
+                  <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
                     {formatCurrency(dimensionalBS.totals.totalLiabilities.comparative)}
                   </td>
-                  <td className="px-4 py-2 text-right font-mono">
+                  <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                     {formatCurrency((totalLiabilities || 0) - (dimensionalBS.totals.totalLiabilities.comparative || 0))}
                   </td>
                 </>
@@ -866,23 +870,23 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
             </tr>
 
             {/* Equity */}
-            <tr className="bg-purple-50">
-              <td className="px-6 py-2 font-semibold text-purple-900" colSpan={hasComparative ? 4 : 2}>
+            <tr className="bg-gray-50">
+              <td className="py-2 px-3 font-semibold text-gray-900" colSpan={hasComparative ? 4 : 2}>
                 Equity
               </td>
             </tr>
             {equity.lineItems.map((item: any, idx: number) => (
-              <tr key={idx} className="border-b hover:bg-gray-50">
-                <td className="px-8 py-2 text-gray-700">{item.categoryValue}</td>
-                <td className="px-4 py-2 text-right font-mono">
+              <tr key={idx} className="border-b border-gray-100 hover:bg-gray-50">
+                <td className="py-2 px-3 text-gray-700" style={{ paddingLeft: '24px' }}>{item.categoryValue}</td>
+                <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                   {formatCurrency(item.currentAmount)}
                 </td>
                 {hasComparative && (
                   <>
-                    <td className="px-4 py-2 text-right font-mono text-gray-600">
+                    <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
                       {formatCurrency(item.comparativeAmount)}
                     </td>
-                    <td className={`px-4 py-2 text-right font-mono ${item.variance > 0 ? 'text-green-600' : item.variance < 0 ? 'text-red-600' : ''}`}>
+                    <td className={`text-right py-2 px-3 font-mono whitespace-nowrap ${item.variance > 0 ? 'text-green-600' : item.variance < 0 ? 'text-red-600' : ''}`}>
                       {item.variance !== undefined ? formatCurrency(item.variance) : '-'}
                     </td>
                   </>
@@ -890,42 +894,42 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
               </tr>
             ))}
             {hasUnclassifiedEquity && (
-              <tr className="border-b bg-yellow-50 hover:bg-yellow-100">
-                <td className="px-8 py-2">
+              <tr className="border-b border-gray-100 bg-yellow-50 hover:bg-yellow-100">
+                <td className="py-2 px-3" style={{ paddingLeft: '24px' }}>
                   <button
                     onClick={() => fetchUnclassifiedAccounts("Equity")}
                     className="flex items-center space-x-2 text-yellow-700 hover:text-yellow-900"
                   >
                     <Search className="w-4 h-4" />
-                    <span>⚠ Unclassified Equity</span>
+                    <span>Unclassified Equity</span>
                   </button>
                 </td>
-                <td className="px-4 py-2 text-right font-mono text-yellow-700">
+                <td className="text-right py-2 px-3 font-mono text-yellow-700 whitespace-nowrap">
                   {formatCurrency(equity.unclassified.currentAmount)}
                 </td>
                 {hasComparative && (
                   <>
-                    <td className="px-4 py-2 text-right font-mono text-gray-600">
+                    <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
                       {formatCurrency(equity.unclassified.comparativeAmount)}
                     </td>
-                    <td className="px-4 py-2 text-right font-mono">
+                    <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                       {formatCurrency(equity.unclassified.variance)}
                     </td>
                   </>
                 )}
               </tr>
             )}
-            <tr className="bg-purple-100 font-semibold border-t">
-              <td className="px-6 py-2">Total Equity</td>
-              <td className="px-4 py-2 text-right font-mono">
+            <tr className="border-t-2 border-gray-300 font-bold bg-gray-50">
+              <td className="py-2 px-3">Total Equity</td>
+              <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                 {formatCurrency(totalEquity)}
               </td>
               {hasComparative && (
                 <>
-                  <td className="px-4 py-2 text-right font-mono text-gray-600">
+                  <td className="text-right py-2 px-3 font-mono text-gray-500 whitespace-nowrap">
                     {formatCurrency(dimensionalBS.totals.totalEquity.comparative)}
                   </td>
-                  <td className="px-4 py-2 text-right font-mono">
+                  <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                     {formatCurrency((totalEquity || 0) - (dimensionalBS.totals.totalEquity.comparative || 0))}
                   </td>
                 </>
@@ -933,17 +937,17 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
             </tr>
 
             {/* Total Liabilities and Equity */}
-            <tr className="bg-green-600 text-white font-bold border-t-2">
-              <td className="px-6 py-3">TOTAL LIABILITIES AND EQUITY</td>
-              <td className="px-4 py-3 text-right font-mono text-lg">
+            <tr className="border-t-2 border-gray-300 font-bold bg-gray-50">
+              <td className="py-3 px-3">Total Liabilities and Equity</td>
+              <td className="text-right py-3 px-3 font-mono text-lg whitespace-nowrap">
                 {formatCurrency(totalLiabilitiesAndEquity)}
               </td>
               {hasComparative && (
                 <>
-                  <td className="px-4 py-3 text-right font-mono">
+                  <td className="text-right py-3 px-3 font-mono text-gray-500 whitespace-nowrap">
                     {formatCurrency(dimensionalBS.totals.totalLiabilitiesAndEquity.comparative)}
                   </td>
-                  <td className="px-4 py-3 text-right font-mono">
+                  <td className="text-right py-3 px-3 font-mono whitespace-nowrap">
                     {formatCurrency((totalLiabilitiesAndEquity || 0) - (dimensionalBS.totals.totalLiabilitiesAndEquity.comparative || 0))}
                   </td>
                 </>
@@ -951,27 +955,28 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
             </tr>
           </tbody>
         </table>
+        </div>
       </div>
 
       {/* Balance Check */}
       <div
-        className={`rounded-lg shadow p-6 ${
-          isBalanced ? "bg-green-50 border-2 border-green-500" : "bg-red-50 border-2 border-red-500"
+        className={`rounded-lg p-4 ${
+          isBalanced ? "bg-green-50 border border-green-200" : "bg-red-50 border border-red-200"
         }`}
       >
-        <div className="flex items-center justify-center space-x-3">
+        <div className="flex items-center justify-center gap-3">
           {isBalanced ? (
             <>
-              <CheckCircle className="w-6 h-6 text-green-600" />
-              <span className="text-lg font-semibold text-green-900">
-                ✓ BALANCE SHEET BALANCED
+              <CheckCircle className="w-5 h-5 text-green-600" />
+              <span className="font-semibold text-green-900">
+                Balance Sheet Balanced
               </span>
             </>
           ) : (
             <>
-              <AlertTriangle className="w-6 h-6 text-red-600" />
-              <span className="text-lg font-semibold text-red-900">
-                ✗ BALANCE SHEET OUT OF BALANCE
+              <AlertTriangle className="w-5 h-5 text-red-600" />
+              <span className="font-semibold text-red-900">
+                Balance Sheet Out of Balance
               </span>
             </>
           )}
@@ -992,92 +997,93 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
 
       {/* Reconciliation with Trial Balance */}
       {dimensionalBS.reconciliation && (
-        <div className="bg-white rounded-lg shadow p-6">
-          <h4 className="text-lg font-semibold mb-4">
-            Reconciliation to Trial Balance
-          </h4>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+        <div className="border border-gray-200 rounded-lg overflow-hidden">
+          <div className="bg-gray-50 px-4 py-3">
+            <span className="font-semibold text-lg text-gray-900">
+              Reconciliation to Trial Balance
+            </span>
+          </div>
+          <div className="p-4 bg-white">
+            <table className="w-full table-fixed">
               <thead>
-                <tr className="border-b bg-gray-100">
-                  <th className="px-4 py-2 text-left">Account Type</th>
-                  <th className="px-4 py-2 text-right">Trial Balance</th>
-                  <th className="px-4 py-2 text-right">Dimensional</th>
-                  <th className="px-4 py-2 text-right">Variance</th>
-                  <th className="px-4 py-2 text-center">Status</th>
+                <tr className="border-b border-gray-200">
+                  <th className="text-left py-2 px-3 text-sm font-medium text-gray-600">Account Type</th>
+                  <th className="text-right py-2 px-3 text-sm font-medium text-gray-600">Trial Balance</th>
+                  <th className="text-right py-2 px-3 text-sm font-medium text-gray-600">Dimensional</th>
+                  <th className="text-right py-2 px-3 text-sm font-medium text-gray-600">Variance</th>
+                  <th className="text-center py-2 px-3 text-sm font-medium text-gray-600">Status</th>
                 </tr>
               </thead>
               <tbody>
-                <tr className="border-b">
-                  <td className="px-4 py-2">Assets</td>
-                  <td className="px-4 py-2 text-right font-mono">
+                <tr className="border-b border-gray-100">
+                  <td className="py-2 px-3">Assets</td>
+                  <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                     {formatCurrency(dimensionalBS.reconciliation.trialBalanceAssets)}
                   </td>
-                  <td className="px-4 py-2 text-right font-mono">
+                  <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                     {formatCurrency(dimensionalBS.reconciliation.dimensionalAssets)}
                   </td>
-                  <td className="px-4 py-2 text-right font-mono">
+                  <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                     {formatCurrency(dimensionalBS.reconciliation.assetsVariance)}
                   </td>
-                  <td className="px-4 py-2 text-center">
+                  <td className="text-center py-2 px-3">
                     {Math.abs(dimensionalBS.reconciliation.assetsVariance) <
                     0.01 ? (
-                      <span className="text-green-600">✓ Match</span>
+                      <span className="text-green-600">Match</span>
                     ) : (
-                      <span className="text-red-600">✗ Variance</span>
+                      <span className="text-red-600">Variance</span>
                     )}
                   </td>
                 </tr>
-                <tr className="border-b">
-                  <td className="px-4 py-2">Liabilities</td>
-                  <td className="px-4 py-2 text-right font-mono">
+                <tr className="border-b border-gray-100">
+                  <td className="py-2 px-3">Liabilities</td>
+                  <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                     {formatCurrency(
                       dimensionalBS.reconciliation.trialBalanceLiabilities
                     )}
                   </td>
-                  <td className="px-4 py-2 text-right font-mono">
+                  <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                     {formatCurrency(
                       dimensionalBS.reconciliation.dimensionalLiabilities
                     )}
                   </td>
-                  <td className="px-4 py-2 text-right font-mono">
+                  <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                     {formatCurrency(
                       dimensionalBS.reconciliation.liabilitiesVariance
                     )}
                   </td>
-                  <td className="px-4 py-2 text-center">
+                  <td className="text-center py-2 px-3">
                     {Math.abs(
                       dimensionalBS.reconciliation.liabilitiesVariance
                     ) < 0.01 ? (
-                      <span className="text-green-600">✓ Match</span>
+                      <span className="text-green-600">Match</span>
                     ) : (
-                      <span className="text-red-600">✗ Variance</span>
+                      <span className="text-red-600">Variance</span>
                     )}
                   </td>
                 </tr>
-                <tr className="border-b">
-                  <td className="px-4 py-2">Equity</td>
-                  <td className="px-4 py-2 text-right font-mono">
+                <tr className="border-b border-gray-100">
+                  <td className="py-2 px-3">Equity</td>
+                  <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                     {formatCurrency(dimensionalBS.reconciliation.trialBalanceEquity)}
                   </td>
-                  <td className="px-4 py-2 text-right font-mono">
+                  <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                     {formatCurrency(dimensionalBS.reconciliation.dimensionalEquity)}
                   </td>
-                  <td className="px-4 py-2 text-right font-mono">
+                  <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
                     {formatCurrency(dimensionalBS.reconciliation.equityVariance)}
                   </td>
-                  <td className="px-4 py-2 text-center">
+                  <td className="text-center py-2 px-3">
                     {Math.abs(dimensionalBS.reconciliation.equityVariance) <
                     0.01 ? (
-                      <span className="text-green-600">✓ Match</span>
+                      <span className="text-green-600">Match</span>
                     ) : (
-                      <span className="text-red-600">✗ Variance</span>
+                      <span className="text-red-600">Variance</span>
                     )}
                   </td>
                 </tr>
               </tbody>
             </table>
-          </div>
           {dimensionalBS.reconciliation.isReconciled ? (
             <div className="mt-4 flex items-center text-green-700">
               <CheckCircle className="w-5 h-5 mr-2" />
@@ -1093,6 +1099,7 @@ export const StructuredBSViewer: React.FC<StructuredBSViewerProps> = ({
               </span>
             </div>
           )}
+          </div>
         </div>
       )}
 

@@ -190,32 +190,32 @@ const SOCETab: React.FC<SOCETabProps> = ({
     isClosing: boolean = false
   ) => {
     const baseClass = isHeader
-      ? "bg-gray-100 font-semibold"
+      ? "bg-gray-50 font-semibold"
       : isClosing
-      ? "bg-blue-50 font-semibold border-t-2 border-blue-300"
-      : "hover:bg-gray-50";
+      ? "border-t-2 border-gray-300 font-bold bg-gray-50"
+      : "border-b border-gray-100 hover:bg-gray-50";
 
     return (
       <tr key={label} className={baseClass}>
-        <td className="px-4 py-2 text-sm text-gray-900 whitespace-nowrap">
+        <td className="py-2 px-3 text-gray-900">
           {label}
         </td>
-        <td className="px-4 py-2 text-sm text-right font-mono">
+        <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
           {values.equityInstruments !== 0
             ? formatAmount(values.equityInstruments)
             : "-"}
         </td>
-        <td className="px-4 py-2 text-sm text-right font-mono">
+        <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
           {values.accumulatedDeficit !== 0
             ? formatAmount(values.accumulatedDeficit)
             : "-"}
         </td>
-        <td className="px-4 py-2 text-sm text-right font-mono">
+        <td className="text-right py-2 px-3 font-mono whitespace-nowrap">
           {values.otherComprehensive !== 0
             ? formatAmount(values.otherComprehensive)
             : "-"}
         </td>
-        <td className="px-4 py-2 text-sm text-right font-mono font-semibold">
+        <td className="text-right py-2 px-3 font-mono font-semibold whitespace-nowrap">
           {formatAmount(values.totalEquity)}
         </td>
       </tr>
@@ -252,7 +252,7 @@ const SOCETab: React.FC<SOCETabProps> = ({
   return (
     <div className="space-y-6">
       {/* Controls */}
-      <div className="bg-white rounded-lg shadow p-4">
+      <div className="bg-white border border-gray-200 rounded-lg p-4">
         <div className="flex flex-wrap items-end gap-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -311,88 +311,86 @@ const SOCETab: React.FC<SOCETabProps> = ({
         </div>
       )}
 
+      {/* Validation Warnings */}
+      {soceState.report?.validation.warnings.length > 0 && (
+        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-yellow-600 flex-shrink-0 mt-0.5" />
+            <div>
+              <p className="text-yellow-800 font-medium">Warnings</p>
+              <ul className="text-yellow-700 text-sm mt-1 list-disc list-inside">
+                {soceState.report.validation.warnings.map((warning, i) => (
+                  <li key={i}>{warning}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Report Display */}
       {soceState.report && (
-        <div className="bg-white rounded-lg shadow overflow-hidden">
+        <div className="space-y-4">
           {/* Report Header */}
-          <div className="bg-blue-600 text-white p-4">
-            <h2 className="text-xl font-bold">Statement of Changes in Equity</h2>
-            <p className="text-blue-200 text-sm mt-1">
-              Fiscal Year Ending {soceState.fiscalYearEnd} | Currency:{" "}
-              {soceState.report.consolidationCurrency}
+          <div className="text-center mb-6">
+            <h2 className="text-xl font-bold text-gray-900">Statement of Changes in Equity</h2>
+            <p className="text-gray-600">
+              Fiscal Year Ending {soceState.fiscalYearEnd}
+            </p>
+            <p className="text-sm text-gray-500">
+              ({soceState.report.consolidationCurrency})
             </p>
           </div>
 
-          {/* Validation Warnings */}
-          {soceState.report.validation.warnings.length > 0 && (
-            <div className="bg-yellow-50 border-b border-yellow-200 p-4">
-              <div className="flex items-start">
-                <AlertTriangle className="h-5 w-5 text-yellow-500 mr-2 mt-0.5" />
-                <div>
-                  <p className="text-sm font-medium text-yellow-800">
-                    Warnings
-                  </p>
-                  <ul className="mt-1 text-sm text-yellow-700 list-disc list-inside">
-                    {soceState.report.validation.warnings.map((warning, i) => (
-                      <li key={i}>{warning}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* SOCE Table */}
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-gray-50">
-                <tr>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Stockholders' Equity
-                  </th>
-                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Equity Instruments
-                  </th>
-                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Accumulated Deficit
-                  </th>
-                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Other Comprehensive
-                  </th>
-                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Total Equity
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {soceState.report.years.map((year, index) =>
-                  renderYearSection(year, index === 0)
-                )}
-              </tbody>
-            </table>
+          <div className="border border-gray-200 rounded-lg overflow-hidden">
+            <div className="p-4 bg-white">
+              <table className="w-full table-fixed">
+                <thead>
+                  <tr className="border-b border-gray-200">
+                    <th className="text-left py-2 px-3 text-sm font-medium text-gray-600" style={{ width: '40%' }}>
+                      Stockholders' Equity
+                    </th>
+                    <th className="text-right py-2 px-3 text-sm font-medium text-gray-600 whitespace-nowrap" style={{ width: '15%' }}>
+                      Equity Instruments
+                    </th>
+                    <th className="text-right py-2 px-3 text-sm font-medium text-gray-600 whitespace-nowrap" style={{ width: '15%' }}>
+                      Accumulated Deficit
+                    </th>
+                    <th className="text-right py-2 px-3 text-sm font-medium text-gray-600 whitespace-nowrap" style={{ width: '15%' }}>
+                      Other Comprehensive
+                    </th>
+                    <th className="text-right py-2 px-3 text-sm font-medium text-gray-600 whitespace-nowrap" style={{ width: '15%' }}>
+                      Total Equity
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {soceState.report.years.map((year, index) =>
+                    renderYearSection(year, index === 0)
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
 
-          {/* Footer */}
-          <div className="bg-gray-50 px-4 py-3 text-xs text-gray-500 border-t">
-            Generated: {new Date(soceState.report.generatedAt).toLocaleString()}
+          {/* Report Footer */}
+          <div className="text-center text-sm text-gray-500 pt-4">
+            Generated at {new Date(soceState.report.generatedAt).toLocaleString()}
           </div>
         </div>
       )}
 
       {/* Empty State */}
       {!soceState.report && !soceState.loading && !soceState.error && (
-        <div className="bg-white rounded-lg shadow p-8 text-center">
-          <FileText className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+        <div className="text-center py-12 bg-gray-50 rounded-lg border border-gray-200">
+          <FileText className="w-12 h-12 text-gray-400 mx-auto mb-4" />
           <h3 className="text-lg font-medium text-gray-900 mb-2">
-            Generate Statement of Changes in Equity
+            No Report Generated
           </h3>
-          <p className="text-gray-500 mb-4">
+          <p className="text-gray-600 mb-4">
             Select a fiscal year end period and click "Generate SOCE" to create
             the statement.
-          </p>
-          <p className="text-sm text-gray-400">
-            The statement will show changes in equity components for the
-            selected fiscal year and the prior year.
           </p>
         </div>
       )}

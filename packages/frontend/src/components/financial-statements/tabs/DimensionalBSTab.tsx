@@ -121,22 +121,21 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
   return (
     <div className="space-y-6">
       {/* Configuration Panel */}
-      <div className="bg-white rounded-lg shadow p-6">
+      <div className="bg-white border border-gray-200 rounded-lg p-4">
         <div className="flex items-center space-x-2 mb-4">
-          <FileSpreadsheet className="w-6 h-6 text-blue-600" />
-          <h2 className="text-xl font-bold">
+          <FileSpreadsheet className="w-5 h-5 text-blue-600" />
+          <h2 className="text-lg font-semibold text-gray-900">
             Dimensional Balance Sheet
           </h2>
         </div>
 
-        <p className="text-sm text-gray-600 mb-6">
+        <p className="text-sm text-gray-600 mb-4">
           View balance sheet structured by balanceSheetCategory tags with
-          multi-currency consolidation using closing rates. Accounts are grouped by
-          categories like Cash and Cash Equivalents, Trade Receivables, PPE, etc.
+          multi-currency consolidation using closing rates.
         </p>
 
         {/* Period Selection */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">
               Period End (As at)
@@ -210,15 +209,13 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
         </div>
 
         {(!groupId && !companyId) && (
-          <div className="mt-4 p-4 bg-yellow-50 border-l-4 border-yellow-400">
-            <div className="flex">
-              <AlertTriangle className="h-5 w-5 text-yellow-400" />
-              <div className="ml-3">
-                <p className="text-sm text-yellow-700">
-                  Please select a consolidation group or company from the dropdown
-                  above to generate the balance sheet.
-                </p>
-              </div>
+          <div className="mt-4 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-yellow-600 flex-shrink-0 mt-0.5" />
+              <p className="text-sm text-yellow-700">
+                Please select a consolidation group or company from the dropdown
+                above to generate the balance sheet.
+              </p>
             </div>
           </div>
         )}
@@ -226,20 +223,18 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
 
       {/* Error Display */}
       {error && (
-        <div className="bg-red-50 border-l-4 border-red-400 p-4">
-          <div className="flex">
-            <AlertTriangle className="h-5 w-5 text-red-400" />
-            <div className="ml-3">
-              <h3 className="text-sm font-medium text-red-800">Error</h3>
-              <p className="text-sm text-red-700 mt-1">{error}</p>
-            </div>
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
+          <AlertTriangle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
+          <div>
+            <p className="text-red-800 font-medium">Error generating report</p>
+            <p className="text-red-600 text-sm">{error}</p>
           </div>
         </div>
       )}
 
       {/* Sub-Tab Navigation - Only show when report exists */}
       {report && (
-        <div className="bg-white rounded-lg shadow">
+        <div className="bg-white rounded-lg border border-gray-200">
           <div className="border-b border-gray-200">
             <nav className="flex -mb-px">
               <button
@@ -293,33 +288,9 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
         </div>
       )}
 
-      {/* Help Section */}
-      <div className="bg-blue-50 border-l-4 border-blue-400 p-4">
-        <div className="flex">
-          <div className="flex-shrink-0">
-            <svg
-              className="h-5 w-5 text-blue-400"
-              viewBox="0 0 20 20"
-              fill="currentColor"
-            >
-              <path
-                fillRule="evenodd"
-                d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z"
-                clipRule="evenodd"
-              />
-            </svg>
-          </div>
-          <div className="ml-3 flex-1">
-            <p className="text-sm text-blue-700">
-              <strong>About Dimensional Balance Sheet:</strong> This report groups
-              balance sheet accounts by their balanceSheetCategory tags (e.g., "Cash
-              and Cash Equivalents", "Trade Receivables", "PPE"). Multi-currency
-              consolidation uses closing rates (period-end spot rates) per IFRS/IAS 1
-              & IAS 21. Accounts without category tags are shown as "Unclassified" -
-              click to view details and tag them appropriately.
-            </p>
-          </div>
-        </div>
+      {/* Report Footer */}
+      <div className="text-center text-sm text-gray-500 pt-4">
+        Accounts are grouped by balanceSheetCategory tags. Multi-currency consolidation uses closing rates per IFRS/IAS 1 & IAS 21.
       </div>
     </div>
   );
