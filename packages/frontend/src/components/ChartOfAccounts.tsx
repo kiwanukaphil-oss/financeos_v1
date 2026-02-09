@@ -38,6 +38,7 @@ interface Account {
   financialStatementCategory: string | null;
   cashFlowCategory: string | null;
   cashFlowLineItem: string | null;
+  expenseSubCategory: string | null;
   isIntercompany: boolean;
   intercompanyType: string | null;
   intercompanyCounterparty: string | null;
@@ -57,6 +58,7 @@ interface EditAccountData {
   financialStatementCategory: string;
   cashFlowCategory: string;
   cashFlowLineItem: string;
+  expenseSubCategory: string;
   isActive: boolean;
   isIntercompany: boolean;
   intercompanyType: string;
@@ -77,6 +79,7 @@ interface NewAccountData {
   financialStatementCategory?: string;
   cashFlowCategory?: string;
   cashFlowLineItem?: string;
+  expenseSubCategory?: string;
 }
 
 const ChartOfAccounts = () => {
@@ -109,6 +112,7 @@ const ChartOfAccounts = () => {
     financialStatementCategory: "",
     cashFlowCategory: "",
     cashFlowLineItem: "",
+    expenseSubCategory: "",
     isActive: true,
     isIntercompany: false,
     intercompanyType: "",
@@ -131,6 +135,7 @@ const ChartOfAccounts = () => {
     financialStatementCategory: "",
     cashFlowCategory: "",
     cashFlowLineItem: "",
+    expenseSubCategory: "",
   });
 
   // Delete account modal state
@@ -216,6 +221,16 @@ const ChartOfAccounts = () => {
     EXCLUDED: ["Retained Earnings", "OCI", "Net Income"],
   };
 
+  // Expense Sub-Categories (for GA, SM, RD expense functions)
+  const EXPENSE_SUB_CATEGORIES = [
+    { value: "PERSONNEL", label: "Personnel Costs", description: "Salaries, wages, benefits, payroll taxes" },
+    { value: "PROFESSIONAL_FEES", label: "Professional Fees", description: "Legal, audit, consulting, advisory fees" },
+    { value: "FACILITY_OPS", label: "Facility & Operational Costs", description: "Rent, utilities, maintenance, office supplies" },
+    { value: "OTHER_SM", label: "Other S&M Costs", description: "Other Sales & Marketing costs (advertising, trade shows, commissions)" },
+    { value: "OTHER_RD", label: "Other R&D Costs", description: "Other Research & Development costs (prototyping, materials, licenses)" },
+    { value: "OTHER", label: "Other G&A", description: "Other administrative expenses (default for G&A)" },
+  ];
+
   // Fetch companies on mount
   useEffect(() => {
     fetchCompanies();
@@ -261,7 +276,7 @@ const ChartOfAccounts = () => {
     }
   };
 
-  // Helper function to normalize account types (handle singular/plural)
+  // Helper function to normalize account types (handle singular/plural) - lowercase canonical
   const normalizeAccountType = (type: string): string => {
     const lower = type.toLowerCase();
     // Map both singular and plural forms to a canonical form
@@ -280,6 +295,26 @@ const ChartOfAccounts = () => {
       'retained earnings': 'retained earnings',
     };
     return typeMap[lower] || lower;
+  };
+
+  // Normalize account type to display form used in dropdowns/conditionals
+  // Handles singular forms from database (e.g., "Asset" -> "Assets", "Liability" -> "Liabilities")
+  const toDisplayAccountType = (type: string): string => {
+    const displayMap: Record<string, string> = {
+      'Asset': 'Assets',
+      'asset': 'Assets',
+      'Liability': 'Liabilities',
+      'liability': 'Liabilities',
+      'Equities': 'Equity',
+      'equities': 'Equity',
+      'equity': 'Equity',
+      'revenue': 'Revenue',
+      'expense': 'Expense',
+      'expenses': 'Expense',
+      'Cost of Revenue': 'COGS',
+      'cogs': 'COGS',
+    };
+    return displayMap[type] || type;
   };
 
   const applyFilters = () => {
@@ -340,7 +375,7 @@ const ChartOfAccounts = () => {
     setEditingAccount(account);
     setEditFormData({
       accountName: account.accountName || "",
-      accountType: account.accountType || "",
+      accountType: toDisplayAccountType(account.accountType) || "",
       defaultExpenseFunction: account.defaultExpenseFunction || "",
       defaultRevenueType: account.defaultRevenueType || "",
       defaultBusinessSegment: account.defaultBusinessSegment || "",
@@ -349,6 +384,7 @@ const ChartOfAccounts = () => {
       financialStatementCategory: account.financialStatementCategory || "",
       cashFlowCategory: account.cashFlowCategory || "",
       cashFlowLineItem: account.cashFlowLineItem || "",
+      expenseSubCategory: account.expenseSubCategory || "",
       isActive: account.isActive,
       isIntercompany: account.isIntercompany || false,
       intercompanyType: account.intercompanyType || "",
@@ -370,6 +406,7 @@ const ChartOfAccounts = () => {
       financialStatementCategory: "",
       cashFlowCategory: "",
       cashFlowLineItem: "",
+      expenseSubCategory: "",
       isActive: true,
       isIntercompany: false,
       intercompanyType: "",
@@ -393,6 +430,7 @@ const ChartOfAccounts = () => {
       financialStatementCategory: "",
       cashFlowCategory: "",
       cashFlowLineItem: "",
+      expenseSubCategory: "",
     });
   };
 
@@ -411,6 +449,7 @@ const ChartOfAccounts = () => {
       financialStatementCategory: "",
       cashFlowCategory: "",
       cashFlowLineItem: "",
+      expenseSubCategory: "",
     });
   };
 
@@ -1180,6 +1219,44 @@ const ChartOfAccounts = () => {
                 </div>
               )}
 
+              {/* Expense Sub-Category - Only for Expense/COGS accounts */}
+              {(editFormData.accountType === "Expense" ||
+                editFormData.accountType === "COGS" ||
+                editFormData.accountType === "Cost of Revenue") && (
+                <div className="pt-4 border-t border-gray-200">
+                  <h4 className="text-sm font-semibold text-gray-900 mb-3">
+                    Expense Sub-Classification
+                  </h4>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Expense Sub-Category
+                    </label>
+                    <select
+                      value={editFormData.expenseSubCategory}
+                      onChange={(e) =>
+                        setEditFormData({ ...editFormData, expenseSubCategory: e.target.value })
+                      }
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    >
+                      <option value="">-- Not Set (defaults to Other) --</option>
+                      {EXPENSE_SUB_CATEGORIES.map((cat) => (
+                        <option key={cat.value} value={cat.value}>
+                          {cat.label}
+                        </option>
+                      ))}
+                    </select>
+                    {editFormData.expenseSubCategory && (
+                      <p className="mt-1 text-xs text-gray-500">
+                        {EXPENSE_SUB_CATEGORIES.find(c => c.value === editFormData.expenseSubCategory)?.description}
+                      </p>
+                    )}
+                    <p className="mt-1 text-xs text-blue-600">
+                      Used to group G&A, S&M, R&D expenses in Notes to P&L
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* Intercompany Tagging Section */}
               <div className="pt-4 border-t border-gray-200">
                 <h4 className="text-sm font-semibold text-gray-900 mb-3">
@@ -1678,6 +1755,44 @@ const ChartOfAccounts = () => {
                       </p>
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* Expense Sub-Category - Only for Expense/COGS accounts */}
+              {(newAccountData.accountType === "Expense" ||
+                newAccountData.accountType === "COGS" ||
+                newAccountData.accountType === "Cost of Revenue") && (
+                <div className="pt-4 border-t border-gray-200">
+                  <h4 className="text-sm font-semibold text-gray-900 mb-3">
+                    Expense Sub-Classification
+                  </h4>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Expense Sub-Category
+                    </label>
+                    <select
+                      value={newAccountData.expenseSubCategory || ""}
+                      onChange={(e) =>
+                        setNewAccountData({ ...newAccountData, expenseSubCategory: e.target.value })
+                      }
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    >
+                      <option value="">-- Not Set (defaults to Other) --</option>
+                      {EXPENSE_SUB_CATEGORIES.map((cat) => (
+                        <option key={cat.value} value={cat.value}>
+                          {cat.label}
+                        </option>
+                      ))}
+                    </select>
+                    {newAccountData.expenseSubCategory && (
+                      <p className="mt-1 text-xs text-gray-500">
+                        {EXPENSE_SUB_CATEGORIES.find(c => c.value === newAccountData.expenseSubCategory)?.description}
+                      </p>
+                    )}
+                    <p className="mt-1 text-xs text-blue-600">
+                      Used to group G&A, S&M, R&D expenses in Notes to P&L
+                    </p>
+                  </div>
                 </div>
               )}
             </div>

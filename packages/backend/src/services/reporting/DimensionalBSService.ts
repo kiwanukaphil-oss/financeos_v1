@@ -952,6 +952,16 @@ export class DimensionalBSService {
       0
     ).getDate()}`;
 
+    // Build account type variants to match both singular and plural forms
+    // (e.g., "Assets"/"Asset", "Liabilities"/"Liability") for backwards compatibility
+    const typeVariants: Record<string, string[]> = {
+      "Assets": ["Assets", "Asset"],
+      "Liabilities": ["Liabilities", "Liability"],
+      "Equity": ["Equity"],
+    };
+    const variants = typeVariants[accountType] || [accountType];
+    const variantsList = variants.map(v => `'${v}'`).join(", ");
+
     // Query cumulative balances to period end grouped by balanceSheetCategory
     const query = `
       SELECT
@@ -966,7 +976,7 @@ export class DimensionalBSService {
         AND ft."transactionDate" <= '${periodEndDate}'
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
-        AND a."accountType" = '${accountType}'
+        AND a."accountType" IN (${variantsList})
         AND a."isIntercompany" = false
       GROUP BY a."balanceSheetCategory", a."financialStatementCategory"
       ORDER BY a."balanceSheetCategory" NULLS FIRST

@@ -209,6 +209,10 @@ export class GroupCOAService {
                 normalBalance: companyAccount.normalBalance,
                 financialStatementCategory:
                   companyAccount.financialStatementCategory,
+                balanceSheetCategory: companyAccount.balanceSheetCategory,
+                cashFlowCategory: companyAccount.cashFlowCategory as CashFlowCategory | null,
+                cashFlowLineItem: companyAccount.cashFlowLineItem,
+                expenseSubCategory: companyAccount.expenseSubCategory as ExpenseSubCategory | null,
                 parentAccountCode: companyAccount.parentAccountId,
                 accountLevel: companyAccount.accountLevel,
                 isControlAccount: companyAccount.isControlAccount,

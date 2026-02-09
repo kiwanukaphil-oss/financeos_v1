@@ -1929,6 +1929,9 @@ router.patch("/:companyId/accounts/:accountId", async (req, res) => {
       defaultDepartment,
       balanceSheetCategory,
       financialStatementCategory,
+      cashFlowCategory,
+      cashFlowLineItem,
+      expenseSubCategory,
       isActive,
       isIntercompany,
       intercompanyType,
@@ -1999,6 +2002,15 @@ router.patch("/:companyId/accounts/:accountId", async (req, res) => {
         }),
         ...(financialStatementCategory !== undefined && {
           financialStatementCategory: financialStatementCategory || null,
+        }),
+        ...(cashFlowCategory !== undefined && {
+          cashFlowCategory: cashFlowCategory || null,
+        }),
+        ...(cashFlowLineItem !== undefined && {
+          cashFlowLineItem: cashFlowLineItem || null,
+        }),
+        ...(expenseSubCategory !== undefined && {
+          expenseSubCategory: expenseSubCategory || null,
         }),
         ...(isActive !== undefined && { isActive }),
         ...(isIntercompany !== undefined && { isIntercompany }),

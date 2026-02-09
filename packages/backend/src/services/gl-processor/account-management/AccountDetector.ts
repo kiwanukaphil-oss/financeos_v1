@@ -77,6 +77,26 @@ export class AccountDetector {
   }
 
   /**
+   * Normalize account type to the standard plural forms used across the system.
+   * Handles singular forms (e.g., "Asset" -> "Assets", "Liability" -> "Liabilities")
+   * that may come from classification rules or external data.
+   */
+  private normalizeAccountType(accountType: string): string {
+    const normalizeMap: Record<string, string> = {
+      "Asset": "Assets",
+      "asset": "Assets",
+      "Liability": "Liabilities",
+      "liability": "Liabilities",
+      "equity": "Equity",
+      "revenue": "Revenue",
+      "expense": "Expense",
+      "cogs": "COGS",
+      "Cost of Revenue": "COGS",
+    };
+    return normalizeMap[accountType] || accountType;
+  }
+
+  /**
    * Suggest classification for new account based on our rules
    */
   private async suggestAccountClassification(
@@ -113,7 +133,7 @@ export class AccountDetector {
 
       if (matches) {
         return {
-          accountType: rule.accountType || "Other",
+          accountType: this.normalizeAccountType(rule.accountType || "Other"),
           normalBalance: rule.normalBalance || "debit",
           defaultExpenseFunction: rule.defaultExpenseFunction || undefined,
         };
@@ -124,9 +144,9 @@ export class AccountDetector {
     const firstDigit = accountCode.charAt(0);
     switch (firstDigit) {
       case "1":
-        return { accountType: "Asset", normalBalance: "debit" };
+        return { accountType: "Assets", normalBalance: "debit" };
       case "2":
-        return { accountType: "Liability", normalBalance: "credit" };
+        return { accountType: "Liabilities", normalBalance: "credit" };
       case "3":
         return { accountType: "Equity", normalBalance: "credit" };
       case "4":
