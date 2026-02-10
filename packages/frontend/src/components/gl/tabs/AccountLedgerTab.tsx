@@ -564,6 +564,7 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
   // Edit/Delete/Archive state
   const [editingTransaction, setEditingTransaction] = useState<LedgerTransaction | null>(null);
   const [showEditModal, setShowEditModal] = useState(false);
+  const [editDate, setEditDate] = useState("");
   const [editLines, setEditLines] = useState<JournalLine[]>([]);
   const [showArchiveModal, setShowArchiveModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -898,6 +899,7 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
   // Open edit modal
   const openEditModal = (transaction: LedgerTransaction) => {
     setEditingTransaction(transaction);
+    setEditDate(transaction.date.split("T")[0]); // Initialize date for editing
     setEditLines([...transaction.journalEntry.lines]); // Clone the lines
     setShowEditModal(true);
   };
@@ -1035,7 +1037,7 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
         {
           method: "PUT",
           headers: getAuthHeaders(),
-          body: JSON.stringify({ lines: formattedLines }),
+          body: JSON.stringify({ transactionDate: editDate, lines: formattedLines }),
         }
       );
 
@@ -1046,6 +1048,7 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
 
       setShowEditModal(false);
       setEditingTransaction(null);
+      setEditDate("");
       setEditLines([]);
       fetchLedger(); // Refresh ledger
     } catch (error) {
@@ -1840,9 +1843,18 @@ const AccountLedgerTab: React.FC<AccountLedgerTabProps> = ({
                   <div className="ml-3">
                     <h3 className="text-lg font-semibold text-gray-900">Edit Transaction</h3>
                     <p className="text-sm text-gray-600">
-                      {editingTransaction.reference} • {formatDate(editingTransaction.date)}
+                      {editingTransaction.reference}
                     </p>
                   </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="text-sm font-medium text-gray-700">Date:</label>
+                  <input
+                    type="date"
+                    value={editDate}
+                    onChange={(e) => setEditDate(e.target.value)}
+                    className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
                 </div>
                 <button
                   onClick={() => {

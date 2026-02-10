@@ -474,7 +474,7 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
     "Inventory",
     "Prepaid Expenses",
     "Other Current Assets",
-    "Property Plant and Equipment",
+    "Property, Plant and Equipment",
     "Intangible Assets",
     "Goodwill",
     "Investment in Associate",
@@ -1570,7 +1570,7 @@ export const GroupCOAViewer: React.FC<GroupCOAViewerProps> = ({
                     <option value="Other Current Assets">Other Current Assets</option>
                   </optgroup>
                   <optgroup label="Non-Current Assets">
-                    <option value="Property Plant and Equipment">Property Plant and Equipment</option>
+                    <option value="Property, Plant and Equipment">Property, Plant and Equipment</option>
                     <option value="Intangible Assets">Intangible Assets</option>
                     <option value="Goodwill">Goodwill</option>
                     <option value="Investment in Associate">Investment in Associate</option>

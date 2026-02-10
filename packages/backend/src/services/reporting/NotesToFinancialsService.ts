@@ -16,6 +16,37 @@ interface NoteAccountDetail {
 }
 
 /**
+ * PPE sub-category (e.g., Computers, Furniture)
+ */
+interface PPESubCategory {
+  name: string;
+  costOpening: number;
+  costAdditions: number;
+  costClosing: number;
+  depOpening: number;
+  depCharge: number;
+  depClosing: number;
+  nbvCurrent: number;
+  nbvComparative: number;
+}
+
+/**
+ * PPE Movement Schedule
+ */
+export interface PPEMovementSchedule {
+  subCategories: PPESubCategory[];
+  totalCostOpening: number;
+  totalCostAdditions: number;
+  totalCostClosing: number;
+  totalDepOpening: number;
+  totalDepCharge: number;
+  totalDepClosing: number;
+  totalNbvCurrent: number;
+  totalNbvComparative: number;
+  depreciationNarrative: string;
+}
+
+/**
  * A single note section
  */
 interface NoteSection {
@@ -28,6 +59,8 @@ interface NoteSection {
   currentTotal: number;
   comparativeTotal?: number;
   variance?: number;
+  noteType?: "standard" | "movement-schedule";
+  movementSchedule?: PPEMovementSchedule;
 }
 
 /**
@@ -55,6 +88,7 @@ interface NoteDefinition {
   balanceSheetCategory?: string;
   narrative: string;
   isComputed?: boolean; // For computed equity items like RE, Net Income, CTA
+  isPPE?: boolean; // For PPE movement schedule note
 }
 
 /**
@@ -126,6 +160,7 @@ const NOTE_DEFINITIONS: NoteDefinition[] = [
     balanceSheetCategory: "Property, Plant and Equipment",
     narrative:
       "Property, plant and equipment are stated at historical cost less accumulated depreciation and any impairment losses. Historical cost includes expenditure directly attributable to the acquisition of the items. Depreciation is calculated using the straight-line method over the estimated useful lives of the assets.",
+    isPPE: true,
   },
   {
     title: "Intangible Assets",
@@ -421,9 +456,40 @@ export class NotesToFinancialsService {
         let accounts: NoteAccountDetail[] = [];
         let currentTotal = 0;
         let comparativeTotal: number | undefined;
+        let movementSchedule: PPEMovementSchedule | undefined;
 
-        // For Assets and Liabilities, use the standard method
-        if (noteDef.accountType === "Assets" || noteDef.accountType === "Liabilities") {
+        // PPE note gets special movement schedule treatment
+        if (noteDef.isPPE) {
+          // Generate the movement schedule
+          movementSchedule = await this.generatePPEMovementSchedule(request, currency);
+
+          // Also get standard accounts for backward compatibility
+          const categoryAccounts = await this.dimensionalBSService.getAccountsByCategory(
+            {
+              consolidationGroupId: request.consolidationGroupId,
+              companyId: request.companyId,
+              periodEnd: request.periodEnd,
+              comparativePeriodEnd: request.comparativePeriodEnd,
+            },
+            noteDef.accountType as "Assets" | "Liabilities",
+            noteDef.balanceSheetCategory!
+          );
+
+          accounts = categoryAccounts.map((acc) => ({
+            accountCode: acc.accountCode,
+            accountName: acc.accountName,
+            currentBalance: acc.currentBalance,
+            comparativeBalance: acc.comparativeBalance,
+            variance: acc.variance,
+          }));
+
+          // Use NBV totals from movement schedule as the note totals
+          currentTotal = movementSchedule.totalNbvCurrent;
+          comparativeTotal = request.comparativePeriodEnd
+            ? movementSchedule.totalNbvComparative
+            : undefined;
+        } else if (noteDef.accountType === "Assets" || noteDef.accountType === "Liabilities") {
+          // For Assets and Liabilities, use the standard method
           const categoryAccounts = await this.dimensionalBSService.getAccountsByCategory(
             {
               consolidationGroupId: request.consolidationGroupId,
@@ -510,6 +576,8 @@ export class NotesToFinancialsService {
           currentTotal,
           comparativeTotal,
           variance,
+          noteType: noteDef.isPPE ? "movement-schedule" : "standard",
+          movementSchedule,
         };
 
         notes.push(noteSection);
@@ -556,6 +624,454 @@ export class NotesToFinancialsService {
     console.log("=".repeat(80));
 
     return report;
+  }
+
+  /**
+   * Generate PPE Movement Schedule
+   * Splits PPE accounts into cost vs accumulated depreciation using normalBalance,
+   * then calculates movements between comparative (opening) and current (closing) periods.
+   * Handles FX translation for consolidation groups with multi-currency companies.
+   */
+  private async generatePPEMovementSchedule(
+    request: {
+      consolidationGroupId?: string;
+      companyId?: string;
+      periodEnd: string;
+      comparativePeriodEnd?: string;
+    },
+    consolidationCurrency: string
+  ): Promise<PPEMovementSchedule> {
+    console.log(`\n   🏗️ Generating PPE Movement Schedule...`);
+
+    const { PrismaClient } = await import("@prisma/client");
+    const prisma = new PrismaClient();
+
+    try {
+      // Helper to get period end date
+      const getPeriodEndDate = (period: string): string => {
+        const [year, month] = period.split("-");
+        return `${period}-${new Date(parseInt(year), parseInt(month), 0).getDate()}`;
+      };
+
+      const periodEndDate = getPeriodEndDate(request.periodEnd);
+      const comparativePeriodEndDate = request.comparativePeriodEnd
+        ? getPeriodEndDate(request.comparativePeriodEnd)
+        : null;
+
+      // Build list of companies with their functional currencies
+      interface CompanyInfo {
+        id: string;
+        functionalCurrency: string;
+      }
+      const companies: CompanyInfo[] = [];
+
+      if (request.consolidationGroupId) {
+        const group = await prisma.consolidationGroup.findUnique({
+          where: { id: request.consolidationGroupId },
+          include: {
+            parentCompany: true,
+            members: {
+              where: { memberStatus: "active" },
+              include: { company: true },
+            },
+          },
+        });
+        if (group) {
+          companies.push({
+            id: group.parentCompany.id,
+            functionalCurrency: group.parentCompany.functionalCurrency,
+          });
+          for (const m of group.members) {
+            companies.push({
+              id: m.company.id,
+              functionalCurrency: m.company.functionalCurrency,
+            });
+          }
+        }
+      } else if (request.companyId) {
+        const company = await prisma.company.findUnique({
+          where: { id: request.companyId },
+        });
+        if (company) {
+          companies.push({
+            id: company.id,
+            functionalCurrency: company.functionalCurrency,
+          });
+        }
+      }
+
+      if (companies.length === 0) {
+        return this.emptyPPESchedule();
+      }
+
+      // Get exchange rates for FX translation (closing rates for balance sheet items)
+      const getExchangeRates = async (period: string) => {
+        let queryPeriod = period;
+        if (/^\d{4}$/.test(period)) {
+          queryPeriod = `${period}-12`;
+        } else if (/^\d{4}-Q[1-4]$/.test(period)) {
+          const [year, qStr] = period.split("-");
+          const quarter = parseInt(qStr.substring(1));
+          queryPeriod = `${year}-${(quarter * 3).toString().padStart(2, "0")}`;
+        }
+        return prisma.globalExchangeRate.findMany({
+          where: {
+            period: queryPeriod,
+            rateType: "closing",
+            isActive: true,
+            OR: [
+              { fromCurrency: consolidationCurrency },
+              { toCurrency: consolidationCurrency },
+            ],
+          },
+        });
+      };
+
+      const closingRates = await getExchangeRates(request.periodEnd);
+      const comparativeClosingRates = request.comparativePeriodEnd
+        ? await getExchangeRates(request.comparativePeriodEnd)
+        : [];
+
+      // FX translation helper
+      const translateAmount = (
+        debit: number,
+        credit: number,
+        fromCurrency: string,
+        rates: any[]
+      ): { debit: number; credit: number } => {
+        if (fromCurrency === consolidationCurrency) {
+          return { debit, credit };
+        }
+        const rate = rates.find(
+          (r: any) =>
+            r.rateType === "closing" &&
+            ((r.fromCurrency === fromCurrency && r.toCurrency === consolidationCurrency) ||
+              (r.fromCurrency === consolidationCurrency && r.toCurrency === fromCurrency))
+        );
+        if (!rate) {
+          console.warn(`   ⚠️  Missing closing rate for ${fromCurrency}→${consolidationCurrency}, using 1.0`);
+          return { debit, credit };
+        }
+        const fx = rate.fromCurrency === fromCurrency
+          ? Number(rate.exchangeRate)
+          : 1 / Number(rate.exchangeRate);
+        return { debit: debit * fx, credit: credit * fx };
+      };
+
+      // Accumulator: accountCode -> { normalBalance, currentDebit, currentCredit, compDebit, compCredit }
+      interface PPERawAccount {
+        accountCode: string;
+        accountName: string;
+        normalBalance: string;
+        currentDebit: number;
+        currentCredit: number;
+        comparativeDebit: number;
+        comparativeCredit: number;
+      }
+
+      const accountMap = new Map<string, PPERawAccount>();
+
+      // Query each company and translate to consolidation currency
+      for (const company of companies) {
+        // Current period
+        const currentQuery = `
+          SELECT
+            a."accountCode",
+            a."accountName",
+            a."normalBalance",
+            SUM(COALESCE(tl."debitAmountFunctional", 0))::TEXT as total_debit,
+            SUM(COALESCE(tl."creditAmountFunctional", 0))::TEXT as total_credit
+          FROM accounts a
+          JOIN transaction_lines tl ON tl."accountId" = a.id
+          JOIN financial_transactions ft ON tl."transactionId" = ft.id
+          WHERE ft."companyId" = '${company.id}'
+            AND ft."transactionDate" <= '${periodEndDate}'
+            AND ft."isPosted" = true
+            AND ft."status" = 'POSTED'
+            AND a."accountType" IN ('Assets', 'Asset')
+            AND a."isIntercompany" = false
+            AND a."balanceSheetCategory" IN ('Property, Plant and Equipment', 'Property Plant and Equipment')
+          GROUP BY a."accountCode", a."accountName", a."normalBalance"
+        `;
+
+        const currentResults: Array<{
+          accountCode: string;
+          accountName: string;
+          normalBalance: string;
+          total_debit: string;
+          total_credit: string;
+        }> = await prisma.$queryRawUnsafe(currentQuery);
+
+        for (const row of currentResults) {
+          const rawDebit = parseFloat(row.total_debit) || 0;
+          const rawCredit = parseFloat(row.total_credit) || 0;
+          const translated = translateAmount(rawDebit, rawCredit, company.functionalCurrency, closingRates);
+
+          const existing = accountMap.get(row.accountCode);
+          if (existing) {
+            existing.currentDebit += translated.debit;
+            existing.currentCredit += translated.credit;
+          } else {
+            accountMap.set(row.accountCode, {
+              accountCode: row.accountCode,
+              accountName: row.accountName,
+              normalBalance: row.normalBalance,
+              currentDebit: translated.debit,
+              currentCredit: translated.credit,
+              comparativeDebit: 0,
+              comparativeCredit: 0,
+            });
+          }
+        }
+
+        // Comparative period
+        if (comparativePeriodEndDate) {
+          const comparativeQuery = `
+            SELECT
+              a."accountCode",
+              a."accountName",
+              a."normalBalance",
+              SUM(COALESCE(tl."debitAmountFunctional", 0))::TEXT as total_debit,
+              SUM(COALESCE(tl."creditAmountFunctional", 0))::TEXT as total_credit
+            FROM accounts a
+            JOIN transaction_lines tl ON tl."accountId" = a.id
+            JOIN financial_transactions ft ON tl."transactionId" = ft.id
+            WHERE ft."companyId" = '${company.id}'
+              AND ft."transactionDate" <= '${comparativePeriodEndDate}'
+              AND ft."isPosted" = true
+              AND ft."status" = 'POSTED'
+              AND a."accountType" IN ('Assets', 'Asset')
+              AND a."isIntercompany" = false
+              AND a."balanceSheetCategory" IN ('Property, Plant and Equipment', 'Property Plant and Equipment')
+            GROUP BY a."accountCode", a."accountName", a."normalBalance"
+          `;
+
+          const comparativeResults: Array<{
+            accountCode: string;
+            accountName: string;
+            normalBalance: string;
+            total_debit: string;
+            total_credit: string;
+          }> = await prisma.$queryRawUnsafe(comparativeQuery);
+
+          for (const row of comparativeResults) {
+            const rawDebit = parseFloat(row.total_debit) || 0;
+            const rawCredit = parseFloat(row.total_credit) || 0;
+            const translated = translateAmount(rawDebit, rawCredit, company.functionalCurrency, comparativeClosingRates);
+
+            const existing = accountMap.get(row.accountCode);
+            if (existing) {
+              existing.comparativeDebit += translated.debit;
+              existing.comparativeCredit += translated.credit;
+            } else {
+              accountMap.set(row.accountCode, {
+                accountCode: row.accountCode,
+                accountName: row.accountName,
+                normalBalance: row.normalBalance,
+                currentDebit: 0,
+                currentCredit: 0,
+                comparativeDebit: translated.debit,
+                comparativeCredit: translated.credit,
+              });
+            }
+          }
+        }
+      }
+
+      console.log(`      Total PPE accounts found (consolidated): ${accountMap.size}`);
+
+      // Detect accumulated depreciation accounts by name pattern
+      // (can't rely on normalBalance since DB often stores "debit" for all Asset-type accounts)
+      const isAccumDepAccount = (name: string): boolean => {
+        return /^accum(?:ulated)?\s*dep(?:reciation|\.?)?/i.test(name) ||
+          /^a\/d\s/i.test(name) ||
+          /^dep(?:reciation|\.?)?\s*[-–—:]/i.test(name) ||
+          /^prov(?:ision)?\s+(?:for\s+)?dep(?:reciation|\.?)?/i.test(name);
+      };
+
+      // Calculate net balances and separate cost vs accum dep
+      interface PPEAccountData {
+        accountCode: string;
+        accountName: string;
+        normalBalance: string;
+        currentBalance: number;
+        comparativeBalance: number;
+      }
+
+      const costAccounts: PPEAccountData[] = [];
+      const depAccounts: PPEAccountData[] = [];
+
+      for (const [, raw] of accountMap) {
+        const isDep = isAccumDepAccount(raw.accountName);
+
+        // For accum dep accounts: balance should be positive (credit - debit),
+        // regardless of what normalBalance says in DB.
+        // For cost accounts: balance = debit - credit (positive for normal assets).
+        let currentBalance: number;
+        let comparativeBalance: number;
+
+        if (isDep) {
+          // Accum dep is a contra-asset: credits > debits, we want positive depreciation amounts
+          currentBalance = raw.currentCredit - raw.currentDebit;
+          comparativeBalance = raw.comparativeCredit - raw.comparativeDebit;
+        } else {
+          // Cost accounts: normal debit balance
+          currentBalance = raw.currentDebit - raw.currentCredit;
+          comparativeBalance = raw.comparativeDebit - raw.comparativeCredit;
+        }
+
+        const acc: PPEAccountData = {
+          accountCode: raw.accountCode,
+          accountName: raw.accountName,
+          normalBalance: raw.normalBalance,
+          currentBalance,
+          comparativeBalance,
+        };
+
+        if (isDep) {
+          depAccounts.push(acc);
+        } else {
+          costAccounts.push(acc);
+        }
+      }
+
+      console.log(`      Cost accounts: ${costAccounts.length}, Depreciation accounts: ${depAccounts.length}`);
+
+      // Strip common prefixes from accum dep account names to extract the asset type
+      // Handles formats like: "Accumulated Depreciation Computers", "Accum Dep - Furniture",
+      // "A/D - Office Equipment", "Depreciation - Vehicles"
+      const stripDepPrefix = (name: string): string => {
+        const prefixes = [
+          /^accum(?:ulated)?\s*dep(?:reciation|\.?)?\s*[-–—:]?\s*/i,
+          /^a\/d\s*[-–—:]?\s*/i,
+          /^dep(?:reciation|\.?)?\s*[-–—:]\s*/i,
+          /^prov(?:ision)?\s+(?:for\s+)?dep(?:reciation|\.?)?\s*[-–—:]?\s*/i,
+        ];
+        for (const prefix of prefixes) {
+          const stripped = name.replace(prefix, "").trim();
+          if (stripped !== name && stripped.length > 0) return stripped;
+        }
+        return name;
+      };
+
+      // Build sub-categories by matching cost accounts to their depreciation accounts
+      const subCategories: PPESubCategory[] = [];
+
+      // Create a lookup of stripped dep names -> dep account data (may have multiple)
+      const depByStrippedName = new Map<string, PPEAccountData[]>();
+      for (const dep of depAccounts) {
+        const stripped = stripDepPrefix(dep.accountName).toLowerCase();
+        const existing = depByStrippedName.get(stripped) || [];
+        existing.push(dep);
+        depByStrippedName.set(stripped, existing);
+      }
+
+      const matchedDepCodes = new Set<string>();
+
+      for (const cost of costAccounts) {
+        const costNameLower = cost.accountName.toLowerCase();
+
+        // Try to find a matching depreciation account
+        let matchedDeps: PPEAccountData[] = [];
+        const depMatch = depByStrippedName.get(costNameLower);
+        if (depMatch) {
+          matchedDeps = depMatch;
+          depMatch.forEach(d => matchedDepCodes.add(d.accountCode));
+        }
+
+        // Sum depreciation for this sub-category
+        const depCurrent = matchedDeps.reduce((sum, d) => sum + d.currentBalance, 0);
+        const depComparative = matchedDeps.reduce((sum, d) => sum + d.comparativeBalance, 0);
+
+        subCategories.push({
+          name: cost.accountName,
+          costOpening: cost.comparativeBalance,
+          costAdditions: cost.currentBalance - cost.comparativeBalance,
+          costClosing: cost.currentBalance,
+          depOpening: depComparative,
+          depCharge: depCurrent - depComparative,
+          depClosing: depCurrent,
+          nbvCurrent: cost.currentBalance - depCurrent,
+          nbvComparative: cost.comparativeBalance - depComparative,
+        });
+      }
+
+      // Handle unmatched depreciation accounts
+      const unmatchedDeps = depAccounts.filter(d => !matchedDepCodes.has(d.accountCode));
+      if (unmatchedDeps.length > 0) {
+        const depCurrent = unmatchedDeps.reduce((sum, d) => sum + d.currentBalance, 0);
+        const depComparative = unmatchedDeps.reduce((sum, d) => sum + d.comparativeBalance, 0);
+
+        subCategories.push({
+          name: "Other",
+          costOpening: 0,
+          costAdditions: 0,
+          costClosing: 0,
+          depOpening: depComparative,
+          depCharge: depCurrent - depComparative,
+          depClosing: depCurrent,
+          nbvCurrent: -depCurrent,
+          nbvComparative: -depComparative,
+        });
+      }
+
+      // Sort sub-categories by name
+      subCategories.sort((a, b) => a.name.localeCompare(b.name));
+
+      // Calculate totals
+      const totalCostOpening = subCategories.reduce((s, c) => s + c.costOpening, 0);
+      const totalCostAdditions = subCategories.reduce((s, c) => s + c.costAdditions, 0);
+      const totalCostClosing = subCategories.reduce((s, c) => s + c.costClosing, 0);
+      const totalDepOpening = subCategories.reduce((s, c) => s + c.depOpening, 0);
+      const totalDepCharge = subCategories.reduce((s, c) => s + c.depCharge, 0);
+      const totalDepClosing = subCategories.reduce((s, c) => s + c.depClosing, 0);
+      const totalNbvCurrent = subCategories.reduce((s, c) => s + c.nbvCurrent, 0);
+      const totalNbvComparative = subCategories.reduce((s, c) => s + c.nbvComparative, 0);
+
+      // Format currency for narrative
+      const formatCurr = (amount: number): string => {
+        return new Intl.NumberFormat("en-US", {
+          style: "currency",
+          currency: consolidationCurrency,
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }).format(Math.abs(amount));
+      };
+
+      const depreciationNarrative = `Total depreciation of ${formatCurr(totalDepCharge)} (${request.comparativePeriodEnd ? `comparative: ${formatCurr(totalDepOpening)}` : "no comparative period"}) has been charged to the statement of profit or loss during the period.`;
+
+      console.log(`      PPE Schedule: ${subCategories.length} sub-categories, NBV: ${totalNbvCurrent.toFixed(2)}`);
+
+      return {
+        subCategories,
+        totalCostOpening,
+        totalCostAdditions,
+        totalCostClosing,
+        totalDepOpening,
+        totalDepCharge,
+        totalDepClosing,
+        totalNbvCurrent,
+        totalNbvComparative,
+        depreciationNarrative,
+      };
+    } finally {
+      await prisma.$disconnect();
+    }
+  }
+
+  private emptyPPESchedule(): PPEMovementSchedule {
+    return {
+      subCategories: [],
+      totalCostOpening: 0,
+      totalCostAdditions: 0,
+      totalCostClosing: 0,
+      totalDepOpening: 0,
+      totalDepCharge: 0,
+      totalDepClosing: 0,
+      totalNbvCurrent: 0,
+      totalNbvComparative: 0,
+      depreciationNarrative: "",
+    };
   }
 
   /**

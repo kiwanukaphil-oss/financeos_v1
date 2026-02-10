@@ -169,7 +169,7 @@ const ChartOfAccounts = () => {
       "Other Current Assets"
     ],
     "Non-Current Assets": [
-      "Property Plant and Equipment",
+      "Property, Plant and Equipment",
       "Intangible Assets",
       "Goodwill",
       "Investment in Associate",

@@ -22,6 +22,31 @@ interface NoteAccountDetail {
   variance?: number;
 }
 
+interface PPESubCategory {
+  name: string;
+  costOpening: number;
+  costAdditions: number;
+  costClosing: number;
+  depOpening: number;
+  depCharge: number;
+  depClosing: number;
+  nbvCurrent: number;
+  nbvComparative: number;
+}
+
+interface PPEMovementSchedule {
+  subCategories: PPESubCategory[];
+  totalCostOpening: number;
+  totalCostAdditions: number;
+  totalCostClosing: number;
+  totalDepOpening: number;
+  totalDepCharge: number;
+  totalDepClosing: number;
+  totalNbvCurrent: number;
+  totalNbvComparative: number;
+  depreciationNarrative: string;
+}
+
 interface NoteSection {
   noteNumber: number;
   title: string;
@@ -32,6 +57,8 @@ interface NoteSection {
   currentTotal: number;
   comparativeTotal?: number;
   variance?: number;
+  noteType?: "standard" | "movement-schedule";
+  movementSchedule?: PPEMovementSchedule;
 }
 
 interface NotesToFinancialsReport {
@@ -183,33 +210,68 @@ export const NotesToFinancialsViewer: React.FC<NotesToFinancialsViewerProps> = (
         wsData.push([note.narrative]);
         wsData.push([]);
 
-        // Column headers
-        const headers = ["Account Code", "Account Name", "Current"];
-        if (hasComparative) {
-          headers.push("Comparative", "Variance");
-        }
-        wsData.push(headers);
+        // PPE Movement Schedule format
+        if (note.noteType === "movement-schedule" && note.movementSchedule) {
+          const ms = note.movementSchedule;
+          const cats = ms.subCategories;
+          const catNames = cats.map((c) => c.name);
 
-        // Account rows
-        for (const account of note.accounts) {
-          const row = [
-            account.accountCode,
-            account.accountName,
-            account.currentBalance,
-          ];
-          if (hasComparative) {
-            row.push(account.comparativeBalance || 0, account.variance || 0);
+          // Header row: blank + sub-category names + Total
+          wsData.push(["", ...catNames, "Total"]);
+
+          // Cost section
+          wsData.push(["COST"]);
+          wsData.push(["Opening balance", ...cats.map((c) => c.costOpening), ms.totalCostOpening]);
+          wsData.push(["Additions", ...cats.map((c) => c.costAdditions), ms.totalCostAdditions]);
+          wsData.push(["Closing balance", ...cats.map((c) => c.costClosing), ms.totalCostClosing]);
+          wsData.push([]);
+
+          // Accumulated Depreciation section
+          wsData.push(["ACCUMULATED DEPRECIATION"]);
+          wsData.push(["Opening balance", ...cats.map((c) => c.depOpening), ms.totalDepOpening]);
+          wsData.push(["Depreciation expense", ...cats.map((c) => c.depCharge), ms.totalDepCharge]);
+          wsData.push(["Closing balance", ...cats.map((c) => c.depClosing), ms.totalDepClosing]);
+          wsData.push([]);
+
+          // Net Book Value section
+          wsData.push(["NET BOOK VALUE"]);
+          wsData.push(["Current period", ...cats.map((c) => c.nbvCurrent), ms.totalNbvCurrent]);
+          wsData.push(["Comparative period", ...cats.map((c) => c.nbvComparative), ms.totalNbvComparative]);
+          wsData.push([]);
+
+          if (ms.depreciationNarrative) {
+            wsData.push([ms.depreciationNarrative]);
           }
-          wsData.push(row);
-        }
+          wsData.push([]);
+        } else {
+          // Standard account table format
+          const headers = ["Account Code", "Account Name", "Current"];
+          if (hasComparative) {
+            headers.push("Comparative", "Variance");
+          }
+          wsData.push(headers);
 
-        // Total row
-        const totalRow = ["", "TOTAL", note.currentTotal];
-        if (hasComparative) {
-          totalRow.push(note.comparativeTotal || 0, note.variance || 0);
+          // Account rows
+          for (const account of note.accounts) {
+            const row = [
+              account.accountCode,
+              account.accountName,
+              account.currentBalance,
+            ];
+            if (hasComparative) {
+              row.push(account.comparativeBalance || 0, account.variance || 0);
+            }
+            wsData.push(row);
+          }
+
+          // Total row
+          const totalRow = ["", "TOTAL", note.currentTotal];
+          if (hasComparative) {
+            totalRow.push(note.comparativeTotal || 0, note.variance || 0);
+          }
+          wsData.push(totalRow);
+          wsData.push([]);
         }
-        wsData.push(totalRow);
-        wsData.push([]);
       }
     };
 
@@ -290,6 +352,85 @@ export const NotesToFinancialsViewer: React.FC<NotesToFinancialsViewerProps> = (
     variance: "w-[140px]",
   };
 
+  const renderPPEMovementSchedule = (schedule: PPEMovementSchedule) => {
+    const cats = schedule.subCategories;
+    if (cats.length === 0) {
+      return <p className="text-sm text-gray-500 italic">No PPE accounts found.</p>;
+    }
+
+    const renderRow = (label: string, getValue: (c: PPESubCategory) => number, total: number, bold?: boolean) => (
+      <tr className={bold ? "font-semibold bg-gray-50" : "hover:bg-gray-50"}>
+        <td className={`px-3 py-1.5 text-sm ${bold ? "font-semibold" : ""}`}>{label}</td>
+        {cats.map((cat, idx) => (
+          <td key={idx} className="px-3 py-1.5 text-sm text-right font-mono">
+            {formatCurrency(getValue(cat))}
+          </td>
+        ))}
+        <td className="px-3 py-1.5 text-sm text-right font-mono font-semibold">
+          {formatCurrency(total)}
+        </td>
+      </tr>
+    );
+
+    return (
+      <div className="space-y-1">
+        <table className="w-full border-collapse">
+          <thead>
+            <tr className="bg-gray-100 border-b-2 border-gray-300">
+              <th className="px-3 py-2 text-left text-sm font-semibold text-gray-700 w-[200px]"></th>
+              {cats.map((cat, idx) => (
+                <th key={idx} className="px-3 py-2 text-right text-sm font-semibold text-gray-700">
+                  {cat.name}
+                </th>
+              ))}
+              <th className="px-3 py-2 text-right text-sm font-semibold text-gray-700">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {/* Cost Section */}
+            <tr className="bg-blue-50 border-b border-blue-200">
+              <td colSpan={cats.length + 2} className="px-3 py-1.5 text-sm font-bold text-blue-800">
+                Cost
+              </td>
+            </tr>
+            {renderRow("Opening balance", c => c.costOpening, schedule.totalCostOpening)}
+            {renderRow("Additions", c => c.costAdditions, schedule.totalCostAdditions)}
+            {renderRow("Closing balance", c => c.costClosing, schedule.totalCostClosing, true)}
+
+            {/* Spacer row */}
+            <tr><td colSpan={cats.length + 2} className="py-1"></td></tr>
+
+            {/* Accumulated Depreciation Section */}
+            <tr className="bg-orange-50 border-b border-orange-200">
+              <td colSpan={cats.length + 2} className="px-3 py-1.5 text-sm font-bold text-orange-800">
+                Accumulated Depreciation
+              </td>
+            </tr>
+            {renderRow("Opening balance", c => c.depOpening, schedule.totalDepOpening)}
+            {renderRow("Depreciation expense", c => c.depCharge, schedule.totalDepCharge)}
+            {renderRow("Closing balance", c => c.depClosing, schedule.totalDepClosing, true)}
+
+            {/* Spacer row */}
+            <tr><td colSpan={cats.length + 2} className="py-1"></td></tr>
+
+            {/* Net Book Value Section */}
+            <tr className="bg-green-50 border-b border-green-200">
+              <td colSpan={cats.length + 2} className="px-3 py-1.5 text-sm font-bold text-green-800">
+                Net Book Value
+              </td>
+            </tr>
+            {renderRow("Current period", c => c.nbvCurrent, schedule.totalNbvCurrent, true)}
+            {renderRow("Comparative period", c => c.nbvComparative, schedule.totalNbvComparative)}
+          </tbody>
+        </table>
+
+        {schedule.depreciationNarrative && (
+          <p className="text-sm text-gray-600 mt-3 italic">{schedule.depreciationNarrative}</p>
+        )}
+      </div>
+    );
+  };
+
   const renderNoteSection = (note: NoteSection) => {
     const isExpanded = expandedNotes.has(note.noteNumber);
 
@@ -326,8 +467,10 @@ export const NotesToFinancialsViewer: React.FC<NotesToFinancialsViewerProps> = (
             {/* Narrative */}
             <p className="text-sm text-gray-600 mb-3 italic">{note.narrative}</p>
 
-            {/* Accounts Table */}
-            {note.accounts.length > 0 ? (
+            {/* PPE Movement Schedule */}
+            {note.noteType === "movement-schedule" && note.movementSchedule ? (
+              renderPPEMovementSchedule(note.movementSchedule)
+            ) : note.accounts.length > 0 ? (
               <table className="w-full table-fixed border-collapse">
                 <thead>
                   <tr className="bg-gray-50 border-b">
