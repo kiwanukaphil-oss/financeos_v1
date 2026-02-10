@@ -252,7 +252,8 @@ const NOTE_DEFINITIONS: NoteDefinition[] = [
     accountType: "Liabilities",
     balanceSheetCategory: "Deferred Revenue",
     narrative:
-      "Deferred revenue represents amounts received from customers for goods or services to be delivered in future periods.",
+      "Deferred revenue represents amounts received from customers for goods or services to be delivered in future periods. Where accounts receivable carry a credit balance, the amount is reclassified as deferred revenue in the statement of financial position.",
+    isComputed: true,
   },
   {
     title: "Tax Payable",
@@ -489,30 +490,61 @@ export class NotesToFinancialsService {
             ? movementSchedule.totalNbvComparative
             : undefined;
         } else if (noteDef.accountType === "Assets" || noteDef.accountType === "Liabilities") {
-          // For Assets and Liabilities, use the standard method
-          const categoryAccounts = await this.dimensionalBSService.getAccountsByCategory(
-            {
-              consolidationGroupId: request.consolidationGroupId,
-              companyId: request.companyId,
-              periodEnd: request.periodEnd,
-              comparativePeriodEnd: request.comparativePeriodEnd,
-            },
-            noteDef.accountType,
-            noteDef.balanceSheetCategory!
-          );
+          if (noteDef.isComputed) {
+            // For computed liability/asset notes (e.g., Deferred Revenue reclassified from A/R),
+            // extract from the dimensional BS report data rather than querying DB accounts
+            const sectionsToSearch = [
+              dimensionalBS.sections.currentAssets,
+              dimensionalBS.sections.nonCurrentAssets,
+              dimensionalBS.sections.currentLiabilities,
+              dimensionalBS.sections.nonCurrentLiabilities,
+            ];
 
-          accounts = categoryAccounts.map((acc) => ({
-            accountCode: acc.accountCode,
-            accountName: acc.accountName,
-            currentBalance: acc.currentBalance,
-            comparativeBalance: acc.comparativeBalance,
-            variance: acc.variance,
-          }));
+            for (const section of sectionsToSearch) {
+              const matchingItem = section.lineItems.find(
+                (item: any) => item.categoryValue === noteDef.balanceSheetCategory
+              );
+              if (matchingItem) {
+                accounts = [{
+                  accountCode: "COMPUTED",
+                  accountName: noteDef.title,
+                  currentBalance: matchingItem.currentAmount || 0,
+                  comparativeBalance: matchingItem.comparativeAmount,
+                  variance: matchingItem.comparativeAmount !== undefined
+                    ? (matchingItem.currentAmount || 0) - matchingItem.comparativeAmount
+                    : undefined,
+                }];
+                currentTotal = matchingItem.currentAmount || 0;
+                comparativeTotal = matchingItem.comparativeAmount;
+                break;
+              }
+            }
+          } else {
+            // For Assets and Liabilities, use the standard method
+            const categoryAccounts = await this.dimensionalBSService.getAccountsByCategory(
+              {
+                consolidationGroupId: request.consolidationGroupId,
+                companyId: request.companyId,
+                periodEnd: request.periodEnd,
+                comparativePeriodEnd: request.comparativePeriodEnd,
+              },
+              noteDef.accountType,
+              noteDef.balanceSheetCategory!
+            );
 
-          currentTotal = accounts.reduce((sum, acc) => sum + acc.currentBalance, 0);
-          comparativeTotal = request.comparativePeriodEnd
-            ? accounts.reduce((sum, acc) => sum + (acc.comparativeBalance || 0), 0)
-            : undefined;
+            accounts = categoryAccounts.map((acc) => ({
+              accountCode: acc.accountCode,
+              accountName: acc.accountName,
+              currentBalance: acc.currentBalance,
+              comparativeBalance: acc.comparativeBalance,
+              variance: acc.variance,
+            }));
+
+            currentTotal = accounts.reduce((sum, acc) => sum + acc.currentBalance, 0);
+            comparativeTotal = request.comparativePeriodEnd
+              ? accounts.reduce((sum, acc) => sum + (acc.comparativeBalance || 0), 0)
+              : undefined;
+          }
         } else if (noteDef.accountType === "Equity") {
           // For computed equity items, extract from the dimensional BS report
           if (noteDef.isComputed) {

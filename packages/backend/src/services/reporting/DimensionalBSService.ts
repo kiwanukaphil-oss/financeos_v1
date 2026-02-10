@@ -748,6 +748,43 @@ export class DimensionalBSService {
       a.categoryValue.localeCompare(b.categoryValue)
     );
 
+    // Deferred Revenue Reclassification:
+    // If Trade Receivables has a credit balance (negative for an asset),
+    // reclassify the credit portion as "Deferred Revenue" under Current Liabilities.
+    // This mirrors the logic in ConsolidatedTrialBalanceService.computeDeferredRevenueFromAR().
+    const tradeReceivables = currentAssetsLineItems.find(
+      (item) => item.categoryValue === "Trade Receivables"
+    );
+    if (tradeReceivables && tradeReceivables.currentAmount < -0.01) {
+      const creditAmount = Math.abs(tradeReceivables.currentAmount);
+      console.log(`\n   🔄 Deferred Revenue Reclassification:`);
+      console.log(`      Trade Receivables has credit balance: ${tradeReceivables.currentAmount.toFixed(2)}`);
+      console.log(`      Reclassifying ${creditAmount.toFixed(2)} to Deferred Revenue (Current Liabilities)`);
+
+      // Zero out Trade Receivables
+      const reclassifiedBreakdown = tradeReceivables.companyBreakdown.map((b) => ({
+        ...b,
+        translatedAmount: Math.abs(b.translatedAmount),
+      }));
+      tradeReceivables.currentAmount = 0;
+      tradeReceivables.companyBreakdown = [];
+
+      // Add to Deferred Revenue in current liabilities
+      const existingDR = currentLiabilitiesLineItems.find(
+        (item) => item.categoryValue === "Deferred Revenue"
+      );
+      if (existingDR) {
+        existingDR.currentAmount += creditAmount;
+        existingDR.companyBreakdown.push(...reclassifiedBreakdown);
+      } else {
+        currentLiabilitiesLineItems.push({
+          categoryValue: "Deferred Revenue",
+          currentAmount: creditAmount,
+          companyBreakdown: reclassifiedBreakdown,
+        });
+      }
+    }
+
     // Compute consolidated retained earnings and add to equity
     // Uses Group RE Ledger (same as Trial Balance) to ensure consistency
     console.log(`\n   💰 Computing Consolidated Retained Earnings from Ledger...`);
