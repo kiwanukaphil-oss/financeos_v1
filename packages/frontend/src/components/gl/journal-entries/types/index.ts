@@ -57,6 +57,8 @@ export interface Account {
   accountName: string;
   accountType: string;
   normalBalance: string;
+  defaultExpenseFunction?: string;
+  defaultRevenueType?: string;
 }
 
 export interface StatusConfig {

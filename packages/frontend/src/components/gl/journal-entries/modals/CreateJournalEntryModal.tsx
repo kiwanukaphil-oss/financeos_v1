@@ -6,6 +6,7 @@ import { X, Plus, Trash2, Check } from "lucide-react";
 import { API_URL, getAuthHeaders } from "../../../../services/api";
 import { formatCurrency } from "../../../../utils/currencyUtils";
 import { Account, JournalLine } from "../types";
+import { EXPENSE_FUNCTION_OPTIONS, useDimensionValues } from "../../../../hooks/useDimensions";
 import { API_BASE, parseAmount, formatAmountInput } from "../utils";
 import { AccountSelector } from "../components/AccountSelector";
 import { EntitySelector } from "../components/EntitySelector";
@@ -40,6 +41,14 @@ export const CreateJournalEntryModal: React.FC<
   const [error, setError] = useState<string | null>(null);
   const [createdEntryId, setCreatedEntryId] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<any[]>([]);
+
+  // Fetch revenue type dimension values for this company
+  const { values: revenueTypeValues } = useDimensionValues(companyId, "revenueType");
+
+  // Look up account details for a line
+  const getAccountForLine = (line: JournalLine): Account | undefined => {
+    return accounts.find((a) => a.id === line.accountId);
+  };
 
   // Fetch next reference number when date changes or on mount
   useEffect(() => {
@@ -90,6 +99,24 @@ export const CreateJournalEntryModal: React.FC<
   ) => {
     const newLines = [...lines];
     newLines[index] = { ...newLines[index], [field]: value };
+
+    // Auto-populate dimension defaults when account is selected
+    if (field === "accountId" && value) {
+      const account = accounts.find((a) => a.id === value);
+      if (account) {
+        if (account.accountType === "Expense" && account.defaultExpenseFunction) {
+          newLines[index].expenseFunction = account.defaultExpenseFunction;
+        } else {
+          newLines[index].expenseFunction = undefined;
+        }
+        if (account.accountType === "Revenue" && account.defaultRevenueType) {
+          newLines[index].revenueType = account.defaultRevenueType;
+        } else {
+          newLines[index].revenueType = undefined;
+        }
+      }
+    }
+
     setLines(newLines);
   };
 
@@ -333,74 +360,135 @@ export const CreateJournalEntryModal: React.FC<
                   </tr>
                 </thead>
                 <tbody className="bg-white divide-y divide-gray-200">
-                  {lines.map((line, index) => (
-                    <tr key={index}>
-                      <td className="px-3 py-2">
-                        <AccountSelector
-                          accounts={accounts}
-                          value={line.accountId}
-                          onChange={(accountId) =>
-                            updateLine(index, "accountId", accountId)
-                          }
-                          placeholder="Type to search accounts..."
-                        />
-                      </td>
-                      <td className="px-3 py-2">
-                        <EntitySelector
-                          entities={entities}
-                          value={line.entityId}
-                          onChange={(entityId) =>
-                            updateLine(index, "entityId", entityId)
-                          }
-                          placeholder="Select entity..."
-                        />
-                      </td>
-                      <td className="px-3 py-2">
-                        <input
-                          type="text"
-                          value={line.description}
-                          onChange={(e) =>
-                            updateLine(index, "description", e.target.value)
-                          }
-                          className="w-full px-2 py-1 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          placeholder="Line description"
-                        />
-                      </td>
-                      <td className="px-3 py-2">
-                        <input
-                          type="text"
-                          value={line.debit as string}
-                          onChange={(e) => {
-                            const formatted = formatAmountInput(e.target.value);
-                            updateLine(index, "debit", formatted);
-                          }}
-                          className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          placeholder="0.00"
-                        />
-                      </td>
-                      <td className="px-3 py-2">
-                        <input
-                          type="text"
-                          value={line.credit as string}
-                          onChange={(e) => {
-                            const formatted = formatAmountInput(e.target.value);
-                            updateLine(index, "credit", formatted);
-                          }}
-                          className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          placeholder="0.00"
-                        />
-                      </td>
-                      <td className="px-3 py-2 text-center">
-                        <button
-                          onClick={() => removeLine(index)}
-                          disabled={lines.length <= 2}
-                          className="text-red-600 hover:text-red-800 disabled:opacity-30 disabled:cursor-not-allowed"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {lines.map((line, index) => {
+                    const lineAccount = getAccountForLine(line);
+                    const isExpense = lineAccount?.accountType === "Expense";
+                    const isRevenue = lineAccount?.accountType === "Revenue";
+                    const showDimensions = isExpense || isRevenue;
+
+                    return (
+                      <React.Fragment key={index}>
+                        <tr>
+                          <td className="px-3 py-2">
+                            <AccountSelector
+                              accounts={accounts}
+                              value={line.accountId}
+                              onChange={(accountId) =>
+                                updateLine(index, "accountId", accountId)
+                              }
+                              placeholder="Type to search accounts..."
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            <EntitySelector
+                              entities={entities}
+                              value={line.entityId}
+                              onChange={(entityId) =>
+                                updateLine(index, "entityId", entityId)
+                              }
+                              placeholder="Select entity..."
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            <input
+                              type="text"
+                              value={line.description}
+                              onChange={(e) =>
+                                updateLine(index, "description", e.target.value)
+                              }
+                              className="w-full px-2 py-1 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              placeholder="Line description"
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            <input
+                              type="text"
+                              value={line.debit as string}
+                              onChange={(e) => {
+                                const formatted = formatAmountInput(e.target.value);
+                                updateLine(index, "debit", formatted);
+                              }}
+                              className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              placeholder="0.00"
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            <input
+                              type="text"
+                              value={line.credit as string}
+                              onChange={(e) => {
+                                const formatted = formatAmountInput(e.target.value);
+                                updateLine(index, "credit", formatted);
+                              }}
+                              className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              placeholder="0.00"
+                            />
+                          </td>
+                          <td className="px-3 py-2 text-center">
+                            <button
+                              onClick={() => removeLine(index)}
+                              disabled={lines.length <= 2}
+                              className="text-red-600 hover:text-red-800 disabled:opacity-30 disabled:cursor-not-allowed"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </td>
+                        </tr>
+                        {showDimensions && (
+                          <tr className="bg-gray-50">
+                            <td colSpan={6} className="px-3 py-1.5">
+                              <div className="flex items-center gap-3 pl-2">
+                                {isExpense && (
+                                  <div className="flex items-center gap-1.5">
+                                    <label className="text-xs font-medium text-gray-500 whitespace-nowrap">
+                                      Expense Function:
+                                    </label>
+                                    <select
+                                      value={line.expenseFunction || ""}
+                                      onChange={(e) =>
+                                        updateLine(index, "expenseFunction", e.target.value || undefined)
+                                      }
+                                      className="px-2 py-0.5 border border-gray-300 rounded text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 bg-white"
+                                    >
+                                      <option value="">-- Select --</option>
+                                      {EXPENSE_FUNCTION_OPTIONS.map((opt) => (
+                                        <option key={opt.value} value={opt.value}>
+                                          {opt.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                )}
+                                {isRevenue && (
+                                  <div className="flex items-center gap-1.5">
+                                    <label className="text-xs font-medium text-gray-500 whitespace-nowrap">
+                                      Revenue Type:
+                                    </label>
+                                    <select
+                                      value={line.revenueType || ""}
+                                      onChange={(e) =>
+                                        updateLine(index, "revenueType", e.target.value || undefined)
+                                      }
+                                      className="px-2 py-0.5 border border-gray-300 rounded text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 bg-white"
+                                    >
+                                      <option value="">-- Select --</option>
+                                      {revenueTypeValues
+                                        .filter((v) => v.isActive)
+                                        .map((v) => (
+                                          <option key={v.id} value={v.value}>
+                                            {v.value}
+                                          </option>
+                                        ))}
+                                    </select>
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
                 </tbody>
                 <tfoot className="bg-gray-50">
                   <tr>
