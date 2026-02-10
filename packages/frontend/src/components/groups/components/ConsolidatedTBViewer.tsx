@@ -176,6 +176,11 @@ export const ConsolidatedTBViewer: React.FC<ConsolidatedTBViewerProps> = ({
       groups[type].push(account);
     });
 
+    // Sort accounts by account code within each group
+    for (const type of Object.keys(groups)) {
+      groups[type].sort((a, b) => a.accountCode.localeCompare(b.accountCode));
+    }
+
     return groups;
   };
 

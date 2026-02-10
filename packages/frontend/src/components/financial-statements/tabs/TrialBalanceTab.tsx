@@ -56,7 +56,7 @@ interface TrialBalanceTabProps {
   onStateChange: (state: TrialBalanceState) => void;
 }
 
-const ACCOUNT_TYPE_ORDER = ["Assets", "Liabilities", "Equity", "Revenue", "Expenses"];
+const ACCOUNT_TYPE_ORDER = ["Assets", "Liabilities", "Equity", "Revenue", "Expenses", "Other Comprehensive Income"];
 
 const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
   entityType,
@@ -261,6 +261,11 @@ const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
         grouped["Assets"].push(row);
       }
     });
+
+    // Sort accounts within each group by account code
+    for (const type of Object.keys(grouped)) {
+      grouped[type].sort((a, b) => a.accountCode.localeCompare(b.accountCode));
+    }
 
     return grouped;
   };
