@@ -1815,17 +1815,35 @@ router.post("/:companyId/accounts", async (req, res) => {
       });
     }
 
+    // Normalize account type to standard plural forms
+    const normalizeAccountType = (type: string): string => {
+      const normalizeMap: Record<string, string> = {
+        "Asset": "Assets",
+        "asset": "Assets",
+        "Liability": "Liabilities",
+        "liability": "Liabilities",
+        "equity": "Equity",
+        "revenue": "Revenue",
+        "expense": "Expense",
+        "cogs": "COGS",
+        "Cost of Revenue": "COGS",
+      };
+      return normalizeMap[type] || type;
+    };
+
+    const normalizedAccountType = normalizeAccountType(accountType);
+
     // Validate account type
     const validAccountTypes = [
-      "Asset",
-      "Liability",
+      "Assets",
+      "Liabilities",
       "Equity",
       "Revenue",
       "Expense",
       "COGS",
       "Retained Earnings",
     ];
-    if (!validAccountTypes.includes(accountType)) {
+    if (!validAccountTypes.includes(normalizedAccountType)) {
       return res.status(400).json({
         success: false,
         message: `Invalid account type. Must be one of: ${validAccountTypes.join(", ")}`,
@@ -1833,7 +1851,7 @@ router.post("/:companyId/accounts", async (req, res) => {
     }
 
     // SINGLETON VALIDATION: Only one Retained Earnings account per company
-    if (accountType === "Retained Earnings") {
+    if (normalizedAccountType === "Retained Earnings") {
       const existingRE = await prisma.account.findFirst({
         where: {
           companyId,
@@ -1874,7 +1892,7 @@ router.post("/:companyId/accounts", async (req, res) => {
     // Determine normal balance if not provided
     let finalNormalBalance = normalBalance;
     if (!finalNormalBalance) {
-      if (["Asset", "Expense", "COGS"].includes(accountType)) {
+      if (["Assets", "Expense", "COGS"].includes(normalizedAccountType)) {
         finalNormalBalance = "debit";
       } else {
         finalNormalBalance = "credit";
@@ -1887,7 +1905,7 @@ router.post("/:companyId/accounts", async (req, res) => {
         companyId,
         accountCode,
         accountName,
-        accountType,
+        accountType: normalizedAccountType,
         normalBalance: finalNormalBalance,
         isActive: true,
         defaultExpenseFunction: defaultExpenseFunction || null,
@@ -1954,8 +1972,26 @@ router.patch("/:companyId/accounts/:accountId", async (req, res) => {
       });
     }
 
+    // Normalize account type if provided
+    const normalizeAccountType = (type: string): string => {
+      const normalizeMap: Record<string, string> = {
+        "Asset": "Assets",
+        "asset": "Assets",
+        "Liability": "Liabilities",
+        "liability": "Liabilities",
+        "equity": "Equity",
+        "revenue": "Revenue",
+        "expense": "Expense",
+        "cogs": "COGS",
+        "Cost of Revenue": "COGS",
+      };
+      return normalizeMap[type] || type;
+    };
+
+    const normalizedAccountType = accountType ? normalizeAccountType(accountType) : undefined;
+
     // If changing account type to Retained Earnings, validate singleton rule
-    if (accountType === "Retained Earnings" && existingAccount.accountType !== "Retained Earnings") {
+    if (normalizedAccountType === "Retained Earnings" && existingAccount.accountType !== "Retained Earnings") {
       const existingRE = await prisma.account.findFirst({
         where: {
           companyId,
@@ -1984,7 +2020,7 @@ router.patch("/:companyId/accounts/:accountId", async (req, res) => {
       where: { id: accountId },
       data: {
         ...(accountName && { accountName }),
-        ...(accountType && { accountType }),
+        ...(normalizedAccountType && { accountType: normalizedAccountType }),
         ...(defaultExpenseFunction !== undefined && {
           defaultExpenseFunction: defaultExpenseFunction || null,
         }),

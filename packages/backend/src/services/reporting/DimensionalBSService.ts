@@ -1865,6 +1865,15 @@ export class DimensionalBSService {
       comparativeCredit: number;
     }>();
 
+    // Build account type variants to match both singular and plural forms
+    // (e.g., "Assets"/"Asset", "Liabilities"/"Liability") for backwards compatibility
+    const typeVariants: Record<string, string[]> = {
+      "Assets": ["Assets", "Asset"],
+      "Liabilities": ["Liabilities", "Liability"],
+    };
+    const variants = typeVariants[accountType] || [accountType];
+    const variantsList = variants.map(v => `'${v}'`).join(", ");
+
     // Query each company and accumulate (with FX translation)
     for (const company of allCompanies) {
       // Current period query - direct category filter
@@ -1881,7 +1890,7 @@ export class DimensionalBSService {
           AND ft."transactionDate" <= '${periodEndDate}'
           AND ft."isPosted" = true
           AND ft."status" = 'POSTED'
-          AND a."accountType" = '${accountType}'
+          AND a."accountType" IN (${variantsList})
           AND a."isIntercompany" = false
           AND a."balanceSheetCategory" = '${balanceSheetCategory}'
         GROUP BY a."accountCode", a."accountName"
@@ -1939,7 +1948,7 @@ export class DimensionalBSService {
             AND ft."transactionDate" <= '${comparativePeriodEndDate}'
             AND ft."isPosted" = true
             AND ft."status" = 'POSTED'
-            AND a."accountType" = '${accountType}'
+            AND a."accountType" IN (${variantsList})
             AND a."isIntercompany" = false
             AND a."balanceSheetCategory" = '${balanceSheetCategory}'
           GROUP BY a."accountCode", a."accountName"
@@ -2105,6 +2114,14 @@ export class DimensionalBSService {
       ? getPeriodEndDate(comparativePeriodEnd)
       : null;
 
+    // Build account type variants to match both singular and plural forms
+    const typeVariants: Record<string, string[]> = {
+      "Assets": ["Assets", "Asset"],
+      "Liabilities": ["Liabilities", "Liability"],
+    };
+    const variants = typeVariants[accountType] || [accountType];
+    const variantsList = variants.map(v => `'${v}'`).join(", ");
+
     // Query current period balances
     const currentQuery = `
       SELECT
@@ -2119,7 +2136,7 @@ export class DimensionalBSService {
         AND ft."transactionDate" <= '${periodEndDate}'
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
-        AND a."accountType" = '${accountType}'
+        AND a."accountType" IN (${variantsList})
         AND a."isIntercompany" = false
         AND a."balanceSheetCategory" = '${balanceSheetCategory}'
       GROUP BY a."accountCode", a."accountName"
@@ -2149,8 +2166,8 @@ export class DimensionalBSService {
         WHERE ft."companyId" = '${companyId}'
           AND ft."transactionDate" <= '${comparativePeriodEndDate}'
           AND ft."isPosted" = true
-        AND ft."status" = 'POSTED'
-          AND a."accountType" = '${accountType}'
+          AND ft."status" = 'POSTED'
+          AND a."accountType" IN (${variantsList})
           AND a."isIntercompany" = false
           AND a."balanceSheetCategory" = '${balanceSheetCategory}'
         GROUP BY a."accountCode", a."accountName"

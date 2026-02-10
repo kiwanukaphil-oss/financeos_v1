@@ -592,10 +592,10 @@ const GLUpload = () => {
     // Get the selected company details
     const selectedCompanyDetails = companies.find(c => c.id === selectedCompany);
 
-    // Account type options
+    // Account type options - use plural forms to match system standard
     const accountTypes = [
-      'Asset',
-      'Liability',
+      'Assets',
+      'Liabilities',
       'Equity',
       'Revenue',
       'Expense',

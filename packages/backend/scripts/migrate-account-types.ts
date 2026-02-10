@@ -89,7 +89,7 @@ async function migrateAccountTypes() {
     });
 
     // Check for any unmapped types
-    const standardTypes = ["Assets", "Liabilities", "Equity", "Revenue", "Expense", "Retained Earnings"];
+    const standardTypes = ["Assets", "Liabilities", "Equity", "Revenue", "Expense", "COGS", "Retained Earnings"];
     const unmappedTypes = finalTypes.filter((t) => !standardTypes.includes(t.accountType));
 
     if (unmappedTypes.length > 0) {
