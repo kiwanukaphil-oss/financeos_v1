@@ -272,21 +272,54 @@ export const NotesToPLViewer: React.FC<NotesToPLViewerProps> = ({
         }
         wsData.push(headers);
 
-        // Account rows
-        for (const account of note.accounts) {
-          const row = [
-            account.accountCode,
-            account.accountName,
-            account.currentBalance,
-          ];
-          if (hasComparative) {
-            row.push(account.comparativeBalance || 0, account.variance || 0);
+        if (note.subCategoryBreakdown && note.subCategoryBreakdown.length > 0) {
+          // Export with sub-category groupings
+          for (const subCat of note.subCategoryBreakdown) {
+            // Sub-category header row
+            const subCatHeader: any[] = ["", subCat.subCategoryLabel, ""];
+            if (hasComparative) {
+              subCatHeader.push("", "");
+            }
+            wsData.push(subCatHeader);
+
+            // Account rows under this sub-category
+            for (const account of subCat.accounts) {
+              const row: any[] = [
+                account.accountCode,
+                account.accountName,
+                account.currentBalance,
+              ];
+              if (hasComparative) {
+                row.push(account.comparativeBalance || 0, account.variance || 0);
+              }
+              wsData.push(row);
+            }
+
+            // Sub-category subtotal
+            const subTotalRow: any[] = ["", `Subtotal: ${subCat.subCategoryLabel}`, subCat.currentTotal];
+            if (hasComparative) {
+              subTotalRow.push(subCat.comparativeTotal || 0, subCat.variance || 0);
+            }
+            wsData.push(subTotalRow);
+            wsData.push([]);
           }
-          wsData.push(row);
+        } else {
+          // Flat account rows (no sub-categories)
+          for (const account of note.accounts) {
+            const row: any[] = [
+              account.accountCode,
+              account.accountName,
+              account.currentBalance,
+            ];
+            if (hasComparative) {
+              row.push(account.comparativeBalance || 0, account.variance || 0);
+            }
+            wsData.push(row);
+          }
         }
 
         // Total row
-        const totalRow = ["", "TOTAL", note.currentTotal];
+        const totalRow: any[] = ["", "TOTAL", note.currentTotal];
         if (hasComparative) {
           totalRow.push(note.comparativeTotal || 0, note.variance || 0);
         }
