@@ -117,7 +117,6 @@ const WORKING_CAPITAL_CATEGORIES: Record<string, { lineItem: string; signConvent
 
 const INVESTING_CATEGORIES: Record<string, string> = {
   "Property, Plant and Equipment": "Purchases of Property, Plant and Equipment",
-  "Intangible Assets": "Purchases of Intangible Assets",
   "Long-term Investments": "Investment in Associates/Subsidiaries",
   "Goodwill": "Acquisition of Subsidiaries",
   "Other Non-Current Assets": "Other Investing Activities",
