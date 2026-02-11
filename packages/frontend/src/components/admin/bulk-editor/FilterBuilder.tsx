@@ -92,7 +92,22 @@ export const FilterBuilder: React.FC<FilterBuilderProps> = ({
 
   const updateFilter = (id: string, updates: Partial<FilterCondition>) => {
     onFiltersChange(
-      filters.map((f) => (f.id === id ? { ...f, ...updates } : f))
+      filters.map((f) => {
+        if (f.id !== id) return f;
+        const merged = { ...f, ...updates };
+        // Auto-set sensible default operator when field type changes
+        if (updates.field) {
+          const newFieldDef = fields.find((fd) => fd.key === updates.field);
+          const currentOps = getOperatorsForField(newFieldDef?.type || "text");
+          const isCurrentOpValid = currentOps.some((op) => op.value === merged.operator);
+          if (!isCurrentOpValid || (newFieldDef?.type === "date" && merged.operator === "contains")) {
+            merged.operator = newFieldDef?.type === "date" ? "between" : "contains";
+            merged.value = "";
+            merged.value2 = undefined;
+          }
+        }
+        return merged;
+      })
     );
   };
 

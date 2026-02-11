@@ -66,6 +66,9 @@ const buildWhereClause = (filters: FilterCondition[]): any => {
   // Define enum fields that should only check null (not empty string) for is_blank/is_not_blank
   const enumFields = ['expenseFunction', 'cashFlowTag'];
 
+  // Define date fields that need Date conversion instead of Number for comparisons
+  const dateFields = ['transactionDate'];
+
   for (const filter of filters) {
     const { field, operator, value, value2 } = filter;
 
@@ -199,28 +202,56 @@ const buildWhereClause = (filters: FilterCondition[]): any => {
         }
         break;
 
-      case "greater_than":
-        condition[dbField] = { gt: Number(value) };
+      case "greater_than": {
+        const gtVal = dateFields.includes(field) ? String(value) : Number(value);
+        if (isNested) {
+          condition[parentField!] = { [childField!]: { gt: gtVal } };
+        } else {
+          condition[dbField] = { gt: gtVal };
+        }
         break;
+      }
 
-      case "less_than":
-        condition[dbField] = { lt: Number(value) };
+      case "less_than": {
+        const ltVal = dateFields.includes(field) ? String(value) : Number(value);
+        if (isNested) {
+          condition[parentField!] = { [childField!]: { lt: ltVal } };
+        } else {
+          condition[dbField] = { lt: ltVal };
+        }
         break;
+      }
 
-      case "greater_or_equal":
-        condition[dbField] = { gte: Number(value) };
+      case "greater_or_equal": {
+        const gteVal = dateFields.includes(field) ? String(value) : Number(value);
+        if (isNested) {
+          condition[parentField!] = { [childField!]: { gte: gteVal } };
+        } else {
+          condition[dbField] = { gte: gteVal };
+        }
         break;
+      }
 
-      case "less_or_equal":
-        condition[dbField] = { lte: Number(value) };
+      case "less_or_equal": {
+        const lteVal = dateFields.includes(field) ? String(value) : Number(value);
+        if (isNested) {
+          condition[parentField!] = { [childField!]: { lte: lteVal } };
+        } else {
+          condition[dbField] = { lte: lteVal };
+        }
         break;
+      }
 
-      case "between":
-        condition[dbField] = {
-          gte: Number(value),
-          lte: Number(value2),
-        };
+      case "between": {
+        const betweenGte = dateFields.includes(field) ? String(value) : Number(value);
+        const betweenLte = dateFields.includes(field) ? String(value2) : Number(value2);
+        if (isNested) {
+          condition[parentField!] = { [childField!]: { gte: betweenGte, lte: betweenLte } };
+        } else {
+          condition[dbField] = { gte: betweenGte, lte: betweenLte };
+        }
         break;
+      }
 
       case "is_blank":
         // For enum fields, only check null (not empty string)

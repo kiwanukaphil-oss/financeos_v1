@@ -79,6 +79,7 @@ interface Company {
 
 // Field definitions for the filter builder
 const fieldDefinitions: FieldDefinition[] = [
+  { key: "transactionDate", label: "Transaction Date", type: "date" },
   { key: "description", label: "Line Description", type: "text" },
   { key: "transactionDescription", label: "Transaction Description", type: "text" },
   { key: "referenceNumber", label: "Reference Number", type: "text" },
