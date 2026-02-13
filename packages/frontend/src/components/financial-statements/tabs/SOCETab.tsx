@@ -1,16 +1,18 @@
 // FILE: packages/frontend/src/components/financial-statements/tabs/SOCETab.tsx
 // Statement of Changes in Equity (SOCE) Tab
 
-import React from "react";
+import React, { useState } from "react";
 import { Download, RefreshCw, AlertTriangle, FileText } from "lucide-react";
 import { API_URL, getAuthHeaders } from "../../../services/api";
 import { formatCurrency } from "../../../utils/currencyUtils";
+import { PDFPreviewModal } from "../print/PDFPreviewModal";
 
 interface SOCETabProps {
   entityType: "group" | "company";
   groupId?: string;
   companyId?: string;
   currency: string;
+  entityName?: string;
   soceState: SOCEState;
   onStateChange: (state: SOCEState) => void;
 }
@@ -67,9 +69,11 @@ const SOCETab: React.FC<SOCETabProps> = ({
   groupId,
   companyId,
   currency,
+  entityName = "",
   soceState,
   onStateChange,
 }) => {
+  const [showPDFPreview, setShowPDFPreview] = useState(false);
   const generateReport = async () => {
     onStateChange({ ...soceState, loading: true, error: null });
 
@@ -290,13 +294,22 @@ const SOCETab: React.FC<SOCETabProps> = ({
           </button>
 
           {soceState.report && (
-            <button
-              onClick={exportToCSV}
-              className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50"
-            >
-              <Download className="h-4 w-4 mr-2" />
-              Export CSV
-            </button>
+            <>
+              <button
+                onClick={exportToCSV}
+                className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50"
+              >
+                <Download className="h-4 w-4 mr-2" />
+                Export CSV
+              </button>
+              <button
+                onClick={() => setShowPDFPreview(true)}
+                className="inline-flex items-center px-4 py-2 bg-red-600 text-white rounded-md shadow-sm text-sm font-medium hover:bg-red-700"
+              >
+                <FileText className="h-4 w-4 mr-2" />
+                Export PDF
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -394,6 +407,18 @@ const SOCETab: React.FC<SOCETabProps> = ({
           </p>
         </div>
       )}
+
+      {/* PDF Preview Modal */}
+      <PDFPreviewModal
+        isOpen={showPDFPreview}
+        onClose={() => setShowPDFPreview(false)}
+        mode="soce"
+        entityName={entityName}
+        entityType={entityType}
+        currency={currency}
+        periodEnd={soceState.fiscalYearEnd}
+        soceData={{ report: soceState.report }}
+      />
     </div>
   );
 };

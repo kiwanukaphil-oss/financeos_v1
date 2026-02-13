@@ -13,12 +13,14 @@ import { API_URL, getAuthHeaders } from "../../../services/api";
 import { StructuredBSViewer } from "../../groups/components/StructuredBSViewer";
 import { NotesToFinancialsViewer } from "../../groups/components/NotesToFinancialsViewer";
 import { DimensionalBSState } from "../FinancialStatementsPage";
+import { PDFPreviewModal } from "../print/PDFPreviewModal";
 
 interface DimensionalBSTabProps {
   entityType: "group" | "company";
   groupId?: string;
   companyId?: string;
   currency: string;
+  entityName?: string;
   dimensionalBSState: DimensionalBSState;
   onStateChange: (state: DimensionalBSState) => void;
 }
@@ -28,6 +30,7 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
   groupId,
   companyId,
   currency,
+  entityName = "",
   dimensionalBSState,
   onStateChange,
 }) => {
@@ -35,6 +38,9 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
   const [activeSubTab, setActiveSubTab] = useState<"bs" | "notes">("bs");
   // Key to force Notes refresh when BS is regenerated
   const [notesKey, setNotesKey] = useState(0);
+  const [showPDFPreview, setShowPDFPreview] = useState(false);
+  const [notesReport, setNotesReport] = useState<any>(null);
+  const [loadingPDF, setLoadingPDF] = useState(false);
 
   const generateReport = async () => {
     if (!groupId && !companyId) {
@@ -106,6 +112,40 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
   const getPreviousYearSamePeriod = (period: string): string => {
     const [year, month] = period.split("-");
     return `${parseInt(year) - 1}-${month}`;
+  };
+
+  const handleExportPDF = async () => {
+    if (!report) return;
+    setLoadingPDF(true);
+    try {
+      // Fetch notes data if not already loaded
+      if (!notesReport) {
+        const response = await fetch(
+          `${API_URL}/api/fs-templates/notes-to-financials/generate`,
+          {
+            method: "POST",
+            headers: getAuthHeaders(),
+            body: JSON.stringify({
+              consolidationGroupId: entityType === "group" ? groupId : undefined,
+              companyId: entityType === "company" ? companyId : undefined,
+              periodEnd,
+              comparativePeriodEnd: comparativePeriodEnd || undefined,
+            }),
+          }
+        );
+        const data = await response.json();
+        if (data.success) {
+          setNotesReport(data.report);
+        }
+      }
+      setShowPDFPreview(true);
+    } catch (err) {
+      console.error("Error fetching notes for PDF:", err);
+      // Open PDF preview even without notes
+      setShowPDFPreview(true);
+    } finally {
+      setLoadingPDF(false);
+    }
   };
 
   // Handle period change - auto-set comparative to previous year
@@ -196,14 +236,21 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
 
           {report && (
             <button
-              onClick={() => {
-                // TODO: Implement export functionality
-                alert("Export functionality coming soon");
-              }}
-              className="flex items-center space-x-2 px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700"
+              onClick={handleExportPDF}
+              disabled={loadingPDF}
+              className="flex items-center space-x-2 px-6 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50"
             >
-              <Download className="w-4 h-4" />
-              <span>Export</span>
+              {loadingPDF ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span>Preparing...</span>
+                </>
+              ) : (
+                <>
+                  <FileText className="w-4 h-4" />
+                  <span>Export PDF</span>
+                </>
+              )}
             </button>
           )}
         </div>
@@ -292,6 +339,19 @@ const DimensionalBSTab: React.FC<DimensionalBSTabProps> = ({
       <div className="text-center text-sm text-gray-500 pt-4">
         Accounts are grouped by balanceSheetCategory tags. Multi-currency consolidation uses closing rates per IFRS/IAS 1 & IAS 21.
       </div>
+
+      {/* PDF Preview Modal */}
+      <PDFPreviewModal
+        isOpen={showPDFPreview}
+        onClose={() => setShowPDFPreview(false)}
+        mode="bs"
+        entityName={entityName}
+        entityType={entityType}
+        currency={currency}
+        periodEnd={periodEnd}
+        comparativePeriodEnd={comparativePeriodEnd || undefined}
+        bsData={{ dimensionalBS: report, notesReport }}
+      />
     </div>
   );
 };

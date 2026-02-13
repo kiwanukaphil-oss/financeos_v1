@@ -13,16 +13,19 @@ import {
   ChevronRight,
   Plus,
   DollarSign,
+  FileText,
 } from "lucide-react";
 import { API_URL, getAuthHeaders } from "../../../services/api";
 import { formatCurrency } from "../../../utils/currencyUtils";
 import { PeriodSelector } from "../../common/PeriodSelector";
+import { PDFPreviewModal } from "../print/PDFPreviewModal";
 
 interface CashFlowTabProps {
   entityType: "group" | "company";
   groupId?: string;
   companyId?: string;
   currency: string;
+  entityName?: string;
   cashFlowState: CashFlowState;
   onStateChange: (state: CashFlowState) => void;
 }
@@ -106,10 +109,12 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
   groupId,
   companyId,
   currency,
+  entityName = "",
   cashFlowState,
   onStateChange,
 }) => {
   const [expandedLineItems, setExpandedLineItems] = useState<Set<string>>(new Set());
+  const [showPDFPreview, setShowPDFPreview] = useState(false);
 
   const getPriorYearPeriod = (period: string): string => {
     // Month: 2025-03 → 2024-03
@@ -735,13 +740,22 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
           </button>
 
           {cashFlowState.report && (
-            <button
-              onClick={exportToCSV}
-              className="flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
-            >
-              <Download className="w-4 h-4" />
-              Export
-            </button>
+            <>
+              <button
+                onClick={exportToCSV}
+                className="flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
+              >
+                <Download className="w-4 h-4" />
+                Export
+              </button>
+              <button
+                onClick={() => setShowPDFPreview(true)}
+                className="flex items-center gap-2 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700"
+              >
+                <FileText className="w-4 h-4" />
+                Export PDF
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -829,6 +843,19 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
           </p>
         </div>
       )}
+
+      {/* PDF Preview Modal */}
+      <PDFPreviewModal
+        isOpen={showPDFPreview}
+        onClose={() => setShowPDFPreview(false)}
+        mode="cfs"
+        entityName={entityName}
+        entityType={entityType}
+        currency={currency}
+        periodEnd={cashFlowState.periodEnd}
+        comparativePeriodEnd={cashFlowState.comparativePeriodEnd || undefined}
+        cfsData={{ report: cashFlowState.report }}
+      />
     </div>
   );
 };

@@ -21,6 +21,7 @@ import { YearEndCloseModal } from "../modals/YearEndCloseModal";
 import { DimensionalPLState } from "../FinancialStatementsPage";
 import { PeriodSelector } from "../../common/PeriodSelector";
 import { NotesToPLViewer } from "../../groups/components/NotesToPLViewer";
+import { PDFPreviewModal } from "../print/PDFPreviewModal";
 import * as XLSX from "xlsx";
 
 interface DimensionalPLTabProps {
@@ -28,6 +29,7 @@ interface DimensionalPLTabProps {
   groupId?: string;
   companyId?: string;
   currency: string;
+  entityName?: string;
   dimensionalPLState: DimensionalPLState;
   onStateChange: (state: DimensionalPLState) => void;
 }
@@ -102,6 +104,7 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
   groupId,
   companyId,
   currency,
+  entityName = "",
   dimensionalPLState,
   onStateChange,
 }) => {
@@ -121,6 +124,9 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
   const [activeSubTab, setActiveSubTab] = useState<"pl" | "notes">("pl");
   // Key to force Notes refresh when P&L is regenerated
   const [notesKey, setNotesKey] = useState(0);
+  const [showPDFPreview, setShowPDFPreview] = useState(false);
+  const [plNotesReport, setPLNotesReport] = useState<any>(null);
+  const [loadingPDF, setLoadingPDF] = useState(false);
 
   const handleGenerate = async () => {
     if (!groupId && !companyId) {
@@ -193,6 +199,38 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
       ...dimensionalPLState,
       expandedLineItems: newExpanded,
     });
+  };
+
+  const handleExportPDF = async () => {
+    if (!report) return;
+    setLoadingPDF(true);
+    try {
+      if (!plNotesReport) {
+        const response = await fetch(
+          `${API_URL}/api/fs-templates/notes-to-pl/generate`,
+          {
+            method: "POST",
+            headers: getAuthHeaders(),
+            body: JSON.stringify({
+              consolidationGroupId: entityType === "group" ? groupId : undefined,
+              companyId: entityType === "company" ? companyId : undefined,
+              periodEnd: period,
+              comparativePeriodEnd: comparativePeriod || undefined,
+            }),
+          }
+        );
+        const data = await response.json();
+        if (data.success) {
+          setPLNotesReport(data.report);
+        }
+      }
+      setShowPDFPreview(true);
+    } catch (err) {
+      console.error("Error fetching notes for PDF:", err);
+      setShowPDFPreview(true);
+    } finally {
+      setLoadingPDF(false);
+    }
   };
 
   const handleYearEndCloseSuccess = () => {
@@ -781,6 +819,23 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
                 Export
               </button>
               <button
+                onClick={handleExportPDF}
+                disabled={loadingPDF}
+                className="flex items-center gap-2 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50"
+              >
+                {loadingPDF ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    Preparing...
+                  </>
+                ) : (
+                  <>
+                    <FileText className="w-4 h-4" />
+                    Export PDF
+                  </>
+                )}
+              </button>
+              <button
                 onClick={handlePrint}
                 className="flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
               >
@@ -1184,6 +1239,19 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
           onSuccess={handleYearEndCloseSuccess}
         />
       )}
+
+      {/* PDF Preview Modal */}
+      <PDFPreviewModal
+        isOpen={showPDFPreview}
+        onClose={() => setShowPDFPreview(false)}
+        mode="pl"
+        entityName={entityName}
+        entityType={entityType}
+        currency={currency}
+        periodEnd={period}
+        comparativePeriodEnd={comparativePeriod || undefined}
+        plData={{ report, notesReport: plNotesReport }}
+      />
     </div>
   );
 };

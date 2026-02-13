@@ -13,9 +13,12 @@ import {
   PieChart,
   BookOpen,
   DollarSign,
+  FileText,
+  RefreshCw,
 } from "lucide-react";
 
 import { API_URL, getAuthHeaders } from "../../services/api";
+import { PDFPreviewModal } from "./print/PDFPreviewModal";
 
 // Tab components
 import TrialBalanceTab from "./tabs/TrialBalanceTab";
@@ -196,6 +199,19 @@ const FinancialStatementsPage: React.FC = () => {
     error: null,
   });
 
+  // Report Pack state
+  const [showReportPack, setShowReportPack] = useState(false);
+  const [showReportPackConfig, setShowReportPackConfig] = useState(false);
+  const [reportPackPeriod, setReportPackPeriod] = useState(getCurrentPeriod());
+  const [reportPackComparativePeriod, setReportPackComparativePeriod] = useState(getPriorYearPeriod());
+  const [reportPackLoading, setReportPackLoading] = useState(false);
+  const [reportPackData, setReportPackData] = useState<{
+    bs?: any; bsNotes?: any;
+    pl?: any; plNotes?: any;
+    cfs?: any;
+    soce?: any;
+  } | null>(null);
+
   // Load consolidation groups
   const loadGroups = async () => {
     setLoadingGroups(true);
@@ -341,6 +357,62 @@ const FinancialStatementsPage: React.FC = () => {
   const selectedGroup = groups.find((g) => g.id === selectedGroupId);
   const selectedCompany = companies.find((c) => c.id === selectedCompanyId);
 
+  const entityName = entityType === "group"
+    ? selectedGroup?.groupName || "Unknown"
+    : selectedCompany?.name || "Unknown";
+
+  const currencyValue = entityType === "group"
+    ? selectedGroup?.consolidationCurrency || "USD"
+    : selectedCompany?.functionalCurrency || "USD";
+
+  const handleGenerateReportPack = async () => {
+    setReportPackLoading(true);
+    setShowReportPackConfig(false);
+    const period = reportPackPeriod;
+    const comparativePeriod = reportPackComparativePeriod;
+    const entityParams = {
+      consolidationGroupId: entityType === "group" ? selectedGroupId : undefined,
+      companyId: entityType === "company" ? selectedCompanyId : undefined,
+    };
+
+    try {
+      const fetchJSON = async (url: string, body: any) => {
+        const response = await fetch(`${API_URL}${url}`, {
+          method: "POST",
+          headers: getAuthHeaders(),
+          body: JSON.stringify(body),
+        });
+        const data = await response.json();
+        return data.success ? data.report : null;
+      };
+
+      const commonBody = { ...entityParams, periodEnd: period, comparativePeriodEnd: comparativePeriod || undefined };
+
+      const [bs, pl, cfs, soce, bsNotes, plNotes] = await Promise.all([
+        fetchJSON("/api/fs-templates/dimensional-bs/generate", commonBody),
+        fetchJSON("/api/fs-templates/dimensional-pl/generate", commonBody),
+        fetchJSON("/api/fs-templates/cash-flow-statement/generate", commonBody),
+        fetchJSON("/api/fs-templates/soce/generate", { ...entityParams, fiscalYearEnd: period }),
+        fetchJSON("/api/fs-templates/notes-to-financials/generate", commonBody),
+        fetchJSON("/api/fs-templates/notes-to-pl/generate", commonBody),
+      ]);
+
+      setReportPackData({ bs, bsNotes, pl, plNotes, cfs, soce });
+      setShowReportPack(true);
+    } catch (error) {
+      console.error("Failed to generate report pack:", error);
+      alert("Failed to generate report pack. Please try again.");
+    } finally {
+      setReportPackLoading(false);
+    }
+  };
+
+  const handleReportPackPeriodChange = (newPeriod: string) => {
+    setReportPackPeriod(newPeriod);
+    const [year, month] = newPeriod.split("-");
+    setReportPackComparativePeriod(`${parseInt(year) - 1}-${month}`);
+  };
+
   const renderTabContent = () => {
     const commonProps = {
       entityType: entityType!,
@@ -349,6 +421,7 @@ const FinancialStatementsPage: React.FC = () => {
       currency: entityType === "group"
         ? selectedGroup?.consolidationCurrency || "USD"
         : selectedCompany?.functionalCurrency || "USD",
+      entityName,
     };
 
     switch (activeTab) {
@@ -709,9 +782,72 @@ const FinancialStatementsPage: React.FC = () => {
               Back to {entityType === "group" ? "Groups" : "Companies"}
             </span>
           </button>
-          <div className="flex items-center px-3 py-2 bg-green-50 text-green-700 rounded-lg text-sm">
-            <CheckCircle className="h-4 w-4 mr-2" />
-            <span>Active Session</span>
+          <div className="flex items-center gap-3">
+            <div className="relative">
+              <button
+                onClick={() => setShowReportPackConfig(!showReportPackConfig)}
+                disabled={reportPackLoading}
+                className="flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:opacity-50 text-sm font-medium"
+              >
+                {reportPackLoading ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>Generating...</span>
+                  </>
+                ) : (
+                  <>
+                    <FileText className="w-4 h-4" />
+                    <span>Full Report Pack PDF</span>
+                  </>
+                )}
+              </button>
+
+              {/* Period Selection Dropdown */}
+              {showReportPackConfig && (
+                <div className="absolute right-0 top-full mt-2 w-80 bg-white rounded-lg shadow-xl border border-gray-200 p-4 z-50">
+                  <h4 className="text-sm font-semibold text-gray-900 mb-3">Report Pack Period</h4>
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-medium text-gray-600 mb-1">Period End (As at)</label>
+                      <input
+                        type="month"
+                        value={reportPackPeriod}
+                        onChange={(e) => handleReportPackPeriodChange(e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-600 mb-1">Comparative Period (Optional)</label>
+                      <input
+                        type="month"
+                        value={reportPackComparativePeriod}
+                        onChange={(e) => setReportPackComparativePeriod(e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+                      />
+                    </div>
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        onClick={handleGenerateReportPack}
+                        className="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 text-sm font-medium"
+                      >
+                        <FileText className="w-4 h-4" />
+                        <span>Generate</span>
+                      </button>
+                      <button
+                        onClick={() => setShowReportPackConfig(false)}
+                        className="px-4 py-2 text-gray-600 bg-gray-100 rounded-lg hover:bg-gray-200 text-sm"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="flex items-center px-3 py-2 bg-green-50 text-green-700 rounded-lg text-sm">
+              <CheckCircle className="h-4 w-4 mr-2" />
+              <span>Active Session</span>
+            </div>
           </div>
         </div>
 
@@ -867,6 +1003,24 @@ const FinancialStatementsPage: React.FC = () => {
             setCashFlowState({ ...cashFlowState, showAdjustmentModal: false, selectedSection: null });
             // Trigger report regeneration would happen here
           }}
+        />
+      )}
+
+      {/* Full Report Pack PDF Modal */}
+      {reportPackData && (
+        <PDFPreviewModal
+          isOpen={showReportPack}
+          onClose={() => setShowReportPack(false)}
+          mode="report-pack"
+          entityName={entityName}
+          entityType={entityType!}
+          currency={currencyValue}
+          periodEnd={reportPackPeriod}
+          comparativePeriodEnd={reportPackComparativePeriod || undefined}
+          bsData={{ dimensionalBS: reportPackData.bs, notesReport: reportPackData.bsNotes }}
+          plData={{ report: reportPackData.pl, notesReport: reportPackData.plNotes }}
+          cfsData={{ report: reportPackData.cfs }}
+          soceData={{ report: reportPackData.soce }}
         />
       )}
     </div>
