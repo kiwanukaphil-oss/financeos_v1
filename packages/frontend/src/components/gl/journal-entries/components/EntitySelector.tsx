@@ -3,6 +3,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import { ChevronDown, X, Building, ShoppingCart, Users, Briefcase, Plus } from "lucide-react";
+import { API_URL, getAuthHeaders } from "../../../../services/api";
 
 interface Entity {
   id: string;
@@ -147,12 +148,9 @@ export const EntitySelector: React.FC<EntitySelectorProps> = ({
 
     setCreating(true);
     try {
-      const response = await fetch(`${process.env.REACT_APP_API_URL || "http://localhost:3001"}/api/entities`, {
+      const response = await fetch(`${API_URL}/api/entities`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...JSON.parse(localStorage.getItem("authHeaders") || "{}"),
-        },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           ...createForm,
           companyId,
