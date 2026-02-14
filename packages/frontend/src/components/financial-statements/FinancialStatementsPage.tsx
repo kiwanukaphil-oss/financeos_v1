@@ -386,15 +386,26 @@ const FinancialStatementsPage: React.FC = () => {
         return data.success ? data.report : null;
       };
 
+      // For P&L and CFS: convert month period (YYYY-MM) to annual period (YYYY)
+      // For BS: keep the month-end period (YYYY-MM) as-is for "as at" date
+      const extractYear = (periodStr: string) => {
+        if (!periodStr) return periodStr;
+        return periodStr.split("-")[0]; // "2025-12" → "2025"
+      };
+
+      const plPeriod = extractYear(period);
+      const plComparativePeriod = comparativePeriod ? extractYear(comparativePeriod) : undefined;
+
       const commonBody = { ...entityParams, periodEnd: period, comparativePeriodEnd: comparativePeriod || undefined };
+      const plBody = { ...entityParams, periodEnd: plPeriod, comparativePeriodEnd: plComparativePeriod };
 
       const [bs, pl, cfs, soce, bsNotes, plNotes] = await Promise.all([
-        fetchJSON("/api/fs-templates/dimensional-bs/generate", commonBody),
-        fetchJSON("/api/fs-templates/dimensional-pl/generate", commonBody),
-        fetchJSON("/api/fs-templates/cash-flow-statement/generate", commonBody),
+        fetchJSON("/api/fs-templates/dimensional-bs/generate", commonBody), // BS: use month-end
+        fetchJSON("/api/fs-templates/dimensional-pl/generate", plBody), // P&L: use full year
+        fetchJSON("/api/fs-templates/cash-flow-statement/generate", plBody), // CFS: use full year
         fetchJSON("/api/fs-templates/soce/generate", { ...entityParams, fiscalYearEnd: period }),
-        fetchJSON("/api/fs-templates/notes-to-financials/generate", commonBody),
-        fetchJSON("/api/fs-templates/notes-to-pl/generate", commonBody),
+        fetchJSON("/api/fs-templates/notes-to-financials/generate", commonBody), // BS Notes: use month-end
+        fetchJSON("/api/fs-templates/notes-to-pl/generate", plBody), // P&L Notes: use full year
       ]);
 
       setReportPackData({ bs, bsNotes, pl, plNotes, cfs, soce });
