@@ -48,6 +48,7 @@ interface Account {
 }
 
 interface EditAccountData {
+  accountCode?: string;
   accountName?: string;
   accountType: string;
   defaultExpenseFunction: string;
@@ -374,6 +375,7 @@ const ChartOfAccounts = () => {
   const openEditModal = (account: Account) => {
     setEditingAccount(account);
     setEditFormData({
+      accountCode: account.accountCode || "",
       accountName: account.accountName || "",
       accountType: toDisplayAccountType(account.accountType) || "",
       defaultExpenseFunction: account.defaultExpenseFunction || "",
@@ -396,6 +398,7 @@ const ChartOfAccounts = () => {
   const closeEditModal = () => {
     setEditingAccount(null);
     setEditFormData({
+      accountCode: "",
       accountName: "",
       accountType: "",
       defaultExpenseFunction: "",
@@ -945,6 +948,22 @@ const ChartOfAccounts = () => {
             </div>
 
             <div className="px-6 py-4 space-y-4">
+              {/* Account Code */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Account Code *
+                </label>
+                <input
+                  type="text"
+                  value={editFormData.accountCode}
+                  onChange={(e) =>
+                    setEditFormData({ ...editFormData, accountCode: e.target.value })
+                  }
+                  placeholder="Enter account code"
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                />
+              </div>
+
               {/* Account Name */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">

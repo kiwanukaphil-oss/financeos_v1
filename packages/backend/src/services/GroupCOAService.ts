@@ -49,6 +49,22 @@ export interface PropagationResult {
 }
 
 export class GroupCOAService {
+  /** Normalize singular account types to their canonical plural form */
+  private normalizeAccountType(type: string): string {
+    const map: Record<string, string> = {
+      "Asset": "Assets",
+      "asset": "Assets",
+      "Liability": "Liabilities",
+      "liability": "Liabilities",
+      "equity": "Equity",
+      "revenue": "Revenue",
+      "expense": "Expense",
+      "cogs": "COGS",
+      "Cost of Revenue": "COGS",
+    };
+    return map[type] || type;
+  }
+
   /**
    * Get all accounts for a consolidation group's COA
    */
@@ -205,7 +221,7 @@ export class GroupCOAService {
                 consolidationGroupId,
                 accountCode: companyAccount.accountCode,
                 accountName: companyAccount.accountName,
-                accountType: companyAccount.accountType,
+                accountType: this.normalizeAccountType(companyAccount.accountType),
                 normalBalance: companyAccount.normalBalance,
                 financialStatementCategory:
                   companyAccount.financialStatementCategory,
@@ -233,14 +249,17 @@ export class GroupCOAService {
             );
 
             if (existingAccount) {
+              const normalizedType = this.normalizeAccountType(companyAccount.accountType);
               const nameChanged = existingAccount.accountName !== companyAccount.accountName;
               const intercompanyChanged = existingAccount.eliminateIntercompany !== isIntercompanyAny;
+              const typeChanged = existingAccount.accountType !== normalizedType;
 
-              if (nameChanged || intercompanyChanged) {
+              if (nameChanged || intercompanyChanged || typeChanged) {
                 await prisma.consolidatedChartOfAccounts.update({
                   where: { id: existingAccount.id },
                   data: {
                     accountName: companyAccount.accountName,
+                    accountType: normalizedType,
                     eliminateIntercompany: isIntercompanyAny,
                   },
                 });

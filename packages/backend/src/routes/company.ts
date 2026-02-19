@@ -1939,6 +1939,7 @@ router.patch("/:companyId/accounts/:accountId", async (req, res) => {
   try {
     const { companyId, accountId } = req.params;
     const {
+      accountCode,
       accountName,
       accountType,
       defaultExpenseFunction,
@@ -1970,6 +1971,23 @@ router.patch("/:companyId/accounts/:accountId", async (req, res) => {
         success: false,
         message: "Account not found or does not belong to this company",
       });
+    }
+
+    // If changing account code, check uniqueness within the company
+    if (accountCode && accountCode !== existingAccount.accountCode) {
+      const duplicate = await prisma.account.findFirst({
+        where: {
+          companyId,
+          accountCode,
+          id: { not: accountId },
+        },
+      });
+      if (duplicate) {
+        return res.status(409).json({
+          success: false,
+          message: `Account code "${accountCode}" is already used by another account (${duplicate.accountName})`,
+        });
+      }
     }
 
     // Normalize account type if provided
@@ -2019,6 +2037,7 @@ router.patch("/:companyId/accounts/:accountId", async (req, res) => {
     const updatedAccount = await prisma.account.update({
       where: { id: accountId },
       data: {
+        ...(accountCode && { accountCode }),
         ...(accountName && { accountName }),
         ...(normalizedAccountType && { accountType: normalizedAccountType }),
         ...(defaultExpenseFunction !== undefined && {
