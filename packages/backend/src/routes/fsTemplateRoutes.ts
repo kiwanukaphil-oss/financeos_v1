@@ -930,6 +930,126 @@ router.get("/cash-flow-statement/adjustments/summary", authenticateUser, async (
 });
 
 // =============================================================================
+// Liabilities Analysis Routes
+// =============================================================================
+
+/**
+ * POST /api/fs-templates/liabilities-analysis/accounts
+ * Get available liability accounts from consolidated COA (group-only)
+ *
+ * Body:
+ * - consolidationGroupId (required)
+ */
+router.post("/liabilities-analysis/accounts", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { consolidationGroupId } = req.body;
+
+    if (!consolidationGroupId) {
+      return res.status(400).json({
+        success: false,
+        message: "consolidationGroupId is required",
+      });
+    }
+
+    const { LiabilitiesAnalysisService } = await import("../services/reporting/LiabilitiesAnalysisService");
+    const service = new LiabilitiesAnalysisService();
+
+    const accounts = await service.getLiabilityAccounts({
+      consolidationGroupId,
+    });
+
+    res.json({
+      success: true,
+      accounts,
+      count: accounts.length,
+    });
+  } catch (error: any) {
+    console.error("Error fetching liability accounts:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to fetch liability accounts",
+      error: process.env.NODE_ENV === "development" ? error.stack : undefined,
+    });
+  }
+});
+
+/**
+ * POST /api/fs-templates/liabilities-analysis/generate
+ * Generate consolidated liabilities analysis report (group-only)
+ *
+ * Body:
+ * - consolidationGroupId (required)
+ * - periodEnd: YYYY-MM (month), YYYY-QN (quarter), YYYY (annual), or YYYY-MM:YYYY-MM (range) (required)
+ * - selectedAccountCodes: string[] (required, non-empty) — account codes from consolidated COA
+ */
+router.post("/liabilities-analysis/generate", authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const {
+      consolidationGroupId,
+      periodEnd,
+      selectedAccountCodes,
+    } = req.body;
+
+    // Validation
+    if (!consolidationGroupId) {
+      return res.status(400).json({
+        success: false,
+        message: "consolidationGroupId is required",
+      });
+    }
+
+    if (!periodEnd) {
+      return res.status(400).json({
+        success: false,
+        message: "periodEnd is required (format: YYYY-MM, YYYY-QN, YYYY, or YYYY-MM:YYYY-MM)",
+      });
+    }
+
+    const periodFormats = [
+      /^\d{4}-\d{2}$/,
+      /^\d{4}-Q[1-4]$/,
+      /^\d{4}$/,
+      /^\d{4}-\d{2}:\d{4}-\d{2}$/,
+    ];
+
+    if (!periodFormats.some(regex => regex.test(periodEnd))) {
+      return res.status(400).json({
+        success: false,
+        message: "periodEnd must be in format: YYYY-MM (month), YYYY-QN (quarter), YYYY (annual), or YYYY-MM:YYYY-MM (range)",
+      });
+    }
+
+    if (!selectedAccountCodes || !Array.isArray(selectedAccountCodes) || selectedAccountCodes.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "selectedAccountCodes is required and must be a non-empty array",
+      });
+    }
+
+    const { LiabilitiesAnalysisService } = await import("../services/reporting/LiabilitiesAnalysisService");
+    const service = new LiabilitiesAnalysisService();
+
+    const report = await service.generateLiabilitiesAnalysis({
+      consolidationGroupId,
+      periodEnd,
+      selectedAccountCodes,
+    });
+
+    res.json({
+      success: true,
+      report,
+    });
+  } catch (error: any) {
+    console.error("Error generating liabilities analysis:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to generate liabilities analysis",
+      error: process.env.NODE_ENV === "development" ? error.stack : undefined,
+    });
+  }
+});
+
+// =============================================================================
 // Statement of Changes in Equity (SOCE) Routes
 // =============================================================================
 

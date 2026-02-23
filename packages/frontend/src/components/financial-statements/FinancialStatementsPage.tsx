@@ -32,8 +32,9 @@ import { GroupCTALedgerViewer } from "../groups/components/GroupCTALedgerViewer"
 import { OpeningBalanceModal } from "../groups/modals/OpeningBalanceModal";
 import { ManualREEntryModal } from "../groups/modals/ManualREEntryModal";
 import { ManualCTAEntryModal } from "../groups/modals/ManualCTAEntryModal";
+import LiabilitiesAnalysisTab, { LiabilitiesAnalysisState } from "./tabs/LiabilitiesAnalysisTab";
 
-type FSTab = "trial-balance" | "dimensional-pl" | "dimensional-bs" | "cash-flow" | "soce" | "re-ledger" | "cta-ledger";
+type FSTab = "trial-balance" | "dimensional-pl" | "dimensional-bs" | "cash-flow" | "soce" | "liabilities-analysis" | "re-ledger" | "cta-ledger";
 type View = "entity-type-selection" | "group-selection" | "company-selection" | "fs-workspace";
 type EntityType = "group" | "company";
 
@@ -199,6 +200,17 @@ const FinancialStatementsPage: React.FC = () => {
     error: null,
   });
 
+  // Liabilities Analysis state - persists across tab switches
+  const [liabilitiesAnalysisState, setLiabilitiesAnalysisState] = useState<LiabilitiesAnalysisState>({
+    periodEnd: getCurrentPeriod(),
+    availableAccounts: [],
+    selectedAccountCodes: [],
+    report: null,
+    loading: false,
+    loadingAccounts: false,
+    error: null,
+  });
+
   // Report Pack state
   const [showReportPack, setShowReportPack] = useState(false);
   const [showReportPackConfig, setShowReportPackConfig] = useState(false);
@@ -278,6 +290,13 @@ const FinancialStatementsPage: React.FC = () => {
       name: "SOCE",
       icon: TrendingUp,
       description: "Statement of Changes in Equity",
+    },
+    {
+      id: "liabilities-analysis" as FSTab,
+      name: "Liabilities",
+      icon: TrendingDown,
+      description: "Liabilities analysis with movements",
+      groupOnly: true,
     },
     {
       id: "re-ledger" as FSTab,
@@ -474,6 +493,14 @@ const FinancialStatementsPage: React.FC = () => {
             {...commonProps}
             soceState={soceState}
             onStateChange={setSoceState}
+          />
+        );
+      case "liabilities-analysis":
+        return (
+          <LiabilitiesAnalysisTab
+            {...commonProps}
+            liabilitiesAnalysisState={liabilitiesAnalysisState}
+            onStateChange={setLiabilitiesAnalysisState}
           />
         );
       case "re-ledger":
