@@ -1,6 +1,7 @@
 // FILE: packages/frontend/src/components/financial-statements/tabs/LiabilitiesAnalysisTab.tsx
 // Liabilities Analysis Tab - Group-only, consolidated COA
-// Opening balances, movements, and closing balances aggregated across member companies
+// Supports month-on-month multi-column view for quarter/year/range selections.
+// Opening balances, movements, and closing balances aggregated across member companies.
 
 import React, { useState, useEffect } from "react";
 import {
@@ -60,6 +61,19 @@ interface LiabilityCompanyBreakdown {
   translatedClosing: number;
 }
 
+interface PeriodColumnData {
+  period: string;
+  periodLabel: string;
+  accountBalances: LiabilityAccountBalance[];
+  totalOpeningBalance: number;
+  totalAdditions: number;
+  totalPayments: number;
+  netMovement: number;
+  fxEffects: number;
+  totalClosingBalance: number;
+  companyBreakdown: LiabilityCompanyBreakdown[];
+}
+
 interface LiabilitiesAnalysisResult {
   consolidationGroupId: string;
   periodEnd: string;
@@ -74,6 +88,7 @@ interface LiabilitiesAnalysisResult {
   fxEffects: number;
   totalClosingBalance: number;
   companyBreakdown: LiabilityCompanyBreakdown[];
+  periods: PeriodColumnData[];
   validation: { errors: string[]; warnings: string[] };
 }
 
@@ -231,8 +246,6 @@ const LiabilitiesAnalysisTab: React.FC<LiabilitiesAnalysisTabProps> = ({
 
   const formatLiabilityAmount = (amount: number): string => {
     if (Math.abs(amount) < 0.01) return "-";
-    // Liabilities are credit-normal: positive balance = credit balance
-    // Display in parentheses for credit balances (accounting convention)
     if (amount > 0) {
       return `(${formatCurrency(amount, currency, { showSymbol: false })})`;
     }
@@ -243,6 +256,9 @@ const LiabilitiesAnalysisTab: React.FC<LiabilitiesAnalysisTabProps> = ({
     const report = liabilitiesAnalysisState.report;
     if (!report) return;
 
+    const periods = report.periods || [];
+    const isMultiPeriod = periods.length > 1;
+
     const rows: string[] = [];
     rows.push("Liabilities Analysis Report");
     rows.push(`Period: ${report.periodLabel}`);
@@ -250,22 +266,42 @@ const LiabilitiesAnalysisTab: React.FC<LiabilitiesAnalysisTabProps> = ({
     rows.push(`Generated: ${new Date(report.generatedAt).toLocaleString()}`);
     rows.push("");
 
-    // Section 1: Opening Balances
-    rows.push("Opening Balances");
-    rows.push("Account Code,Account Name,Amount");
-    for (const ab of report.accountBalances) {
-      rows.push(`"${ab.accountCode}","${ab.accountName}",${ab.openingBalance.toFixed(2)}`);
-    }
-    rows.push(`,"Total Opening Balance",${report.totalOpeningBalance.toFixed(2)}`);
-    rows.push("");
+    if (isMultiPeriod) {
+      // Multi-period CSV: columns per month
+      const headers = ["", ...periods.map((p) => p.periodLabel)];
+      rows.push(headers.join(","));
 
-    // Section 2: Movement Summary
-    rows.push("Movement Summary");
-    rows.push(`"Total Additions (Credits)",${report.totalAdditions.toFixed(2)}`);
-    rows.push(`"Total Payments (Debits)",${report.totalPayments.toFixed(2)}`);
-    rows.push(`"Net Movement",${report.netMovement.toFixed(2)}`);
-    rows.push(`"FX Effects",${report.fxEffects.toFixed(2)}`);
-    rows.push(`"Closing Balance",${report.totalClosingBalance.toFixed(2)}`);
+      // Opening balances per account
+      for (const ab of report.accountBalances) {
+        const vals = periods.map((p) => {
+          const pab = p.accountBalances.find((a) => a.accountCode === ab.accountCode);
+          return (pab?.openingBalance || 0).toFixed(2);
+        });
+        rows.push(`"${ab.accountName}",${vals.join(",")}`);
+      }
+      rows.push(`"Opening Balance",${periods.map((p) => p.totalOpeningBalance.toFixed(2)).join(",")}`);
+      rows.push("");
+      rows.push(`"Actual Monthly Accrued",${periods.map((p) => p.totalAdditions.toFixed(2)).join(",")}`);
+      rows.push(`"Actual Paid",${periods.map((p) => p.totalPayments.toFixed(2)).join(",")}`);
+      rows.push(`"Net Movement",${periods.map((p) => p.netMovement.toFixed(2)).join(",")}`);
+      rows.push(`"FX Effects",${periods.map((p) => p.fxEffects.toFixed(2)).join(",")}`);
+      rows.push(`"Closing Balance",${periods.map((p) => p.totalClosingBalance.toFixed(2)).join(",")}`);
+    } else {
+      // Single-period CSV
+      rows.push("Opening Balances");
+      rows.push("Account Code,Account Name,Amount");
+      for (const ab of report.accountBalances) {
+        rows.push(`"${ab.accountCode}","${ab.accountName}",${ab.openingBalance.toFixed(2)}`);
+      }
+      rows.push(`,"Total Opening Balance",${report.totalOpeningBalance.toFixed(2)}`);
+      rows.push("");
+      rows.push("Movement Summary");
+      rows.push(`"Total Additions (Credits)",${report.totalAdditions.toFixed(2)}`);
+      rows.push(`"Total Payments (Debits)",${report.totalPayments.toFixed(2)}`);
+      rows.push(`"Net Movement",${report.netMovement.toFixed(2)}`);
+      rows.push(`"FX Effects",${report.fxEffects.toFixed(2)}`);
+      rows.push(`"Closing Balance",${report.totalClosingBalance.toFixed(2)}`);
+    }
 
     const blob = new Blob([rows.join("\n")], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
@@ -278,6 +314,201 @@ const LiabilitiesAnalysisTab: React.FC<LiabilitiesAnalysisTabProps> = ({
 
   const filteredAccounts = getFilteredAccounts();
   const report = liabilitiesAnalysisState.report;
+  const periods = report?.periods || [];
+  const isMultiPeriod = periods.length > 1;
+
+  // ============================================================
+  // Render helpers
+  // ============================================================
+
+  const renderSinglePeriodTable = () => {
+    if (!report) return null;
+    const col = periods[0] || report;
+
+    return (
+      <div className="px-6 py-4">
+        <table className="w-full">
+          <thead>
+            <tr className="border-b-2 border-gray-300">
+              <th className="text-left py-2 px-3 text-sm font-semibold text-gray-700" style={{ width: "60%" }}>
+                &nbsp;
+              </th>
+              <th className="text-right py-2 px-3 text-sm font-semibold text-gray-700" style={{ width: "40%" }}>
+                {col.periodLabel}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {col.accountBalances.map((ab) => (
+              <tr key={ab.accountCode} className="border-b border-gray-100">
+                <td className="py-2 px-3 text-sm text-gray-800">{ab.accountName}</td>
+                <td className="py-2 px-3 text-sm text-right font-mono text-gray-800">
+                  {formatLiabilityAmount(ab.openingBalance)}
+                </td>
+              </tr>
+            ))}
+
+            <tr className="border-b-2 border-gray-300" style={{ backgroundColor: "#d4edda" }}>
+              <td className="py-2 px-3 text-sm font-bold text-gray-900">Opening Balance</td>
+              <td className="py-2 px-3 text-sm text-right font-mono font-bold text-gray-900">
+                {formatLiabilityAmount(col.totalOpeningBalance)}
+              </td>
+            </tr>
+
+            <tr className="border-b border-gray-100">
+              <td className="py-2 px-3 text-sm text-gray-800">Actual Monthly Accrued</td>
+              <td className="py-2 px-3 text-sm text-right font-mono text-gray-800">
+                {formatLiabilityAmount(col.totalAdditions)}
+              </td>
+            </tr>
+
+            <tr className="border-b border-gray-100">
+              <td className="py-2 px-3 text-sm text-gray-800">Actual Paid</td>
+              <td className="py-2 px-3 text-sm text-right font-mono text-gray-800">
+                {formatLiabilityAmount(-col.totalPayments)}
+              </td>
+            </tr>
+
+            <tr className="border-b border-gray-200">
+              <td className="py-2 px-3 text-sm text-gray-800">Net Liabilities Mov&apos;t</td>
+              <td className="py-2 px-3 text-sm text-right font-mono text-gray-800">
+                {formatLiabilityAmount(col.netMovement)}
+              </td>
+            </tr>
+
+            {Math.abs(col.fxEffects) >= 0.01 && (
+              <tr className="border-b border-gray-200">
+                <td className="py-2 px-3 text-sm text-gray-800">FX Effects</td>
+                <td className="py-2 px-3 text-sm text-right font-mono text-gray-800">
+                  {formatLiabilityAmount(col.fxEffects)}
+                </td>
+              </tr>
+            )}
+
+            <tr style={{ backgroundColor: "#d4edda" }}>
+              <td className="py-2 px-3 text-sm font-bold text-gray-900">Closing Balance</td>
+              <td className="py-2 px-3 text-sm text-right font-mono font-bold text-gray-900">
+                {formatLiabilityAmount(col.totalClosingBalance)}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    );
+  };
+
+  const renderMultiPeriodTable = () => {
+    if (!report || periods.length === 0) return null;
+
+    // Use the first period's account list for row labels
+    const accountCodes = periods[0].accountBalances.map((a) => a.accountCode);
+
+    return (
+      <div className="px-6 py-4 overflow-x-auto">
+        <table className="w-full min-w-max">
+          <thead>
+            <tr className="border-b-2 border-gray-300">
+              <th className="text-left py-2 px-3 text-sm font-semibold text-gray-700 sticky left-0 bg-white min-w-[200px]">
+                &nbsp;
+              </th>
+              {periods.map((p) => (
+                <th key={p.period} className="text-right py-2 px-3 text-sm font-semibold text-gray-700 min-w-[120px]">
+                  {p.periodLabel}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {/* Section 1: Opening Balances per Account */}
+            {accountCodes.map((code) => {
+              const name = periods[0].accountBalances.find((a) => a.accountCode === code)?.accountName || code;
+              return (
+                <tr key={code} className="border-b border-gray-100">
+                  <td className="py-2 px-3 text-sm text-gray-800 sticky left-0 bg-white">{name}</td>
+                  {periods.map((p) => {
+                    const ab = p.accountBalances.find((a) => a.accountCode === code);
+                    return (
+                      <td key={p.period} className="py-2 px-3 text-sm text-right font-mono text-gray-800">
+                        {formatLiabilityAmount(ab?.openingBalance || 0)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+
+            {/* Opening Balance Total */}
+            <tr className="border-b-2 border-gray-300" style={{ backgroundColor: "#d4edda" }}>
+              <td className="py-2 px-3 text-sm font-bold text-gray-900 sticky left-0" style={{ backgroundColor: "#d4edda" }}>
+                Opening Balance
+              </td>
+              {periods.map((p) => (
+                <td key={p.period} className="py-2 px-3 text-sm text-right font-mono font-bold text-gray-900">
+                  {formatLiabilityAmount(p.totalOpeningBalance)}
+                </td>
+              ))}
+            </tr>
+
+            {/* Section 2: Movement Summary */}
+            <tr className="border-b border-gray-100">
+              <td className="py-2 px-3 text-sm text-gray-800 sticky left-0 bg-white">Actual Monthly Accrued</td>
+              {periods.map((p) => (
+                <td key={p.period} className="py-2 px-3 text-sm text-right font-mono text-gray-800">
+                  {formatLiabilityAmount(p.totalAdditions)}
+                </td>
+              ))}
+            </tr>
+
+            <tr className="border-b border-gray-100">
+              <td className="py-2 px-3 text-sm text-gray-800 sticky left-0 bg-white">Actual Paid</td>
+              {periods.map((p) => (
+                <td key={p.period} className="py-2 px-3 text-sm text-right font-mono text-gray-800">
+                  {formatLiabilityAmount(-p.totalPayments)}
+                </td>
+              ))}
+            </tr>
+
+            <tr className="border-b border-gray-200">
+              <td className="py-2 px-3 text-sm text-gray-800 sticky left-0 bg-white">Net Liabilities Mov&apos;t</td>
+              {periods.map((p) => (
+                <td key={p.period} className="py-2 px-3 text-sm text-right font-mono text-gray-800">
+                  {formatLiabilityAmount(p.netMovement)}
+                </td>
+              ))}
+            </tr>
+
+            {/* FX Effects - show if any period has non-zero */}
+            {periods.some((p) => Math.abs(p.fxEffects) >= 0.01) && (
+              <tr className="border-b border-gray-200">
+                <td className="py-2 px-3 text-sm text-gray-800 sticky left-0 bg-white">FX Effects</td>
+                {periods.map((p) => (
+                  <td key={p.period} className="py-2 px-3 text-sm text-right font-mono text-gray-800">
+                    {Math.abs(p.fxEffects) < 0.01 ? "-" : formatLiabilityAmount(p.fxEffects)}
+                  </td>
+                ))}
+              </tr>
+            )}
+
+            {/* Closing Balance */}
+            <tr style={{ backgroundColor: "#d4edda" }}>
+              <td className="py-2 px-3 text-sm font-bold text-gray-900 sticky left-0" style={{ backgroundColor: "#d4edda" }}>
+                Closing Balance
+              </td>
+              {periods.map((p) => (
+                <td key={p.period} className="py-2 px-3 text-sm text-right font-mono font-bold text-gray-900">
+                  {formatLiabilityAmount(p.totalClosingBalance)}
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    );
+  };
+
+  // ============================================================
+  // Main Render
+  // ============================================================
 
   return (
     <div className="space-y-6">
@@ -442,6 +673,7 @@ const LiabilitiesAnalysisTab: React.FC<LiabilitiesAnalysisTabProps> = ({
                 <h3 className="text-lg font-bold text-gray-900">Liabilities Analysis</h3>
                 <p className="text-sm text-gray-500 mt-1">
                   {entityName} &bull; {report.consolidationCurrency}
+                  {isMultiPeriod && ` \u2022 ${periods.length} months`}
                 </p>
               </div>
               <div className="text-right">
@@ -451,83 +683,11 @@ const LiabilitiesAnalysisTab: React.FC<LiabilitiesAnalysisTabProps> = ({
             </div>
           </div>
 
-          {/* Report Table */}
-          <div className="px-6 py-4">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b-2 border-gray-300">
-                  <th className="text-left py-2 px-3 text-sm font-semibold text-gray-700" style={{ width: "60%" }}>
-                    &nbsp;
-                  </th>
-                  <th className="text-right py-2 px-3 text-sm font-semibold text-gray-700" style={{ width: "40%" }}>
-                    {report.periodLabel}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {/* Section 1: Opening Balances per Account */}
-                {report.accountBalances.map((ab) => (
-                  <tr key={ab.accountCode} className="border-b border-gray-100">
-                    <td className="py-2 px-3 text-sm text-gray-800">{ab.accountName}</td>
-                    <td className="py-2 px-3 text-sm text-right font-mono text-gray-800">
-                      {formatLiabilityAmount(ab.openingBalance)}
-                    </td>
-                  </tr>
-                ))}
+          {/* Report Table - Single or Multi-period */}
+          {isMultiPeriod ? renderMultiPeriodTable() : renderSinglePeriodTable()}
 
-                {/* Opening Balance Total */}
-                <tr className="border-b-2 border-gray-300" style={{ backgroundColor: "#d4edda" }}>
-                  <td className="py-2 px-3 text-sm font-bold text-gray-900">Opening Balance</td>
-                  <td className="py-2 px-3 text-sm text-right font-mono font-bold text-gray-900">
-                    {formatLiabilityAmount(report.totalOpeningBalance)}
-                  </td>
-                </tr>
-
-                {/* Section 2: Movement Summary */}
-                <tr className="border-b border-gray-100">
-                  <td className="py-2 px-3 text-sm text-gray-800">Actual Monthly Accrued</td>
-                  <td className="py-2 px-3 text-sm text-right font-mono text-gray-800">
-                    {formatLiabilityAmount(report.totalAdditions)}
-                  </td>
-                </tr>
-
-                <tr className="border-b border-gray-100">
-                  <td className="py-2 px-3 text-sm text-gray-800">Actual Paid</td>
-                  <td className="py-2 px-3 text-sm text-right font-mono text-gray-800">
-                    {formatLiabilityAmount(-report.totalPayments)}
-                  </td>
-                </tr>
-
-                <tr className="border-b border-gray-200">
-                  <td className="py-2 px-3 text-sm text-gray-800">Net Liabilities Mov&apos;t</td>
-                  <td className="py-2 px-3 text-sm text-right font-mono text-gray-800">
-                    {formatLiabilityAmount(report.netMovement)}
-                  </td>
-                </tr>
-
-                {/* FX Effects */}
-                {Math.abs(report.fxEffects) >= 0.01 && (
-                  <tr className="border-b border-gray-200">
-                    <td className="py-2 px-3 text-sm text-gray-800">FX Effects</td>
-                    <td className="py-2 px-3 text-sm text-right font-mono text-gray-800">
-                      {formatLiabilityAmount(report.fxEffects)}
-                    </td>
-                  </tr>
-                )}
-
-                {/* Closing Balance */}
-                <tr style={{ backgroundColor: "#d4edda" }}>
-                  <td className="py-2 px-3 text-sm font-bold text-gray-900">Closing Balance</td>
-                  <td className="py-2 px-3 text-sm text-right font-mono font-bold text-gray-900">
-                    {formatLiabilityAmount(report.totalClosingBalance)}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          {/* Company Breakdown */}
-          {report.companyBreakdown.length > 1 && (
+          {/* Company Breakdown (single-period only) */}
+          {!isMultiPeriod && report.companyBreakdown.length > 1 && (
             <div className="px-6 py-4 border-t border-gray-200">
               <h4 className="text-sm font-semibold text-gray-700 mb-3">Company Breakdown</h4>
               <table className="w-full text-sm">

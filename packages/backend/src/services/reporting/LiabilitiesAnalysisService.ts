@@ -1,6 +1,7 @@
 // FILE: packages/backend/src/services/reporting/LiabilitiesAnalysisService.ts
 // Liabilities Analysis Service (Group-Only, Consolidated COA)
 // Generates liabilities analysis reports using the consolidated chart of accounts.
+// Supports multi-period month-on-month view for quarter/year/range selections.
 // Aggregates balances across all member companies by accountCode, matching the
 // consolidated trial balance approach with FX translation.
 
@@ -51,6 +52,19 @@ export interface LiabilityCompanyBreakdown {
   translatedClosing: number;
 }
 
+export interface PeriodColumnData {
+  period: string;       // "2025-07"
+  periodLabel: string;  // "31-Jul-25"
+  accountBalances: LiabilityAccountBalance[];
+  totalOpeningBalance: number;
+  totalAdditions: number;
+  totalPayments: number;
+  netMovement: number;
+  fxEffects: number;
+  totalClosingBalance: number;
+  companyBreakdown: LiabilityCompanyBreakdown[];
+}
+
 export interface LiabilitiesAnalysisResult {
   consolidationGroupId: string;
   periodEnd: string;
@@ -58,19 +72,18 @@ export interface LiabilitiesAnalysisResult {
   consolidationCurrency: string;
   generatedAt: string;
 
-  // Section 1: Opening balances per consolidated account
+  // Overall range totals (first month opening → last month closing)
   accountBalances: LiabilityAccountBalance[];
   totalOpeningBalance: number;
-
-  // Section 2: Movement summary
   totalAdditions: number;
   totalPayments: number;
   netMovement: number;
   fxEffects: number;
   totalClosingBalance: number;
-
-  // Company breakdown
   companyBreakdown: LiabilityCompanyBreakdown[];
+
+  // Multi-period: one entry per month
+  periods: PeriodColumnData[];
 
   validation: {
     errors: string[];
@@ -111,8 +124,8 @@ export class LiabilitiesAnalysisService {
   }
 
   /**
-   * Generate liabilities analysis report
-   * Aggregates across all member companies by accountCode (matching consolidated TB pattern)
+   * Generate liabilities analysis report with multi-period support.
+   * Quarter/Year/Range → one column per month; single month → one column.
    */
   async generateLiabilitiesAnalysis(
     request: LiabilitiesAnalysisRequest
@@ -161,20 +174,6 @@ export class LiabilitiesAnalysisService {
 
     console.log(`   📊 Consolidating ${companies.length} companies → ${consolidationCurrency}`);
 
-    // Resolve periods
-    const resolvedPeriodEnd = this.resolveToEndMonth(request.periodEnd);
-    const priorPeriod = this.getBalancePriorPeriod(request.periodEnd);
-    const periodStartDate = `${this.resolveToStartMonth(request.periodEnd)}-01`;
-    const periodEndDate = this.getLastDayOfMonth(resolvedPeriodEnd);
-    const priorPeriodEndDate = this.getLastDayOfMonth(priorPeriod);
-
-    console.log(`   Prior period end: ${priorPeriodEndDate}`);
-    console.log(`   Period range: ${periodStartDate} to ${periodEndDate}`);
-
-    // Get exchange rates for both periods
-    const currentRates = await this.getExchangeRates(resolvedPeriodEnd, consolidationCurrency);
-    const priorRates = await this.getExchangeRates(priorPeriod, consolidationCurrency);
-
     // Get Group COA account names for the selected codes
     const groupCOAAccounts = await prisma.consolidatedChartOfAccounts.findMany({
       where: {
@@ -184,14 +183,130 @@ export class LiabilitiesAnalysisService {
     });
     const accountNameMap = new Map(groupCOAAccounts.map((a) => [a.accountCode, a.accountName]));
 
-    // ================================================================
-    // Aggregate balances across all companies by accountCode
-    // ================================================================
-    console.log("\n   📊 Calculating consolidated account balances...");
+    // Pre-fetch company accounts once (reused across all months)
+    const companyAccountsCache = new Map<string, Array<{ id: string; accountCode: string }>>();
+    for (const company of companies) {
+      const companyAccounts = await prisma.account.findMany({
+        where: {
+          companyId: company.id,
+          accountCode: { in: request.selectedAccountCodes },
+          isActive: true,
+          isIntercompany: false,
+        },
+        select: { id: true, accountCode: true },
+      });
+      if (companyAccounts.length > 0) {
+        companyAccountsCache.set(company.id, companyAccounts);
+      }
+    }
+
+    // Expand period to individual months
+    const months = this.expandPeriodToMonths(request.periodEnd);
+    console.log(`   📅 Expanded to ${months.length} month(s): ${months.join(", ")}`);
+
+    // Fetch exchange rates for all months + prior month (for first month's opening)
+    const priorMonth = this.getPriorMonth(months[0]);
+    const allRatePeriods = [priorMonth, ...months];
+    const allRates = await prisma.globalExchangeRate.findMany({
+      where: { period: { in: allRatePeriods }, isActive: true },
+    });
+
+    // Generate data for each month
+    const periods: PeriodColumnData[] = [];
+
+    for (const month of months) {
+      const columnData = await this.generateForSingleMonth(
+        month,
+        companies,
+        request.selectedAccountCodes,
+        accountNameMap,
+        companyAccountsCache,
+        consolidationCurrency,
+        allRates
+      );
+      periods.push(columnData);
+    }
+
+    // Calculate overall range totals
+    const firstPeriod = periods[0];
+    const lastPeriod = periods[periods.length - 1];
+
+    const overallAdditions = periods.reduce((sum, p) => sum + p.totalAdditions, 0);
+    const overallPayments = periods.reduce((sum, p) => sum + p.totalPayments, 0);
+    const overallNetMovement = overallAdditions - overallPayments;
+    const overallFxEffects = lastPeriod.totalClosingBalance - (firstPeriod.totalOpeningBalance + overallNetMovement);
+
+    // Overall account balances: first month opening, last month closing
+    const overallAccountBalances: LiabilityAccountBalance[] = request.selectedAccountCodes.map((code) => {
+      const firstAb = firstPeriod.accountBalances.find((a) => a.accountCode === code);
+      const lastAb = lastPeriod.accountBalances.find((a) => a.accountCode === code);
+      return {
+        accountCode: code,
+        accountName: accountNameMap.get(code) || code,
+        openingBalance: firstAb?.openingBalance || 0,
+        closingBalance: lastAb?.closingBalance || 0,
+      };
+    }).sort((a, b) => a.accountCode.localeCompare(b.accountCode));
+
+    const resolvedPeriodEnd = this.resolveToEndMonth(request.periodEnd);
+    const periodLabel = this.formatPeriodLabel(resolvedPeriodEnd);
+
+    console.log(`\n   Overall Opening: ${firstPeriod.totalOpeningBalance.toFixed(2)}`);
+    console.log(`   Overall Additions: ${overallAdditions.toFixed(2)}`);
+    console.log(`   Overall Payments: ${overallPayments.toFixed(2)}`);
+    console.log(`   Overall Net Movement: ${overallNetMovement.toFixed(2)}`);
+    console.log(`   Overall FX Effects: ${overallFxEffects.toFixed(2)}`);
+    console.log(`   Overall Closing: ${lastPeriod.totalClosingBalance.toFixed(2)}`);
+    console.log("\n   ✅ Liabilities Analysis generation complete");
+    console.log("=".repeat(80));
+
+    return {
+      consolidationGroupId: request.consolidationGroupId,
+      periodEnd: request.periodEnd,
+      periodLabel,
+      consolidationCurrency,
+      generatedAt: new Date().toISOString(),
+      accountBalances: overallAccountBalances,
+      totalOpeningBalance: firstPeriod.totalOpeningBalance,
+      totalAdditions: overallAdditions,
+      totalPayments: overallPayments,
+      netMovement: overallNetMovement,
+      fxEffects: overallFxEffects,
+      totalClosingBalance: lastPeriod.totalClosingBalance,
+      companyBreakdown: lastPeriod.companyBreakdown,
+      periods,
+      validation,
+    };
+  }
+
+  // ============================================================
+  // Single-Month Calculation
+  // ============================================================
+
+  /**
+   * Generate data for a single month, aggregated across all companies.
+   */
+  private async generateForSingleMonth(
+    month: string,
+    companies: Company[],
+    selectedAccountCodes: string[],
+    accountNameMap: Map<string, string>,
+    companyAccountsCache: Map<string, Array<{ id: string; accountCode: string }>>,
+    consolidationCurrency: string,
+    allRates: GlobalExchangeRate[]
+  ): Promise<PeriodColumnData> {
+    const priorMonth = this.getPriorMonth(month);
+    const periodStartDate = `${month}-01`;
+    const periodEndDate = this.getLastDayOfMonth(month);
+    const priorPeriodEndDate = this.getLastDayOfMonth(priorMonth);
+
+    // Filter rates for this month and prior month
+    const currentRates = allRates.filter((r) => r.period === month);
+    const priorRates = allRates.filter((r) => r.period === priorMonth);
 
     // Initialize per-account accumulators
     const accountBalanceMap = new Map<string, LiabilityAccountBalance>();
-    for (const code of request.selectedAccountCodes) {
+    for (const code of selectedAccountCodes) {
       accountBalanceMap.set(code, {
         accountCode: code,
         accountName: accountNameMap.get(code) || code,
@@ -207,60 +322,38 @@ export class LiabilitiesAnalysisService {
     const companyBreakdowns: LiabilityCompanyBreakdown[] = [];
 
     for (const company of companies) {
-      // Find company accounts matching the selected codes
-      const companyAccounts = await prisma.account.findMany({
-        where: {
-          companyId: company.id,
-          accountCode: { in: request.selectedAccountCodes },
-          isActive: true,
-          isIntercompany: false,
-        },
-        select: { id: true, accountCode: true },
-      });
-
-      if (companyAccounts.length === 0) continue;
+      const companyAccounts = companyAccountsCache.get(company.id);
+      if (!companyAccounts || companyAccounts.length === 0) continue;
 
       const companyAccountIds = companyAccounts.map((a) => a.id);
       const codeToIdMap = new Map(companyAccounts.map((a) => [a.accountCode, a.id]));
 
-      // Get opening balances per account (cumulative to prior period end)
+      // Get opening balances (cumulative to prior period end)
       const openingBalances = await this.getAccountBalances(
-        company.id,
-        companyAccountIds,
-        priorPeriodEndDate
+        company.id, companyAccountIds, priorPeriodEndDate
       );
 
-      // Get closing balances per account (cumulative to current period end)
+      // Get closing balances (cumulative to current period end)
       const closingBalances = await this.getAccountBalances(
-        company.id,
-        companyAccountIds,
-        periodEndDate
+        company.id, companyAccountIds, periodEndDate
       );
 
-      // Get period movements (total credits and debits)
+      // Get period movements
       const movements = await this.getPeriodMovements(
-        company.id,
-        companyAccountIds,
-        periodStartDate,
-        periodEndDate
+        company.id, companyAccountIds, periodStartDate, periodEndDate
       );
 
-      // Build opening/closing maps by accountCode
+      // Build maps by accountCode
       const openingMap = new Map<string, number>();
       const closingMap = new Map<string, number>();
-
-      for (const ob of openingBalances) {
-        openingMap.set(ob.accountCode, ob.balance);
-      }
-      for (const cb of closingBalances) {
-        closingMap.set(cb.accountCode, cb.balance);
-      }
+      for (const ob of openingBalances) openingMap.set(ob.accountCode, ob.balance);
+      for (const cb of closingBalances) closingMap.set(cb.accountCode, cb.balance);
 
       // Accumulate per-account balances (translated)
       let companyOpening = 0;
       let companyClosing = 0;
 
-      for (const code of request.selectedAccountCodes) {
+      for (const code of selectedAccountCodes) {
         if (!codeToIdMap.has(code)) continue;
 
         const opening = openingMap.get(code) || 0;
@@ -308,7 +401,6 @@ export class LiabilitiesAnalysisService {
         ? translatedCompanyClosing / companyClosing
         : 1;
 
-      // Only include companies that have relevant accounts
       if (companyOpening !== 0 || companyClosing !== 0 || movements.totalCredits !== 0 || movements.totalDebits !== 0) {
         companyBreakdowns.push({
           companyId: company.id,
@@ -329,32 +421,15 @@ export class LiabilitiesAnalysisService {
       }
     }
 
-    // Convert accountBalanceMap to sorted array
     const accountBalances = Array.from(accountBalanceMap.values())
       .sort((a, b) => a.accountCode.localeCompare(b.accountCode));
 
-    // Calculate net movement and FX effects (balancing figure)
     const netMovement = totalAdditions - totalPayments;
     const fxEffects = totalClosingBalance - (totalOpeningBalance + netMovement);
 
-    // Generate period label
-    const periodLabel = this.formatPeriodLabel(resolvedPeriodEnd);
-
-    console.log(`\n   Opening Balance: ${totalOpeningBalance.toFixed(2)}`);
-    console.log(`   Total Additions: ${totalAdditions.toFixed(2)}`);
-    console.log(`   Total Payments: ${totalPayments.toFixed(2)}`);
-    console.log(`   Net Movement: ${netMovement.toFixed(2)}`);
-    console.log(`   FX Effects: ${fxEffects.toFixed(2)}`);
-    console.log(`   Closing Balance: ${totalClosingBalance.toFixed(2)}`);
-    console.log("\n   ✅ Liabilities Analysis generation complete");
-    console.log("=".repeat(80));
-
     return {
-      consolidationGroupId: request.consolidationGroupId,
-      periodEnd: request.periodEnd,
-      periodLabel,
-      consolidationCurrency,
-      generatedAt: new Date().toISOString(),
+      period: month,
+      periodLabel: this.formatPeriodLabel(month),
       accountBalances,
       totalOpeningBalance,
       totalAdditions,
@@ -363,13 +438,71 @@ export class LiabilitiesAnalysisService {
       fxEffects,
       totalClosingBalance,
       companyBreakdown: companyBreakdowns,
-      validation,
     };
   }
 
   // ============================================================
   // Private Helper Methods
   // ============================================================
+
+  /**
+   * Expand a period to its constituent months (not YTD).
+   * "2025-09" → ["2025-09"]
+   * "2025-Q3" → ["2025-07", "2025-08", "2025-09"]
+   * "2025"    → ["2025-01", ..., "2025-12"]
+   * "2025-04:2025-09" → ["2025-04", ..., "2025-09"]
+   */
+  private expandPeriodToMonths(period: string): string[] {
+    // Range: YYYY-MM:YYYY-MM
+    if (/^\d{4}-\d{2}:\d{4}-\d{2}$/.test(period)) {
+      const [start, end] = period.split(":");
+      return this.generateMonthRange(start, end);
+    }
+    // Year: YYYY
+    if (/^\d{4}$/.test(period)) {
+      return Array.from({ length: 12 }, (_, i) =>
+        `${period}-${String(i + 1).padStart(2, "0")}`
+      );
+    }
+    // Quarter: YYYY-QN
+    if (/^\d{4}-Q[1-4]$/.test(period)) {
+      const [year, qStr] = period.split("-");
+      const q = parseInt(qStr.substring(1));
+      const startMonth = (q - 1) * 3 + 1;
+      const endMonth = q * 3;
+      return Array.from({ length: endMonth - startMonth + 1 }, (_, i) =>
+        `${year}-${String(startMonth + i).padStart(2, "0")}`
+      );
+    }
+    // Single month: YYYY-MM
+    return [period];
+  }
+
+  /**
+   * Generate array of YYYY-MM strings from start to end (inclusive)
+   */
+  private generateMonthRange(start: string, end: string): string[] {
+    const [startYear, startMonth] = start.split("-").map(Number);
+    const [endYear, endMonth] = end.split("-").map(Number);
+    const months: string[] = [];
+    let y = startYear;
+    let m = startMonth;
+    while (y < endYear || (y === endYear && m <= endMonth)) {
+      months.push(`${y}-${String(m).padStart(2, "0")}`);
+      m++;
+      if (m > 12) { m = 1; y++; }
+    }
+    return months;
+  }
+
+  /**
+   * Get the month immediately before a given YYYY-MM
+   */
+  private getPriorMonth(period: string): string {
+    const [year, month] = period.split("-").map(Number);
+    if (month === 1) return `${year - 1}-12`;
+    return `${year}-${String(month - 1).padStart(2, "0")}`;
+  }
 
   /**
    * Get cumulative balances for specific accounts as of a date
@@ -503,18 +636,6 @@ export class LiabilitiesAnalysisService {
   }
 
   /**
-   * Get exchange rates for a period
-   */
-  private async getExchangeRates(
-    period: string,
-    baseCurrency: string
-  ): Promise<GlobalExchangeRate[]> {
-    return prisma.globalExchangeRate.findMany({
-      where: { period, isActive: true },
-    });
-  }
-
-  /**
    * Get the last day of a month in YYYY-MM-DD format
    */
   private getLastDayOfMonth(period: string): string {
@@ -540,37 +661,5 @@ export class LiabilitiesAnalysisService {
       return period.split(":")[1];
     }
     return period;
-  }
-
-  /**
-   * Resolve any period format to its starting YYYY-MM
-   */
-  private resolveToStartMonth(period: string): string {
-    if (/^\d{4}-Q[1-4]$/.test(period)) {
-      const [year, quarter] = period.split("-");
-      const q = parseInt(quarter.substring(1));
-      const startMonth = (q - 1) * 3 + 1;
-      return `${year}-${String(startMonth).padStart(2, "0")}`;
-    }
-    if (/^\d{4}$/.test(period)) {
-      return `${period}-01`;
-    }
-    if (/^\d{4}-\d{2}:\d{4}-\d{2}$/.test(period)) {
-      return period.split(":")[0];
-    }
-    return period;
-  }
-
-  /**
-   * Get the prior period for opening balances
-   * Returns the month immediately before the period starts
-   */
-  private getBalancePriorPeriod(period: string): string {
-    const startMonth = this.resolveToStartMonth(period);
-    const [year, month] = startMonth.split("-").map(Number);
-    if (month === 1) {
-      return `${year - 1}-12`;
-    }
-    return `${year}-${String(month - 1).padStart(2, "0")}`;
   }
 }
