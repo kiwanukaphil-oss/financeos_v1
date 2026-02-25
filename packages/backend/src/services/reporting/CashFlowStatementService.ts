@@ -974,17 +974,26 @@ export class CashFlowStatementService {
 
       const movement = currentBalance - priorBalance;
 
-      // Translate to consolidation currency using closing rate
-      const translatedMovement = this.translateAmount(
-        movement,
+      // Translate each period's balance using its own closing rate,
+      // matching how the Balance Sheet / Trial Balance computes translated movements.
+      // This ensures CFS movements align with BS Q-on-Q variances for consolidation groups.
+      const translatedPrior = this.translateAmount(
+        priorBalance,
+        company.functionalCurrency,
+        consolidationCurrency,
+        priorRates
+      );
+      const translatedCurrent = this.translateAmount(
+        currentBalance,
         company.functionalCurrency,
         consolidationCurrency,
         currentRates
       );
+      const translatedMovement = translatedCurrent - translatedPrior;
 
       totalMovement += translatedMovement;
 
-      if (movement !== 0) {
+      if (movement !== 0 || translatedMovement !== 0) {
         breakdown.push({
           companyId: company.id,
           companyName: company.name,
@@ -1002,7 +1011,11 @@ export class CashFlowStatementService {
   }
 
   /**
-   * Get balance for accounts with a specific balanceSheetCategory as of period end
+   * Get balance for accounts with a specific balanceSheetCategory as of period end.
+   * Uses accountType (not per-account normalBalance) to determine sign convention,
+   * matching the DimensionalBSService approach. This ensures contra-accounts
+   * (e.g., Allowance for Doubtful Accounts) are correctly offset against their
+   * parent category rather than added to it.
    */
   private async getAccountCategoryBalance(
     companyId: string,
@@ -1016,7 +1029,7 @@ export class CashFlowStatementService {
       SELECT
         COALESCE(SUM(
           CASE
-            WHEN a."normalBalance" = 'debit' THEN
+            WHEN a."accountType" IN ('Assets', 'Asset') THEN
               COALESCE(tl."debitAmountFunctional", 0) - COALESCE(tl."creditAmountFunctional", 0)
             ELSE
               COALESCE(tl."creditAmountFunctional", 0) - COALESCE(tl."debitAmountFunctional", 0)
@@ -1028,7 +1041,7 @@ export class CashFlowStatementService {
       WHERE ft."companyId" = ${companyId}
         AND ft."transactionDate" <= ${periodEndDate}
         AND ft."isPosted" = true
-          AND ft."status" = 'POSTED'
+        AND ft."status" = 'POSTED'
         AND a."balanceSheetCategory" = ${balanceSheetCategory}
         AND a."isIntercompany" = false
     `;

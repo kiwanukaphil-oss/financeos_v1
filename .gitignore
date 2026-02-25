@@ -31,6 +31,9 @@ logs/
 .DS_Store
 Thumbs.db
 
+# Archived docs
+New folder/
+
 # Temporary files
 *.tmp
 *.temp
