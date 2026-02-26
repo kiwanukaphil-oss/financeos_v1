@@ -425,7 +425,6 @@ export class NotesToFinancialsService {
         entityName = group.groupName;
         currency = group.consolidationCurrency;
       }
-      await prisma.$disconnect();
     } else if (request.companyId) {
       const company = await prisma.company.findUnique({
         where: { id: request.companyId },
@@ -434,7 +433,6 @@ export class NotesToFinancialsService {
         entityName = company.name;
         currency = company.functionalCurrency;
       }
-      await prisma.$disconnect();
     }
 
     // Get the full dimensional BS report for computed equity items
@@ -669,8 +667,7 @@ export class NotesToFinancialsService {
 
     // Uses shared prisma instance from config/database (ADR-002)
 
-    try {
-      // Helper to get period end date
+    // Helper to get period end date
       const getPeriodEndDate = (period: string): string => {
         const [year, month] = period.split("-");
         return `${period}-${new Date(parseInt(year), parseInt(month), 0).getDate()}`;
@@ -1077,9 +1074,6 @@ export class NotesToFinancialsService {
         totalNbvComparative,
         depreciationNarrative,
       };
-    } finally {
-      await prisma.$disconnect();
-    }
   }
 
   private emptyPPESchedule(): PPEMovementSchedule {
@@ -1112,8 +1106,7 @@ export class NotesToFinancialsService {
   ): Promise<NoteAccountDetail[]> {
     // Uses shared prisma instance from config/database (ADR-002)
 
-    try {
-      // Helper to get period end date
+    // Helper to get period end date
       const getPeriodEndDate = (period: string): string => {
         const [year, month] = period.split("-");
         return `${period}-${new Date(parseInt(year), parseInt(month), 0).getDate()}`;
@@ -1259,8 +1252,5 @@ export class NotesToFinancialsService {
       accounts.sort((a, b) => a.accountCode.localeCompare(b.accountCode));
 
       return accounts;
-    } finally {
-      await prisma.$disconnect();
-    }
   }
 }

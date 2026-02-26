@@ -989,6 +989,11 @@ async function generateCompanyTrialBalance(companyId: string, period: string) {
   // Parse period to date range
   const { startDate, endDate } = parsePeriodToDates(period);
 
+  // Convert Date objects to ISO strings for transactionDate query
+  // (transactionDate is stored as String YYYY-MM-DD, not DateTime)
+  const startStr = startDate.toISOString().split('T')[0];
+  const endStr = endDate.toISOString().split('T')[0];
+
   // Get all active accounts for the company
   const accounts = await prisma.account.findMany({
     where: {
@@ -1013,16 +1018,18 @@ async function generateCompanyTrialBalance(companyId: string, period: string) {
     const category = normalizeAccountCategory(account.accountType, account.financialStatementCategory);
     const isBalanceSheet = ['assets', 'liabilities', 'equity'].includes(category);
 
-    // Get transactions
+    // Build date filter using string comparison (matches transactionDate storage format)
     const dateFilter = isBalanceSheet
-      ? { lte: endDate }
-      : { gte: startDate, lte: endDate };
+      ? { lte: endStr }
+      : { gte: startStr, lte: endStr };
 
     const transactionLines = await prisma.transactionLine.findMany({
       where: {
         accountId: account.id,
         transaction: {
           transactionDate: dateFilter as any,
+          isPosted: true,
+          status: 'POSTED',
         },
       },
     });

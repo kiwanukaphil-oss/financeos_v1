@@ -58,6 +58,10 @@ const prisma: PrismaClient =
     ? createPrismaClient()
     : (global.__prisma__ ??= createPrismaClient());
 
+// WARNING: Never call prisma.$disconnect() from service code.
+// This singleton is shared across the entire app — disconnecting it
+// kills the connection for all services. Only use $disconnect() in
+// standalone scripts, seeds, and test teardowns.
 export default prisma;
 
 export async function testDatabaseConnection(): Promise<boolean> {
