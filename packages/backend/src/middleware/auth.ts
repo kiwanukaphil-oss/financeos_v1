@@ -1,10 +1,21 @@
 /**
  * Authentication Middleware
  *
- * Provides JWT-based authentication for protected routes.
- * Validates tokens and attaches user information to requests.
+ * Responsible for: JWT token verification, role-based access control, token generation.
+ * NOT responsible for: User management or login logic — that lives in authRoutes.
+ *
+ * Key functions:
+ *   - authenticateToken: Express middleware that validates Bearer JWT and attaches user to req.
+ *   - requireRole: Middleware factory that restricts access to specified roles.
+ *   - optionalAuth: Attaches user if token present, continues regardless.
+ *   - generateToken: Creates a signed JWT for a user.
+ *   - verifyToken: Stateless token verification without middleware context.
+ *
+ * Dependencies: utils/logger
+ *
+ * Notes: In development, auth can be bypassed via X-Dev-Bypass-Auth header (see app.ts).
+ *        JWT_SECRET must be ≥32 chars; the middleware warns on weak secrets outside production.
  */
-
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { loggers } from "../utils/logger";

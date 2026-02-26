@@ -1,8 +1,26 @@
-// src/services/reporting/FinancialReportingService.ts
-import { PrismaClient, Prisma } from "@prisma/client";
+/**
+ * FinancialReportingService
+ *
+ * Responsible for: Generating IFRS-compliant Trial Balance reports with correct Retained Earnings calculation
+ * NOT responsible for: Balance sheet/P&L presentation — delegates to DimensionalBSService and DimensionalPLService
+ *
+ * Key functions:
+ *   - getTrialBalance: Generates a full trial balance with cumulative BS and period-only P&L balances
+ *   - calculateRetainedEarnings: Computes retained earnings from prior-period revenue and expenses
+ *   - calculateAccountBalance: Determines individual account balance per IFRS rules (cumulative vs period)
+ *   - getExpenseSummaryByFunction: Groups expenses by functional classification for the period
+ *
+ * Dependencies: config/database (Prisma client)
+ *
+ * Notes: Retained Earnings uses a dedicated calculation path (not direct ledger balance) to ensure
+ *        IFRS compliance. The RE account must be unique per company (accountType = 'Retained Earnings').
+ */
+import { Prisma } from "@prisma/client";
 import { Decimal } from "@prisma/client/runtime/library";
+import prisma from '../../config/database';
+import { loggers } from '../../utils/logger';
 
-const prisma = new PrismaClient();
+const log = loggers.service;
 
 export interface TrialBalanceRow {
   accountId: string;
@@ -72,9 +90,7 @@ export class FinancialReportingService {
     periodRange: string,
     includeZeroBalances: boolean = false
   ): Promise<TrialBalanceReport> {
-    console.log(
-      `🏦 Generating IFRS Trial Balance for company ${companyId}, period ${periodRange}`
-    );
+    log.info({ companyId, periodRange }, 'Generating IFRS Trial Balance');
 
     // Parse the period range
     const { periodStart, periodEnd, isYearEnd } =
@@ -95,7 +111,7 @@ export class FinancialReportingService {
       throw new Error(`Company with ID ${companyId} not found`);
     }
 
-    console.log(`📅 Period: ${periodStart} to ${periodEnd}`);
+    log.debug({ periodStart, periodEnd }, 'Period range parsed');
 
     // Get all accounts for the company with their classifications
     const accounts = await prisma.account.findMany({
@@ -114,7 +130,7 @@ export class FinancialReportingService {
       orderBy: { accountCode: "asc" },
     });
 
-    console.log(`📊 Found ${accounts.length} accounts`);
+    log.debug({ accountCount: accounts.length }, 'Accounts loaded for trial balance');
 
     // First, calculate retained earnings as at prior year-end
     const retainedEarningsData = await this.calculateRetainedEarnings(
@@ -181,9 +197,7 @@ export class FinancialReportingService {
       retainedEarningsData
     );
 
-    console.log(
-      `✅ Trial Balance generated: ${trialBalanceRows.length} accounts, balanced: ${summary.isBalanced}`
-    );
+    log.info({ accountCount: trialBalanceRows.length, isBalanced: summary.isBalanced }, 'Trial Balance generated');
 
     return {
       rows: trialBalanceRows,
@@ -210,9 +224,7 @@ export class FinancialReportingService {
     calculatedRetainedEarnings: Decimal;
   }> {
     const periodStart = periodEnd;
-    console.log(
-      `💰 Calculating Retained Earnings for prior periods (before ${periodStart})`
-    );
+    log.debug({ periodStart }, 'Calculating Retained Earnings for prior periods');
 
     // STEP 1: Get opening balance from Retained Earnings account itself
     // Note: transactionDate is stored as TEXT in ISO format (YYYY-MM-DD), so we compare as strings
@@ -241,7 +253,7 @@ export class FinancialReportingService {
     );
     const openingREBalance = openingREDebits.minus(openingRECredits); // Net debit balance
 
-    console.log(`🏛️ Opening Retained Earnings (Debit): ${openingREBalance}`);
+    log.debug({ openingREBalance: openingREBalance.toString() }, 'Opening Retained Earnings (Debit)');
 
     // STEP 2: Get Revenue (CREDITS increase revenue)
     const revenueResult = await prisma.$queryRaw<
@@ -319,14 +331,7 @@ export class FinancialReportingService {
     // 1,320,892,351 + (-348,046,795) = 972,845,556
     const calculatedRetainedEarnings = openingREBalance.plus(netPeriodChange);
 
-    console.log(`📈 Prior Period Revenue: ${priorPeriodRevenue}`);
-    console.log(`📉 Prior Period Gross Expenses (Debits): ${grossExpenses}`);
-    console.log(`💰 Prior Period Tax Benefits (Credits): ${taxBenefits}`);
-    console.log(`📊 Net Period Change: ${netPeriodChange}`);
-    console.log(`🏛️ Opening RE Balance: ${openingREBalance}`);
-    console.log(
-      `🎯 Final Calculated Retained Earnings: ${calculatedRetainedEarnings}`
-    );
+    log.debug({ priorPeriodRevenue: priorPeriodRevenue.toString(), grossExpenses: grossExpenses.toString(), taxBenefits: taxBenefits.toString(), netPeriodChange: netPeriodChange.toString(), openingREBalance: openingREBalance.toString(), calculatedRetainedEarnings: calculatedRetainedEarnings.toString() }, 'Retained Earnings calculation breakdown');
 
     // New postings-based RE calculation through prior year-end
     const endForRE = new Date(periodEnd);
@@ -400,7 +405,7 @@ export class FinancialReportingService {
     account: any,
     calculatedRetainedEarnings: Decimal
   ): Promise<TrialBalanceRow> {
-    console.log(`🏛️ Creating Retained Earnings row for ${account.accountCode}`);
+    log.debug({ accountCode: account.accountCode }, 'Creating Retained Earnings row');
 
     const category = this.normalizeAccountCategory(
       account.accountType,
@@ -475,26 +480,15 @@ export class FinancialReportingService {
     );
 
     if (isDebugAccount) {
-      console.log(
-        `\n🔍 ===== DEBUG START for ${account.accountCode}: ${account.accountName} =====`
-      );
-      console.log(`  Category: ${category}`);
-      console.log(`  isBalanceSheetAccount: ${isBalanceSheetAccount}`);
-      console.log(`  isIncomeStatementAccount: ${isIncomeStatementAccount}`);
+      log.debug({ accountCode: account.accountCode, accountName: account.accountName, category, isBalanceSheetAccount, isIncomeStatementAccount }, 'DEBUG: Account balance calculation start');
     }
 
     if (isBalanceSheetAccount) {
       // IFRS: Balance Sheet accounts show CUMULATIVE balance to period end
-      console.log(
-        `💰 Calculating cumulative balance for ${account.accountCode} (${category})`
-      );
+      log.debug({ accountCode: account.accountCode, category }, 'Calculating cumulative balance');
 
       if (isDebugAccount) {
-        console.log(`🔍 DEBUG Query Parameters:`);
-        console.log(`  Company ID: ${companyId}`);
-        console.log(`  Account ID: ${account.id}`);
-        console.log(`  Period End: ${periodEnd}`);
-        console.log(`  Period End Date Object: ${new Date(periodEnd)}`);
+        log.debug({ companyId, accountId: account.id, periodEnd }, 'DEBUG: BS query parameters');
       }
 
       const result = await prisma.$queryRaw<
@@ -511,7 +505,7 @@ export class FinancialReportingService {
     `;
 
       if (isDebugAccount) {
-        console.log(`🔍 DEBUG Raw SQL Results:`, result);
+        log.debug({ result }, 'DEBUG: BS raw SQL results');
       }
 
       if (result.length > 0) {
@@ -519,25 +513,19 @@ export class FinancialReportingService {
         totalCredits = new Decimal(result[0].totalCredits || 0);
 
         if (isDebugAccount) {
-          console.log(`🔍 DEBUG After Conversion:`);
-          console.log(`  totalDebits: ${totalDebits.toString()}`);
-          console.log(`  totalCredits: ${totalCredits.toString()}`);
+          log.debug({ totalDebits: totalDebits.toString(), totalCredits: totalCredits.toString() }, 'DEBUG: After conversion');
         }
       } else {
         if (isDebugAccount) {
-          console.log(`🔍 DEBUG: No SQL results returned`);
+          log.debug('DEBUG: No SQL results returned');
         }
       }
     } else if (isIncomeStatementAccount) {
       // IFRS: Income Statement accounts show PERIOD-ONLY activity
-      console.log(
-        `📈 Calculating period activity for ${account.accountCode} (${category})`
-      );
+      log.debug({ accountCode: account.accountCode, category }, 'Calculating period activity');
 
       if (isDebugAccount) {
-        console.log(`🔍 DEBUG P&L Query Parameters:`);
-        console.log(`  Period Start: ${periodStart}`);
-        console.log(`  Period End: ${periodEnd}`);
+        log.debug({ periodStart, periodEnd }, 'DEBUG: P&L query parameters');
       }
 
       const result = await prisma.$queryRaw<
@@ -555,7 +543,7 @@ export class FinancialReportingService {
     `;
 
       if (isDebugAccount) {
-        console.log(`🔍 DEBUG P&L Raw Results:`, result);
+        log.debug({ result }, 'DEBUG: P&L raw results');
       }
 
       if (result.length > 0) {
@@ -569,11 +557,7 @@ export class FinancialReportingService {
     const normalBalance = this.getAccountNormalBalance(category);
 
     if (isDebugAccount) {
-      console.log(`🔍 DEBUG Balance Calculation:`);
-      console.log(`  totalDebits: ${totalDebits.toString()}`);
-      console.log(`  totalCredits: ${totalCredits.toString()}`);
-      console.log(`  netBalance: ${netBalance.toString()}`);
-      console.log(`  normalBalance: ${normalBalance}`);
+      log.debug({ totalDebits: totalDebits.toString(), totalCredits: totalCredits.toString(), netBalance: netBalance.toString(), normalBalance }, 'DEBUG: Balance calculation');
     }
 
     // Present in trial balance format (separate Debit/Credit columns)
@@ -587,17 +571,13 @@ export class FinancialReportingService {
         debitBalance = netBalance;
         isDebitBalance = true;
         if (isDebugAccount) {
-          console.log(
-            `🔍 DEBUG: Positive netBalance -> debitBalance = ${debitBalance.toString()}`
-          );
+          log.debug({ debitBalance: debitBalance.toString() }, 'DEBUG: Positive netBalance -> debitBalance');
         }
       } else {
         creditBalance = netBalance.abs();
         isDebitBalance = false;
         if (isDebugAccount) {
-          console.log(
-            `🔍 DEBUG: Negative netBalance -> creditBalance = ${creditBalance.toString()}`
-          );
+          log.debug({ creditBalance: creditBalance.toString() }, 'DEBUG: Negative netBalance -> creditBalance');
         }
       }
     } else {
@@ -606,27 +586,19 @@ export class FinancialReportingService {
         creditBalance = netBalance.abs();
         isDebitBalance = false;
         if (isDebugAccount) {
-          console.log(
-            `🔍 DEBUG: Negative/Zero netBalance -> creditBalance = ${creditBalance.toString()}`
-          );
+          log.debug({ creditBalance: creditBalance.toString() }, 'DEBUG: Negative/Zero netBalance -> creditBalance');
         }
       } else {
         debitBalance = netBalance;
         isDebitBalance = true;
         if (isDebugAccount) {
-          console.log(
-            `🔍 DEBUG: Positive netBalance -> debitBalance = ${debitBalance.toString()}`
-          );
+          log.debug({ debitBalance: debitBalance.toString() }, 'DEBUG: Positive netBalance -> debitBalance');
         }
       }
     }
 
     if (isDebugAccount) {
-      console.log(`🔍 DEBUG Final Result:`);
-      console.log(`  debitBalance: ${debitBalance.toString()}`);
-      console.log(`  creditBalance: ${creditBalance.toString()}`);
-      console.log(`  isDebitBalance: ${isDebitBalance}`);
-      console.log(`🔍 ===== DEBUG END for ${account.accountCode} =====\n`);
+      log.debug({ accountCode: account.accountCode, debitBalance: debitBalance.toString(), creditBalance: creditBalance.toString(), isDebitBalance }, 'DEBUG: Account balance calculation end');
     }
 
     return {
@@ -679,9 +651,7 @@ export class FinancialReportingService {
       if (type === "expense") return "expenses";
     }
 
-    console.warn(
-      `⚠️  Unknown account category: ${accountType}/${financialStatementCategory}`
-    );
+    log.warn({ accountType, financialStatementCategory }, 'Unknown account category, defaulting to assets');
     return "assets"; // Default fallback
   }
 

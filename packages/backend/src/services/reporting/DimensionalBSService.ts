@@ -1,11 +1,26 @@
-// FILE: packages/backend/src/services/reporting/DimensionalBSService.ts
-// Dimensional Balance Sheet Service - IFRS/IAS 1 Compliant
-
-import { PrismaClient, GlobalExchangeRate, Company } from "@prisma/client";
+/**
+ * DimensionalBSService
+ *
+ * Responsible for: Generating IFRS/IAS 1 compliant balance sheets grouped by balanceSheetCategory with FX translation
+ * NOT responsible for: Trial balance computation — delegates to ConsolidatedTrialBalanceService for consolidated TB data
+ *
+ * Key functions:
+ *   - generateDimensionalBS: Produces a full balance sheet with current/non-current sections and comparative periods
+ *   - getUnclassifiedAccounts: Returns BS accounts missing balanceSheetCategory tags
+ *   - getAccountsByCategory: Returns detailed account-level breakdown for a specific BS category
+ *
+ * Dependencies: ConsolidatedTrialBalanceService, DimensionalPLService, config/database (Prisma client)
+ *
+ * Notes: Uses closing exchange rates for BS translation (IAS 21). Equity section includes net income from
+ *        DimensionalPLService to ensure the BS balances. Standalone company mode bypasses consolidation logic.
+ */
+import { GlobalExchangeRate, Company } from "@prisma/client";
 import { DimensionalPLService } from "./DimensionalPLService";
 import { ConsolidatedTrialBalanceService, ConsolidatedTBEntry, CompanyAccountBalance } from "../ConsolidatedTrialBalanceService";
+import prisma from '../../config/database';
+import { loggers } from '../../utils/logger';
 
-const prisma = new PrismaClient();
+const log = loggers.service;
 
 /**
  * Request parameters for generating dimensional balance sheet
@@ -191,17 +206,7 @@ export class DimensionalBSService {
   async generateDimensionalBS(
     request: DimensionalBSRequest
   ): Promise<DimensionalBSResult> {
-    console.log("\n");
-    console.log("=".repeat(80));
-    console.log("🏦 DIMENSIONAL BALANCE SHEET GENERATION STARTED");
-    console.log("=".repeat(80));
-    console.log(`   Period: ${request.periodEnd}`);
-    console.log(`   Consolidation Group: ${request.consolidationGroupId || 'N/A'}`);
-    console.log(`   Company: ${request.companyId || 'N/A'}`);
-    if (request.comparativePeriodEnd) {
-      console.log(`   Comparative: ${request.comparativePeriodEnd}`);
-    }
-    console.log("=".repeat(80));
+    log.info({ period: request.periodEnd, consolidationGroupId: request.consolidationGroupId, companyId: request.companyId, comparativePeriodEnd: request.comparativePeriodEnd }, 'Dimensional Balance Sheet generation started');
 
     const validation = { errors: [] as string[], warnings: [] as string[] };
 
@@ -247,10 +252,7 @@ export class DimensionalBSService {
         companies.push(member.company);
       }
 
-      console.log(
-        `   Consolidation Group: ${group.groupName} (${companies.length} companies)`
-      );
-      console.log(`   Currency: ${consolidationCurrency}`);
+      log.info({ groupName: group.groupName, companyCount: companies.length, currency: consolidationCurrency }, 'Consolidation group loaded');
     } else if (request.companyId) {
       // Single company
       const company = await prisma.company.findUnique({
@@ -267,8 +269,7 @@ export class DimensionalBSService {
       companies.push(company);
       consolidationCurrency = company.functionalCurrency;
 
-      console.log(`   Company: ${company.name}`);
-      console.log(`   Currency: ${consolidationCurrency}`);
+      log.info({ companyName: company.name, currency: consolidationCurrency }, 'Single company mode');
     }
 
     // Get closing rate exchange rates for period end
@@ -278,17 +279,14 @@ export class DimensionalBSService {
       "closing"
     );
 
-    console.log(`\n   💱 Exchange rates loaded for BS translation:`);
     if (closingRates.length === 0) {
-      console.error(`      ❌ NO EXCHANGE RATES FOUND FOR PERIOD ${request.periodEnd}`);
+      log.error({ period: request.periodEnd }, 'No exchange rates found for BS translation');
     } else {
-      closingRates.forEach(rate => {
-        console.log(`      ${rate.fromCurrency} → ${rate.toCurrency}: ${Number(rate.exchangeRate).toFixed(6)} (${rate.rateType})`);
-      });
+      log.debug({ rateCount: closingRates.length, rates: closingRates.map(r => ({ from: r.fromCurrency, to: r.toCurrency, rate: Number(r.exchangeRate), type: r.rateType })) }, 'Exchange rates loaded for BS translation');
     }
 
     // Generate current period balance sheet
-    console.log(`\n📊 Generating current period BS (${request.periodEnd})...`);
+    log.info({ period: request.periodEnd }, 'Generating current period BS');
     const currentSections = await this.aggregateDimensionalData(
       companies,
       request.periodEnd,
@@ -301,9 +299,7 @@ export class DimensionalBSService {
     // Generate comparative period if requested
     let comparativeSections: any = null;
     if (request.comparativePeriodEnd) {
-      console.log(
-        `\n📊 Generating comparative period BS (${request.comparativePeriodEnd})...`
-      );
+      log.info({ period: request.comparativePeriodEnd }, 'Generating comparative period BS');
       const comparativeRates = await this.getExchangeRates(
         request.comparativePeriodEnd,
         consolidationCurrency,
@@ -402,13 +398,7 @@ export class DimensionalBSService {
       !!request.consolidationGroupId
     );
 
-    console.log(`\n✅ Dimensional Balance Sheet Generated Successfully`);
-    console.log(`   Total Assets: ${totalCurrentAssets.toFixed(2)}`);
-    console.log(
-      `   Total Liabilities: ${totalCurrentLiabilities.toFixed(2)}`
-    );
-    console.log(`   Total Equity: ${totalCurrentEquity.toFixed(2)}`);
-    console.log(`   Balanced: ${isBalanced ? "✓ Yes" : "✗ No"}`);
+    log.info({ totalAssets: totalCurrentAssets, totalLiabilities: totalCurrentLiabilities, totalEquity: totalCurrentEquity, isBalanced }, 'Dimensional Balance Sheet generated successfully');
 
     return {
       consolidationGroupId: request.consolidationGroupId,
@@ -479,10 +469,7 @@ export class DimensionalBSService {
 
     // Aggregate data from each company
     for (const company of companies) {
-      console.log(`\n   📌 Processing ${company.name}...`);
-      console.log(`      Company Currency: ${company.functionalCurrency}`);
-      console.log(`      Consolidation Currency: ${consolidationCurrency}`);
-      console.log(`      Translation needed: ${company.functionalCurrency !== consolidationCurrency ? 'YES' : 'NO'}`);
+      log.debug({ companyName: company.name, companyCurrency: company.functionalCurrency, consolidationCurrency, translationNeeded: company.functionalCurrency !== consolidationCurrency }, 'Processing company for BS');
 
       // Get category balances for this company
       const assetBalances = await this.getCategoryBalances(
@@ -503,7 +490,7 @@ export class DimensionalBSService {
         periodEnd
       );
 
-      console.log(`      Found ${assetBalances.size} asset categories, ${liabilityBalances.size} liability categories, ${equityBalances.size} equity categories`);
+      log.debug({ assetCategories: assetBalances.size, liabilityCategories: liabilityBalances.size, equityCategories: equityBalances.size }, 'Category balances loaded');
 
       // Process Assets
       for (const [category, data] of assetBalances.entries()) {
@@ -543,8 +530,7 @@ export class DimensionalBSService {
           "debit"
         );
 
-        console.log(`\n      🔹 Category: ${category}`);
-        console.log(`         Original: Debit ${data.debit.toFixed(2)}, Credit ${data.credit.toFixed(2)}, Net: ${netBalance.toFixed(2)} ${company.functionalCurrency}`);
+        log.debug({ category, debit: data.debit, credit: data.credit, netBalance, currency: company.functionalCurrency }, 'Processing asset category');
 
         const translated = this.translateBalanceClosingRate(
           { debit: data.debit, credit: data.credit },
@@ -559,7 +545,7 @@ export class DimensionalBSService {
           "debit"
         );
 
-        console.log(`         Translated Net: ${translatedNet.toFixed(2)} ${consolidationCurrency}`);
+        log.debug({ translatedNet, consolidationCurrency }, 'Translated asset balance');
 
         // Determine which map to use
         const fsCategory = this.inferFSCategory(category, "Assets", data.fsCategory);
@@ -757,9 +743,7 @@ export class DimensionalBSService {
     );
     if (tradeReceivables && tradeReceivables.currentAmount < -0.01) {
       const creditAmount = Math.abs(tradeReceivables.currentAmount);
-      console.log(`\n   🔄 Deferred Revenue Reclassification:`);
-      console.log(`      Trade Receivables has credit balance: ${tradeReceivables.currentAmount.toFixed(2)}`);
-      console.log(`      Reclassifying ${creditAmount.toFixed(2)} to Deferred Revenue (Current Liabilities)`);
+      log.info({ tradeReceivablesBalance: tradeReceivables.currentAmount, reclassifiedAmount: creditAmount }, 'Deferred Revenue reclassification from Trade Receivables credit balance');
 
       // Zero out Trade Receivables
       const reclassifiedBreakdown = tradeReceivables.companyBreakdown.map((b) => ({
@@ -787,7 +771,7 @@ export class DimensionalBSService {
 
     // Compute consolidated retained earnings and add to equity
     // Uses Group RE Ledger (same as Trial Balance) to ensure consistency
-    console.log(`\n   💰 Computing Consolidated Retained Earnings from Ledger...`);
+    log.info('Computing Consolidated Retained Earnings from Ledger');
     const retainedEarnings = await this.computeRetainedEarnings(
       companies,
       periodEnd,
@@ -797,7 +781,7 @@ export class DimensionalBSService {
     );
 
     if (retainedEarnings) {
-      console.log(`      ✓ Retained Earnings: ${retainedEarnings.translatedAmount.toFixed(2)} ${consolidationCurrency}`);
+      log.info({ retainedEarnings: retainedEarnings.translatedAmount, currency: consolidationCurrency }, 'Retained Earnings computed');
 
       // Check if "Retained Earnings" category already exists
       const existingRE = equityLineItems.find(item =>
@@ -807,12 +791,12 @@ export class DimensionalBSService {
 
       if (existingRE) {
         // Add to existing retained earnings
-        console.log(`      → Adding to existing Retained Earnings category`);
+        log.debug('Adding to existing Retained Earnings category');
         existingRE.currentAmount += retainedEarnings.translatedAmount;
         existingRE.companyBreakdown.push(...retainedEarnings.companyBreakdown);
       } else {
         // Create new line item for retained earnings
-        console.log(`      → Creating new Retained Earnings line item`);
+        log.debug('Creating new Retained Earnings line item');
         equityLineItems.push({
           categoryValue: "Retained Earnings",
           currentAmount: retainedEarnings.translatedAmount,
@@ -820,11 +804,11 @@ export class DimensionalBSService {
         });
       }
     } else {
-      console.log(`      → No prior year earnings to include`);
+      log.debug('No prior year earnings to include');
     }
 
     // Compute current period net income and add to equity
-    console.log(`\n   📈 Computing Current Period Net Income from P&L...`);
+    log.info('Computing Current Period Net Income from P&L');
     const currentPeriodNetIncome = await this.getCurrentPeriodNetIncome(
       consolidationGroupId,
       companyId,
@@ -833,7 +817,7 @@ export class DimensionalBSService {
     );
 
     if (currentPeriodNetIncome) {
-      console.log(`      ✓ Current Period Net Income: ${currentPeriodNetIncome.translatedAmount.toFixed(2)} ${consolidationCurrency}`);
+      log.info({ netIncome: currentPeriodNetIncome.translatedAmount, currency: consolidationCurrency }, 'Current Period Net Income computed');
 
       equityLineItems.push({
         categoryValue: "Net Income for the Period",
@@ -841,7 +825,7 @@ export class DimensionalBSService {
         companyBreakdown: currentPeriodNetIncome.companyBreakdown,
       });
     } else {
-      console.log(`      → Current period net income is zero or could not be computed`);
+      log.debug('Current period net income is zero or could not be computed');
     }
 
     // Calculate PRE-CTA section totals to determine imbalance
@@ -878,9 +862,7 @@ export class DimensionalBSService {
     const totalLiabilitiesPreCTA = currentLiabilitiesTotal + nonCurrentLiabilitiesTotal;
     const preCTAImbalance = totalAssetsPreCTA - totalLiabilitiesPreCTA - equityTotalBeforeCTA;
 
-    console.log(`\n   💱 Computing CTA (Cumulative Translation Adjustment)...`);
-    console.log(`      Pre-CTA: Assets ${totalAssetsPreCTA.toFixed(2)}, Liabilities ${totalLiabilitiesPreCTA.toFixed(2)}, Equity ${equityTotalBeforeCTA.toFixed(2)}`);
-    console.log(`      Pre-CTA Imbalance: ${preCTAImbalance.toFixed(2)} ${consolidationCurrency}`);
+    log.info({ totalAssetsPreCTA, totalLiabilitiesPreCTA, equityTotalBeforeCTA, preCTAImbalance, currency: consolidationCurrency }, 'Computing CTA (Cumulative Translation Adjustment)');
 
     // Get CTA entries from ledger (same approach as Trial Balance)
     const ctaEntries = await this.getCTAFromLedger(
@@ -892,7 +874,7 @@ export class DimensionalBSService {
 
     // Add Opening CTA (Accumulated Translation Adjustment - Equity)
     if (Math.abs(ctaEntries.openingCTA.translatedAmount) >= 0.01) {
-      console.log(`      ✓ Opening CTA (ACTA): ${ctaEntries.openingCTA.translatedAmount.toFixed(2)} ${consolidationCurrency}`);
+      log.debug({ openingCTA: ctaEntries.openingCTA.translatedAmount, currency: consolidationCurrency }, 'Opening CTA (ACTA) applied');
       equityLineItems.push({
         categoryValue: "Accumulated Translation Adjustment",
         currentAmount: ctaEntries.openingCTA.translatedAmount,
@@ -902,7 +884,7 @@ export class DimensionalBSService {
 
     // Add CTA Movement (Translation Adjustment - Current Period)
     if (Math.abs(ctaEntries.ctaMovement.translatedAmount) >= 0.01) {
-      console.log(`      ✓ CTA Movement (CTAMV): ${ctaEntries.ctaMovement.translatedAmount.toFixed(2)} ${consolidationCurrency}`);
+      log.debug({ ctaMovement: ctaEntries.ctaMovement.translatedAmount, currency: consolidationCurrency }, 'CTA Movement (CTAMV) applied');
       equityLineItems.push({
         categoryValue: "Translation Adjustment - Current Period",
         currentAmount: ctaEntries.ctaMovement.translatedAmount,
@@ -1057,15 +1039,11 @@ export class DimensionalBSService {
     exchangeRate: number;
     rateType: string;
   } {
-    console.log(`\n   💱 translateBalanceClosingRate called:`);
-    console.log(`      From: ${fromCurrency} → To: ${toCurrency}`);
-    console.log(`      Original Debit: ${balance.debit.toFixed(2)}, Credit: ${balance.credit.toFixed(2)}`);
-    console.log(`      Period: ${period}`);
-    console.log(`      Available rates: ${exchangeRates.length}`);
+    log.debug({ fromCurrency, toCurrency, debit: balance.debit, credit: balance.credit, period, availableRates: exchangeRates.length }, 'translateBalanceClosingRate called');
 
     // No translation needed if same currency
     if (fromCurrency === toCurrency) {
-      console.log(`      ✓ Same currency - no translation needed`);
+      log.debug('Same currency - no translation needed');
       return {
         debit: balance.debit,
         credit: balance.credit,
@@ -1085,11 +1063,7 @@ export class DimensionalBSService {
     );
 
     if (!rate) {
-      console.error(`      ❌ MISSING ${rateType} rate for ${fromCurrency}→${toCurrency} in ${period}`);
-      console.error(`      Available rates:`, exchangeRates.map(r => `${r.fromCurrency}→${r.toCurrency} (${r.rateType}, period: ${r.period})`));
-      console.warn(
-        `   ⚠️  Missing ${rateType} rate for ${fromCurrency}→${toCurrency} in ${period}, using 1.0`
-      );
+      log.warn({ rateType, fromCurrency, toCurrency, period, availableRates: exchangeRates.map(r => `${r.fromCurrency}->${r.toCurrency} (${r.rateType}, period: ${r.period})`) }, 'Missing exchange rate, using 1.0 fallback');
       return {
         debit: balance.debit,
         credit: balance.credit,
@@ -1104,9 +1078,7 @@ export class DimensionalBSService {
         ? Number(rate.exchangeRate)
         : 1 / Number(rate.exchangeRate);
 
-    console.log(`      ✓ Found rate: ${rate.fromCurrency}→${rate.toCurrency} = ${Number(rate.exchangeRate).toFixed(6)}`);
-    console.log(`      Effective rate: ${exchangeRate.toFixed(6)}`);
-    console.log(`      Translated Debit: ${(balance.debit * exchangeRate).toFixed(2)}, Credit: ${(balance.credit * exchangeRate).toFixed(2)}`);
+    log.debug({ from: rate.fromCurrency, to: rate.toCurrency, storedRate: Number(rate.exchangeRate), effectiveRate: exchangeRate, translatedDebit: balance.debit * exchangeRate, translatedCredit: balance.credit * exchangeRate }, 'Exchange rate applied');
 
     return {
       debit: balance.debit * exchangeRate,
@@ -1238,7 +1210,7 @@ export class DimensionalBSService {
     equityVariance: number;
     isReconciled: boolean;
   }> {
-    console.log(`\n🔄 Reconciling with Trial Balance...`);
+    log.info('Reconciling with Trial Balance');
 
     // This would call the ConsolidatedTrialBalanceService to get TB totals
     // For now, return a placeholder
@@ -1286,14 +1258,14 @@ export class DimensionalBSService {
     if (/^\d{4}$/.test(period)) {
       // Yearly format "2025" -> use December
       queryPeriod = `${period}-12`;
-      console.log(`   📅 Yearly period detected: ${period} -> using ${queryPeriod} for ${rateType} rates`);
+      log.debug({ period, queryPeriod, rateType }, 'Yearly period detected, using December for rates');
     } else if (/^\d{4}-Q[1-4]$/.test(period)) {
       // Quarterly format "2025-Q4" -> use last month of quarter
       const [year, qStr] = period.split("-");
       const quarter = parseInt(qStr.substring(1));
       const lastMonth = quarter * 3;
       queryPeriod = `${year}-${lastMonth.toString().padStart(2, "0")}`;
-      console.log(`   📅 Quarterly period detected: ${period} -> using ${queryPeriod} for ${rateType} rates`);
+      log.debug({ period, queryPeriod, rateType }, 'Quarterly period detected, using last month of quarter for rates');
     }
 
     const rates = await prisma.globalExchangeRate.findMany({
@@ -1306,9 +1278,7 @@ export class DimensionalBSService {
       orderBy: [{ period: "desc" }],
     });
 
-    console.log(
-      `   📊 Loaded ${rates.length} ${rateType} exchange rates for period ${queryPeriod}`
-    );
+    log.debug({ rateCount: rates.length, rateType, period: queryPeriod }, 'Exchange rates loaded');
 
     return rates;
   }
@@ -1362,7 +1332,7 @@ export class DimensionalBSService {
 
       // Get the fiscal year start period
       const fiscalYearStart = this.getFiscalYearStart(periodEnd);
-      console.log(`      📅 Period: ${periodEnd}, Fiscal Year Start: ${fiscalYearStart}`);
+      log.debug({ periodEnd, fiscalYearStart }, 'RE ledger fiscal year context');
 
       // Get prior period (end of previous fiscal year) for opening balance
       const [year, month] = fiscalYearStart.split('-').map(Number);
@@ -1370,10 +1340,10 @@ export class DimensionalBSService {
         ? `${year - 1}-12`
         : `${year}-${String(month - 1).padStart(2, '0')}`;
 
-      console.log(`      📅 Looking for RE balance as of: ${priorPeriod} (end of prior fiscal year)`);
+      log.debug({ priorPeriod }, 'Looking for RE balance at end of prior fiscal year');
 
       if (!consolidationGroupId) {
-        console.log(`      ⚠️ No consolidation group ID - cannot fetch RE from ledger`);
+        log.warn('No consolidation group ID - cannot fetch RE from ledger');
         return null;
       }
 
@@ -1383,7 +1353,7 @@ export class DimensionalBSService {
       // RE is equity with credit normal balance, so credit > debit means positive RE
       const balance = totalCredit - totalDebit;
 
-      console.log(`      📒 Opening RE from ledger (as of ${priorPeriod}): Debit ${totalDebit.toFixed(2)}, Credit ${totalCredit.toFixed(2)}, Net ${balance.toFixed(2)} ${consolidationCurrency}`);
+      log.debug({ priorPeriod, totalDebit, totalCredit, balance, currency: consolidationCurrency }, 'Opening RE from ledger');
 
       if (Math.abs(balance) < 0.01) {
         return null; // No retained earnings
@@ -1403,7 +1373,7 @@ export class DimensionalBSService {
         ],
       };
     } catch (error) {
-      console.error(`      ❌ Failed to get RE from ledger:`, error);
+      log.error({ error }, 'Failed to get RE from ledger');
       return null;
     }
   }
@@ -1423,7 +1393,7 @@ export class DimensionalBSService {
     translatedAmount: number;
     companyBreakdown: CompanyBreakdown[];
   } | null> {
-    console.log(`      Computing RE from Group RE Ledger (same as TB)...`);
+    log.debug('Computing RE from Group RE Ledger (same as TB)');
 
     // Use the ledger-based approach (same as Trial Balance)
     return this.getRetainedEarningsFromLedger(
@@ -1461,10 +1431,10 @@ export class DimensionalBSService {
         ? `${year - 1}-12`
         : `${year}-${String(month - 1).padStart(2, '0')}`;
 
-      console.log(`      📅 CTA: Period ${periodEnd}, Fiscal Year Start ${fiscalYearStart}, Prior Period ${priorPeriod}`);
+      log.debug({ periodEnd, fiscalYearStart, priorPeriod }, 'CTA ledger fiscal year context');
 
       if (!consolidationGroupId) {
-        console.log(`      ⚠️ No consolidation group ID - using 0 opening CTA`);
+        log.warn('No consolidation group ID - using 0 opening CTA');
         const ctaMovement = bsImbalance; // Plug to balance (BS convention: positive = need more equity)
         return {
           openingCTA: {
@@ -1505,7 +1475,7 @@ export class DimensionalBSService {
       // Calculate period movement
       const ctaMovement = ctaNetBalance - openingCTA;
 
-      console.log(`      📒 CTA: Opening ${openingCTA.toFixed(2)}, Movement ${ctaMovement.toFixed(2)}, Net ${ctaNetBalance.toFixed(2)} ${consolidationCurrency}`);
+      log.debug({ openingCTA, ctaMovement, ctaNetBalance, currency: consolidationCurrency }, 'CTA from ledger computed');
 
       return {
         openingCTA: {
@@ -1532,8 +1502,7 @@ export class DimensionalBSService {
         },
       };
     } catch (error) {
-      console.error(`      ❌ Failed to get CTA from ledger:`, error);
-      console.log(`      ⚠️ Using 0 opening CTA - movement = ${bsImbalance.toFixed(2)}`);
+      log.error({ error, bsImbalance }, 'Failed to get CTA from ledger, using 0 opening CTA');
 
       const ctaMovement = bsImbalance; // BS convention: positive = need more equity
       return {
@@ -1577,7 +1546,7 @@ export class DimensionalBSService {
     companyBreakdown: CompanyBreakdown[];
   } | null> {
     try {
-      console.log(`      Fetching P&L to get current period net income...`);
+      log.debug('Fetching P&L to get current period net income');
 
       // Instantiate P&L service
       const plService = new DimensionalPLService();
@@ -1587,7 +1556,7 @@ export class DimensionalBSService {
       const year = periodEnd.substring(0, 4);
       const ytdPeriod = `${year}-01:${periodEnd}`;
 
-      console.log(`      Using YTD period for net income: ${ytdPeriod}`);
+      log.debug({ ytdPeriod }, 'Using YTD period for net income');
 
       const plResult = await plService.generateDimensionalPL({
         consolidationGroupId,
@@ -1599,7 +1568,7 @@ export class DimensionalBSService {
       // Extract consolidated net income (already translated)
       const translatedAmount = plResult.netIncome.currentAmount;
 
-      console.log(`      P&L YTD Net Income (${ytdPeriod}): ${translatedAmount.toFixed(2)} ${consolidationCurrency}`);
+      log.debug({ ytdPeriod, netIncome: translatedAmount, currency: consolidationCurrency }, 'P&L YTD Net Income computed');
 
       // Build company breakdown by aggregating revenue and expense breakdowns
       const companyMap = new Map<string, CompanyBreakdown>();
@@ -1655,7 +1624,7 @@ export class DimensionalBSService {
       };
 
     } catch (error) {
-      console.error(`      ❌ Failed to get current period net income from P&L:`, error);
+      log.error({ error }, 'Failed to get current period net income from P&L');
       return null;
     }
   }
@@ -1667,9 +1636,7 @@ export class DimensionalBSService {
     request: DimensionalBSRequest,
     accountType: "Assets" | "Liabilities" | "Equity"
   ): Promise<UnclassifiedAccount[]> {
-    console.log(
-      `\n   🔍 Fetching unclassified ${accountType.toLowerCase()} accounts...`
-    );
+    log.debug({ accountType }, 'Fetching unclassified accounts');
 
     let companies: Company[] = [];
     const [year, month] = request.periodEnd.split("-");
@@ -1767,9 +1734,7 @@ export class DimensionalBSService {
       }
     }
 
-    console.log(
-      `      ✅ Found ${unclassifiedAccounts.length} unclassified ${accountType.toLowerCase()} accounts`
-    );
+    log.debug({ count: unclassifiedAccounts.length, accountType }, 'Unclassified accounts found');
 
     return unclassifiedAccounts;
   }
@@ -1789,9 +1754,7 @@ export class DimensionalBSService {
     accountType: "Assets" | "Liabilities",
     balanceSheetCategory: string
   ): Promise<CategoryAccountDetail[]> {
-    console.log(
-      `\n   🔍 Fetching accounts for category: ${balanceSheetCategory} (${accountType})...`
-    );
+    log.debug({ balanceSheetCategory, accountType }, 'Fetching accounts for category');
 
     // For single company, use simpler direct query
     if (request.companyId && !request.consolidationGroupId) {
@@ -2033,9 +1996,7 @@ export class DimensionalBSService {
     // Sort by account code
     categoryAccounts.sort((a, b) => a.accountCode.localeCompare(b.accountCode));
 
-    console.log(
-      `      ✅ Found ${categoryAccounts.length} consolidated accounts in category "${balanceSheetCategory}"`
-    );
+    log.debug({ count: categoryAccounts.length, balanceSheetCategory }, 'Consolidated accounts found in category');
 
     return categoryAccounts;
   }

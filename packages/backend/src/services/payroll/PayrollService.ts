@@ -1,10 +1,20 @@
-// services/payroll/PayrollService.ts
 /**
- * Payroll Processing Service - Configuration-Driven
+ * PayrollService
  *
- * Handles payroll record creation, processing, and management
- * Integrates with PAYECalculator and TaxConfigurationService for automatic tax calculations
- * Uses database configurations for tax, NSSF, and WHT rates
+ * Responsible for: Creating, calculating, and managing payroll records including tax deductions and net pay computation
+ * NOT responsible for: Status workflow transitions (delegated to PayrollStatusService) or bank file generation (delegated to BankFileService)
+ *
+ * Key functions:
+ *   - calculatePayroll: Computes PAYE, NSSF, WHT deductions based on employment type and jurisdiction
+ *   - createPayrollRecord: Creates a single payroll record with auto-calculated deductions
+ *   - bulkImportPayroll: Batch-creates payroll records for a period from import data
+ *   - getPayrollSummary: Aggregates payroll totals by function and employment type
+ *   - recordAdvanceRepayments: Distributes repayments across active salary advances on approval
+ *
+ * Dependencies: PAYECalculator, TaxConfigurationService, DeductionService, SalaryAdvanceService, PersonalSavingsService, payrollMath
+ *
+ * Notes: Advance repayments are only recorded when payroll is approved (not at draft creation).
+ *        Tax calculations fall back to hardcoded Uganda defaults when no DB configuration exists.
  */
 
 import { PayrollRecord, Employee, Prisma } from '@prisma/client';
@@ -12,8 +22,11 @@ import { PAYECalculator, PAYETaxBracket } from './PAYECalculator';
 import { TaxConfigurationService } from './TaxConfigurationService';
 import { deductionService } from './DeductionService';
 import { salaryAdvanceService } from './SalaryAdvanceService';
-import prisma from '../../config/prisma';
+import prisma from '../../config/database';
 import { recomputeNetPayForUpdate } from './payrollMath';
+import { loggers } from '../../utils/logger';
+
+const log = loggers.payroll;
 
 export interface CreatePayrollRecordData {
   employeeId: string;
@@ -90,7 +103,7 @@ export class PayrollService {
           wht = TaxConfigurationService.calculateWHT(grossSalary, whtConfig);
         } else {
           // Fallback to default Uganda rate (6%)
-          console.warn(`No WHT configuration found for ${jurisdiction}, using default 6%`);
+          log.warn({ jurisdiction }, 'No WHT configuration found, using default 6%');
           wht = Math.round(grossSalary * 0.06);
         }
       }
@@ -118,7 +131,7 @@ export class PayrollService {
         nssf = TaxConfigurationService.calculateNSSF(grossSalary, nssfConfig);
       } else {
         // Fallback to default Uganda rate (5%)
-        console.warn(`No NSSF configuration found for ${jurisdiction}, using default 5%`);
+        log.warn({ jurisdiction }, 'No NSSF configuration found, using default 5%');
         nssf = Math.round(grossSalary * 0.05);
       }
 
@@ -230,7 +243,7 @@ export class PayrollService {
           deductionDetails = autoDeductions.deductions;
         }
       } catch (error) {
-        console.error('Failed to calculate automatic deductions:', error);
+        log.error({ error }, 'Failed to calculate automatic deductions');
         // Continue with otherDeductions = 0
       }
     }
@@ -246,7 +259,7 @@ export class PayrollService {
         );
         advanceRepayment = autoRepayment;
       } catch (error) {
-        console.error('Failed to calculate salary advance repayment:', error);
+        log.error({ error }, 'Failed to calculate salary advance repayment');
       }
     }
 
@@ -262,7 +275,7 @@ export class PayrollService {
         );
         personalSavings = autoSavings;
       } catch (error) {
-        console.error('Failed to calculate personal savings deduction:', error);
+        log.error({ error }, 'Failed to calculate personal savings deduction');
       }
     }
 
@@ -800,9 +813,9 @@ export class PayrollService {
           remainingRepayment -= repaymentForThisAdvance;
         }
 
-        console.log(`Recorded advance repayments of ${advanceRepayment} for employee ${record.employeeId}`);
+        log.info({ advanceRepayment, employeeId: record.employeeId }, 'Recorded advance repayments');
       } catch (error) {
-        console.error('Failed to record salary advance repayments:', error);
+        log.error({ error }, 'Failed to record salary advance repayments');
         throw error; // Fail approval if advance recording fails
       }
     }

@@ -1,4 +1,17 @@
-// services/gl-processor/utils/AmountUtils.ts
+/**
+ * AmountUtils
+ *
+ * Responsible for: Parsing raw amount values from uploaded files into numbers and validating that amounts fall within acceptable ranges.
+ * NOT responsible for: Financial calculations or trial balance checks (delegates to ValidationEngine and GLFileProcessor).
+ *
+ * Key functions:
+ *   - parseAmount: Converts raw string/number values (with commas, currency symbols, parentheses) to numeric amounts or null.
+ *   - validateAmount: Checks that a parsed amount is within the allowed range (+/- 999,999,999,999.99).
+ *
+ * Dependencies: None
+ *
+ * Notes: parseAmount returns null (not 0) for empty, missing, or unparseable values. Currency symbols ($, GBP, EUR, JPY) and thousands separators are stripped before parsing.
+ */
 export class AmountUtils {
   /**
    * Utility method to parse amount values

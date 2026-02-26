@@ -1,7 +1,21 @@
-// FILE: packages/backend/src/services/reporting/NotesToFinancialsService.ts
-// Notes to the Financial Statements Service
-// Generates detailed supporting schedules for each balance sheet category
+/**
+ * NotesToFinancialsService
+ *
+ * Responsible for: Generating detailed supporting note schedules for each balance sheet category (IFRS disclosure notes)
+ * NOT responsible for: Balance sheet totals or section structure — delegates to DimensionalBSService for BS data
+ *
+ * Key functions:
+ *   - generateNotesToFinancials: Produces numbered note sections with account breakdowns, PPE schedules, and narratives
+ *
+ * Dependencies: DimensionalBSService, config/database (Prisma client)
+ *
+ * Notes: Note numbering is assigned dynamically based on the categories present in the data. PPE movement
+ *        schedules include cost/depreciation roll-forwards. Each note includes an auto-generated narrative.
+ */
+import prisma from "../../config/database";
+import { loggers } from '../../utils/logger';
 
+const log = loggers.service;
 import { DimensionalBSService } from "./DimensionalBSService";
 
 /**
@@ -394,18 +408,7 @@ export class NotesToFinancialsService {
     comparativePeriodEnd?: string;
     includeZeroBalances?: boolean;
   }): Promise<NotesToFinancialsReport> {
-    console.log("\n");
-    console.log("=".repeat(80));
-    console.log("📝 NOTES TO FINANCIAL STATEMENTS GENERATION STARTED");
-    console.log("=".repeat(80));
-    console.log(`   Period: ${request.periodEnd}`);
-    console.log(
-      `   Comparative: ${request.comparativePeriodEnd || "Not requested"}`
-    );
-    console.log(
-      `   Consolidation Group: ${request.consolidationGroupId || "N/A"}`
-    );
-    console.log(`   Company: ${request.companyId || "N/A"}`);
+    log.info({ period: request.periodEnd, comparativePeriod: request.comparativePeriodEnd, consolidationGroupId: request.consolidationGroupId, companyId: request.companyId }, 'Notes to Financial Statements generation started');
 
     const notes: NoteSection[] = [];
     let noteNumber = 1;
@@ -415,8 +418,6 @@ export class NotesToFinancialsService {
     let currency = "USD";
 
     if (request.consolidationGroupId) {
-      const { PrismaClient } = await import("@prisma/client");
-      const prisma = new PrismaClient();
       const group = await prisma.consolidationGroup.findUnique({
         where: { id: request.consolidationGroupId },
       });
@@ -426,8 +427,6 @@ export class NotesToFinancialsService {
       }
       await prisma.$disconnect();
     } else if (request.companyId) {
-      const { PrismaClient } = await import("@prisma/client");
-      const prisma = new PrismaClient();
       const company = await prisma.company.findUnique({
         where: { id: request.companyId },
       });
@@ -439,7 +438,7 @@ export class NotesToFinancialsService {
     }
 
     // Get the full dimensional BS report for computed equity items
-    console.log(`\n   📊 Generating Dimensional BS for computed equity items...`);
+    log.debug('Generating Dimensional BS for computed equity items');
     const dimensionalBS = await this.dimensionalBSService.generateDimensionalBS({
       consolidationGroupId: request.consolidationGroupId,
       companyId: request.companyId,
@@ -449,9 +448,7 @@ export class NotesToFinancialsService {
 
     // Process each note definition
     for (const noteDef of NOTE_DEFINITIONS) {
-      console.log(
-        `\n   📋 Processing Note ${noteNumber}: ${noteDef.title}...`
-      );
+      log.debug({ noteNumber, title: noteDef.title }, 'Processing note');
 
       try {
         let accounts: NoteAccountDetail[] = [];
@@ -593,7 +590,7 @@ export class NotesToFinancialsService {
           Math.abs(currentTotal) < 0.01 &&
           (comparativeTotal === undefined || Math.abs(comparativeTotal) < 0.01)
         ) {
-          console.log(`      ⏭️  Skipping - zero balances`);
+          log.debug({ title: noteDef.title }, 'Skipping note - zero balances');
           continue;
         }
 
@@ -615,11 +612,9 @@ export class NotesToFinancialsService {
         notes.push(noteSection);
         noteNumber++;
 
-        console.log(
-          `      ✅ Added with ${accounts.length} accounts, total: ${currentTotal.toFixed(2)}`
-        );
+        log.debug({ accountCount: accounts.length, currentTotal }, 'Note added');
       } catch (error: any) {
-        console.error(`      ❌ Error processing ${noteDef.title}: ${error.message}`);
+        log.error({ error: error.message, title: noteDef.title }, 'Error processing note');
       }
     }
 
@@ -650,10 +645,7 @@ export class NotesToFinancialsService {
       generatedAt: new Date().toISOString(),
     };
 
-    console.log("\n");
-    console.log("=".repeat(80));
-    console.log(`✅ NOTES GENERATION COMPLETE: ${notes.length} notes generated`);
-    console.log("=".repeat(80));
+    log.info({ noteCount: notes.length }, 'Notes to Financial Statements generation complete');
 
     return report;
   }
@@ -673,10 +665,9 @@ export class NotesToFinancialsService {
     },
     consolidationCurrency: string
   ): Promise<PPEMovementSchedule> {
-    console.log(`\n   🏗️ Generating PPE Movement Schedule...`);
+    log.debug('Generating PPE Movement Schedule');
 
-    const { PrismaClient } = await import("@prisma/client");
-    const prisma = new PrismaClient();
+    // Uses shared prisma instance from config/database (ADR-002)
 
     try {
       // Helper to get period end date
@@ -781,7 +772,7 @@ export class NotesToFinancialsService {
               (r.fromCurrency === consolidationCurrency && r.toCurrency === fromCurrency))
         );
         if (!rate) {
-          console.warn(`   ⚠️  Missing closing rate for ${fromCurrency}→${consolidationCurrency}, using 1.0`);
+          log.warn({ fromCurrency, toCurrency: consolidationCurrency }, 'Missing closing rate, using 1.0');
           return { debit, credit };
         }
         const fx = rate.fromCurrency === fromCurrency
@@ -910,7 +901,7 @@ export class NotesToFinancialsService {
         }
       }
 
-      console.log(`      Total PPE accounts found (consolidated): ${accountMap.size}`);
+      log.debug({ accountCount: accountMap.size }, 'Total PPE accounts found (consolidated)');
 
       // Detect accumulated depreciation accounts by name pattern
       // (can't rely on normalBalance since DB often stores "debit" for all Asset-type accounts)
@@ -967,7 +958,7 @@ export class NotesToFinancialsService {
         }
       }
 
-      console.log(`      Cost accounts: ${costAccounts.length}, Depreciation accounts: ${depAccounts.length}`);
+      log.debug({ costAccounts: costAccounts.length, depreciationAccounts: depAccounts.length }, 'PPE account classification');
 
       // Strip common prefixes from accum dep account names to extract the asset type
       // Handles formats like: "Accumulated Depreciation Computers", "Accum Dep - Furniture",
@@ -1072,7 +1063,7 @@ export class NotesToFinancialsService {
 
       const depreciationNarrative = `Total depreciation of ${formatCurr(totalDepCharge)} (${request.comparativePeriodEnd ? `comparative: ${formatCurr(totalDepOpening)}` : "no comparative period"}) has been charged to the statement of profit or loss during the period.`;
 
-      console.log(`      PPE Schedule: ${subCategories.length} sub-categories, NBV: ${totalNbvCurrent.toFixed(2)}`);
+      log.debug({ subCategoryCount: subCategories.length, totalNbv: totalNbvCurrent }, 'PPE Schedule generated');
 
       return {
         subCategories,
@@ -1119,8 +1110,7 @@ export class NotesToFinancialsService {
     },
     balanceSheetCategory: string
   ): Promise<NoteAccountDetail[]> {
-    const { PrismaClient } = await import("@prisma/client");
-    const prisma = new PrismaClient();
+    // Uses shared prisma instance from config/database (ADR-002)
 
     try {
       // Helper to get period end date

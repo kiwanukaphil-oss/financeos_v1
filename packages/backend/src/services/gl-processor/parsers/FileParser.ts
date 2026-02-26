@@ -1,4 +1,17 @@
-// services/gl-processor/parsers/FileParser.ts
+/**
+ * FileParser
+ *
+ * Responsible for: Routing file parsing to the correct format-specific parser and mapping raw rows to GLTransactionRow structures using the active GL upload template.
+ * NOT responsible for: Low-level CSV/Excel parsing (delegates to CSVParser/ExcelParser) or validating the mapped data (delegates to ValidationEngine).
+ *
+ * Key functions:
+ *   - parseFile: Detects file type, delegates to the correct parser, and transforms raw rows into GLTransactionRow objects.
+ *   - transformToGLTransactions: Maps raw parsed data to the GLTransactionRow structure based on template column definitions.
+ *
+ * Dependencies: CSVParser, ExcelParser, types/interfaces, utils/StringUtils, utils/AmountUtils
+ *
+ * Notes: Column matching uses case-insensitive substring matching between template headers and file headers. The active GLUploadTemplate from the database drives which columns are required vs. optional.
+ */
 import path from "path";
 import fs from "fs";
 import { PrismaClient } from "@prisma/client";
@@ -8,6 +21,9 @@ import { GLTransactionRow } from "../types/interfaces";
 import { StringUtils } from "../utils/StringUtils";
 import { AmountUtils } from "../utils/AmountUtils";
 import { JsonArray, JsonObject } from "@prisma/client/runtime/library";
+import { loggers } from '../../../utils/logger';
+
+const log = loggers.gl;
 
 export class FileParser {
   constructor(private prisma: PrismaClient) {}
@@ -21,9 +37,12 @@ export class FileParser {
   ): Promise<GLTransactionRow[]> {
     const fileExtension = path.extname(fileName).toLowerCase();
 
-    console.log(`📄 Parsing file: ${fileName} (${fileExtension})`);
-    console.log(`📁 File path: ${filePath}`);
-    console.log(`📏 File size: ${fs.existsSync(filePath) ? fs.statSync(filePath).size : 'FILE NOT FOUND'} bytes`);
+    log.info({
+      fileName,
+      fileExtension,
+      filePath,
+      fileSize: fs.existsSync(filePath) ? fs.statSync(filePath).size : 'FILE NOT FOUND',
+    }, 'Parsing file');
 
     if (!fs.existsSync(filePath)) {
       throw new Error(`File not found: ${filePath}`);

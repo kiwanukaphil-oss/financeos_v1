@@ -1,17 +1,19 @@
-// FILE: packages/backend/src/services/payroll/BankFileValidationService.ts
 /**
- * BankFileValidationService - Comprehensive pre-generation validation
+ * BankFileValidationService
  *
- * This service implements a ZERO-ERROR policy for bank file generation
- * ALL validations must pass before file generation is allowed
+ * Responsible for: Comprehensive pre-generation validation ensuring zero errors before bank file creation
+ * NOT responsible for: Generating bank files or marking records as paid (delegated to BankFileGenerationService)
  *
- * Validation Categories:
- * 1. Company configuration validation
- * 2. Employee data validation
- * 3. Payroll data validation
- * 4. Personal savings validation
- * 5. Amount verification
- * 6. Bank account validation
+ * Key functions:
+ *   - validateBeforeGeneration: Runs all validation checks (config, bank details, amounts, savings, duplicates)
+ *   - quickValidate: Returns a simple boolean pass/fail for pre-flight checks
+ *   - formatErrors: Formats validation errors into a human-readable grouped report
+ *
+ * Dependencies: config/database (Prisma client), BankConfigurationService
+ *
+ * Notes: Implements a ZERO-ERROR policy -- ALL validations must pass before generation is allowed.
+ *        Checks include: company config, employee bank assignments, account number format (digits only),
+ *        negative/zero net pay, savings account references, and duplicate account number detection.
  */
 
 import prisma from '../../config/database';

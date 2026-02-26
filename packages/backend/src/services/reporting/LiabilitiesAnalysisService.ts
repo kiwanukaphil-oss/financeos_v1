@@ -1,11 +1,23 @@
-// FILE: packages/backend/src/services/reporting/LiabilitiesAnalysisService.ts
-// Liabilities Analysis Service (Group-Only, Consolidated COA)
-// Generates liabilities analysis reports using the consolidated chart of accounts.
-// Supports multi-period month-on-month view for quarter/year/range selections.
-// Aggregates balances across all member companies by accountCode, matching the
-// consolidated trial balance approach with FX translation.
-
+/**
+ * LiabilitiesAnalysisService
+ *
+ * Responsible for: Generating liabilities analysis reports with opening/closing balances, movements, and FX effects across selected accounts
+ * NOT responsible for: Balance sheet presentation or account classification — uses Consolidated COA for account selection
+ *
+ * Key functions:
+ *   - getLiabilityAccounts: Returns available liability accounts from the consolidated chart of accounts
+ *   - generateLiabilitiesAnalysis: Produces a multi-period month-on-month analysis with company breakdowns and FX effects
+ *
+ * Dependencies: config/database (Prisma client)
+ *
+ * Notes: Group-only service (requires consolidationGroupId). Expands quarter/year/range periods into
+ *        individual months for month-on-month columns. Uses closing exchange rates for balance translation.
+ *        FX effects are derived as the residual between translated closing and (translated opening + translated movement).
+ */
 import prisma from "../../config/database";
+import { loggers } from '../../utils/logger';
+
+const log = loggers.service;
 import { GlobalExchangeRate, Company } from "@prisma/client";
 
 // ============================================================
@@ -130,12 +142,7 @@ export class LiabilitiesAnalysisService {
   async generateLiabilitiesAnalysis(
     request: LiabilitiesAnalysisRequest
   ): Promise<LiabilitiesAnalysisResult> {
-    console.log("\n");
-    console.log("=".repeat(80));
-    console.log("📋 LIABILITIES ANALYSIS GENERATION STARTED");
-    console.log("=".repeat(80));
-    console.log(`   Period: ${request.periodEnd}`);
-    console.log(`   Selected account codes: ${request.selectedAccountCodes.length}`);
+    log.info({ period: request.periodEnd, selectedAccountCount: request.selectedAccountCodes.length, consolidationGroupId: request.consolidationGroupId }, 'Liabilities Analysis generation started');
 
     const validation = { errors: [] as string[], warnings: [] as string[] };
 
@@ -172,7 +179,7 @@ export class LiabilitiesAnalysisService {
       companies.push(member.company);
     }
 
-    console.log(`   📊 Consolidating ${companies.length} companies → ${consolidationCurrency}`);
+    log.debug({ companyCount: companies.length, consolidationCurrency }, 'Consolidating companies for liabilities analysis');
 
     // Get Group COA account names for the selected codes
     const groupCOAAccounts = await prisma.consolidatedChartOfAccounts.findMany({
@@ -202,7 +209,7 @@ export class LiabilitiesAnalysisService {
 
     // Expand period to individual months
     const months = this.expandPeriodToMonths(request.periodEnd);
-    console.log(`   📅 Expanded to ${months.length} month(s): ${months.join(", ")}`);
+    log.debug({ monthCount: months.length, months }, 'Period expanded to months');
 
     // Fetch exchange rates for all months + prior month (for first month's opening)
     const priorMonth = this.getPriorMonth(months[0]);
@@ -251,14 +258,7 @@ export class LiabilitiesAnalysisService {
     const resolvedPeriodEnd = this.resolveToEndMonth(request.periodEnd);
     const periodLabel = this.formatPeriodLabel(resolvedPeriodEnd);
 
-    console.log(`\n   Overall Opening: ${firstPeriod.totalOpeningBalance.toFixed(2)}`);
-    console.log(`   Overall Additions: ${overallAdditions.toFixed(2)}`);
-    console.log(`   Overall Payments: ${overallPayments.toFixed(2)}`);
-    console.log(`   Overall Net Movement: ${overallNetMovement.toFixed(2)}`);
-    console.log(`   Overall FX Effects: ${overallFxEffects.toFixed(2)}`);
-    console.log(`   Overall Closing: ${lastPeriod.totalClosingBalance.toFixed(2)}`);
-    console.log("\n   ✅ Liabilities Analysis generation complete");
-    console.log("=".repeat(80));
+    log.info({ overallOpening: firstPeriod.totalOpeningBalance, overallAdditions, overallPayments, overallNetMovement, overallFxEffects, overallClosing: lastPeriod.totalClosingBalance }, 'Liabilities Analysis generation complete');
 
     return {
       consolidationGroupId: request.consolidationGroupId,
@@ -631,7 +631,7 @@ export class LiabilitiesAnalysisService {
       return amount / parseFloat(inverseRate.exchangeRate.toString());
     }
 
-    console.warn(`      ⚠️ No exchange rate found for ${fromCurrency}→${toCurrency}`);
+    log.warn({ fromCurrency, toCurrency }, 'No exchange rate found, returning unconverted amount');
     return amount;
   }
 

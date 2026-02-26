@@ -1,9 +1,26 @@
-// FILE: packages/backend/src/services/dimensionService.ts
-// Dimension value management service for dynamic dropdown/autocomplete data
-
-import { PrismaClient, Prisma } from "@prisma/client";
-
-const prisma = new PrismaClient();
+/**
+ * DimensionService
+ *
+ * Responsible for: Managing dimension values (revenue types, departments, project codes) per company,
+ *                  including creation, normalization, merging, bulk remapping, and usage tracking.
+ * NOT responsible for: Applying dimensions to financial transactions (handled by GL upload and journal
+ *                      entry routes) or dimensional reporting (handled by reporting services).
+ *
+ * Key functions:
+ *   - getDimensionValues: Retrieves active dimension values for a company, ordered by usage frequency.
+ *   - createDimensionValue: Creates or reactivates a dimension value with type-specific normalization.
+ *   - mergeDimensionValues: Merges multiple dimension values into a target, updating all transaction lines.
+ *   - bulkRemapDimensionValues: Remaps old dimension values to new ones across transaction lines.
+ *   - generateCleanupReport: Identifies potential duplicates, unused values, and inactive values.
+ *
+ * Dependencies: config/database (Prisma)
+ *
+ * Notes: Values are normalized by type -- Title Case for revenue types and departments, UPPERCASE for
+ *        project codes. Deactivation is a soft delete; deactivated values can be reactivated.
+ *        Duplicate detection uses Levenshtein distance < 3 and substring containment checks.
+ */
+import { Prisma } from "@prisma/client";
+import prisma from '../config/database';
 
 // Dimension type constants
 export const DIMENSION_TYPES = {

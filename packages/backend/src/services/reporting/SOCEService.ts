@@ -1,8 +1,22 @@
-// FILE: packages/backend/src/services/reporting/SOCEService.ts
-// Statement of Changes in Equity (SOCE) Service
-// Generates SOCE showing movements in equity components over fiscal years
-
+/**
+ * SOCEService
+ *
+ * Responsible for: Generating IFRS-compliant Statement of Changes in Equity showing movements across fiscal years
+ * NOT responsible for: Trial balance or P&L computation — delegates to ConsolidatedTrialBalanceService, DimensionalPLService, and ledger services
+ *
+ * Key functions:
+ *   - generateSOCE: Produces a two-year SOCE with equity instruments, accumulated deficit, OCI, and total equity columns
+ *
+ * Dependencies: GroupRELedgerService, GroupCTALedgerService, ConsolidatedTrialBalanceService, DimensionalPLService, MonthlyFXTranslator, config/database (Prisma client)
+ *
+ * Notes: Net P&L is sourced from DimensionalPLService to ensure exact consistency with the P&L report.
+ *        Closing balances are computed as Opening + Movements (not fetched independently) to guarantee the
+ *        statement ties out. CTA data uses GroupCTALedgerService for consolidated groups.
+ */
 import prisma from "../../config/database";
+import { loggers } from '../../utils/logger';
+
+const log = loggers.service;
 import { GlobalExchangeRate, Company, CashFlowTag } from "@prisma/client";
 import { GroupRELedgerService } from "../GroupRELedgerService";
 import { GroupCTALedgerService } from "../GroupCTALedgerService";
@@ -101,11 +115,7 @@ export class SOCEService {
    * Generate Statement of Changes in Equity
    */
   async generateSOCE(request: SOCERequest): Promise<SOCEResult> {
-    console.log("\n");
-    console.log("=".repeat(80));
-    console.log("📊 STATEMENT OF CHANGES IN EQUITY GENERATION STARTED");
-    console.log("=".repeat(80));
-    console.log(`   Fiscal Year End: ${request.fiscalYearEnd}`);
+    log.info({ fiscalYearEnd: request.fiscalYearEnd, consolidationGroupId: request.consolidationGroupId, companyId: request.companyId }, 'SOCE generation started');
 
     const validation = { errors: [] as string[], warnings: [] as string[] };
 
@@ -172,8 +182,7 @@ export class SOCEService {
       throw new Error("Either consolidationGroupId or companyId is required");
     }
 
-    console.log(`   Companies: ${companies.length}`);
-    console.log(`   Currency: ${consolidationCurrency}`);
+    log.debug({ companyCount: companies.length, currency: consolidationCurrency }, 'SOCE entity details');
 
     // Generate both fiscal years in parallel for better performance
     const priorValidation = { errors: [] as string[], warnings: [] as string[] };
@@ -206,9 +215,7 @@ export class SOCEService {
 
     const years: SOCEYear[] = [priorYearData, currentYearData];
 
-    console.log("=".repeat(80));
-    console.log("✅ SOCE GENERATION COMPLETE");
-    console.log("=".repeat(80));
+    log.info('SOCE generation complete');
 
     return {
       consolidationGroupId: request.consolidationGroupId,
@@ -232,7 +239,7 @@ export class SOCEService {
     consolidationCurrency: string,
     validation: { errors: string[]; warnings: string[] }
   ): Promise<SOCEYear> {
-    console.log(`\n📅 Generating SOCE for fiscal year ${fiscalYear}...`);
+    log.debug({ fiscalYear }, 'Generating SOCE for fiscal year');
 
     // Calculate period boundaries
     const fiscalYearStartMonth = (fiscalYearEndMonth % 12) + 1;
@@ -246,9 +253,7 @@ export class SOCEService {
       ? `${fiscalYear - 1}-12`
       : `${fiscalYear - 1}-${String(fiscalYearEndMonth).padStart(2, "0")}`;
 
-    console.log(`   Opening Period: ${openingPeriod}`);
-    console.log(`   Closing Period: ${closingPeriod}`);
-    console.log(`   Prior Year End (for opening): ${priorFiscalYearEnd}`);
+    log.debug({ openingPeriod, closingPeriod, priorFiscalYearEnd }, 'SOCE fiscal year periods');
 
     // Get exchange rates
     const closingRates = await this.getExchangeRates(closingPeriod);
@@ -264,7 +269,7 @@ export class SOCEService {
       openingRates,
       closingRates
     );
-    console.log(`   Share Capital - Opening: ${shareCapitalData.opening.toFixed(2)}, Movement: ${shareCapitalData.movement.toFixed(2)}, Closing: ${shareCapitalData.closing.toFixed(2)}`);
+    log.debug({ opening: shareCapitalData.opening, movement: shareCapitalData.movement, closing: shareCapitalData.closing }, 'Share Capital data');
 
     // 2. Get Retained Earnings data from RE Ledger (or calculate for standalone company)
     const reData = await this.getRetainedEarningsData(
@@ -276,7 +281,7 @@ export class SOCEService {
       consolidationCurrency,
       closingRates
     );
-    console.log(`   Retained Earnings - Opening: ${reData.opening.toFixed(2)}, Net Income: ${reData.netIncome.toFixed(2)}`);
+    log.debug({ opening: reData.opening, netIncome: reData.netIncome }, 'Retained Earnings data');
 
     // 3. Get Dividends Paid (from DIVIDEND_PAID tagged transactions)
     const dividendsPaid = await this.getDividendsPaid(
@@ -286,7 +291,7 @@ export class SOCEService {
       consolidationCurrency,
       closingRates
     );
-    console.log(`   Dividends Paid: ${dividendsPaid.toFixed(2)}`);
+    log.debug({ dividendsPaid }, 'Dividends Paid');
 
     // 4. Get CTA data from CTA Ledger (or calculate for standalone company)
     const ctaData = await this.getCTAData(
@@ -296,7 +301,7 @@ export class SOCEService {
       closingPeriod,
       consolidationCurrency
     );
-    console.log(`   CTA - Opening: ${ctaData.opening.toFixed(2)}, Movement: ${ctaData.movement.toFixed(2)}, Closing: ${ctaData.closing.toFixed(2)}`);
+    log.debug({ opening: ctaData.opening, movement: ctaData.movement, closing: ctaData.closing }, 'CTA data');
 
     // Build opening balance
     const openingBalance = {
@@ -515,7 +520,7 @@ export class SOCEService {
       // Use DimensionalPLService to get net income - ensures exact consistency
       // Period format: "YYYY-MM:YYYY-MM" for fiscal year range
       const plPeriod = `${fiscalYearStart}:${fiscalYearEnd}`;
-      console.log(`   📊 Calling DimensionalPL for period: ${plPeriod}`);
+      log.debug({ plPeriod }, 'Calling DimensionalPL for SOCE net income');
 
       const plResult = await this.plService.generateDimensionalPL({
         consolidationGroupId,
@@ -523,7 +528,7 @@ export class SOCEService {
       });
 
       const netIncome = plResult.netIncome.currentAmount;
-      console.log(`   💰 SOCE Net P&L (from DimensionalPL ${plPeriod}): ${netIncome.toFixed(2)}`);
+      log.debug({ netIncome, plPeriod }, 'SOCE Net P&L from DimensionalPL (group)');
 
       return {
         opening: openingBalance,
@@ -548,7 +553,7 @@ export class SOCEService {
       });
 
       const netIncome = plResult.netIncome.currentAmount;
-      console.log(`   💰 SOCE Net P&L for company (from DimensionalPL): ${netIncome.toFixed(2)}`);
+      log.debug({ netIncome }, 'SOCE Net P&L from DimensionalPL (company)');
 
       return {
         opening: openingBalance,
@@ -951,7 +956,7 @@ export class SOCEService {
       return amount * rate;
     }
 
-    console.warn(`No exchange rate found for ${fromCurrency} to ${toCurrency}`);
+    log.warn({ fromCurrency, toCurrency }, 'No exchange rate found, returning original amount');
     return amount;
   }
 
@@ -987,7 +992,7 @@ export class SOCEService {
     }
 
     // No rate found, return original amount
-    console.warn(`No exchange rate found for ${fromCurrency} to ${toCurrency}`);
+    log.warn({ fromCurrency, toCurrency }, 'No exchange rate found, returning original amount');
     return amount;
   }
 

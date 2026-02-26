@@ -1,10 +1,21 @@
-// FILE: packages/backend/src/services/payroll/BankFileService.ts
 /**
- * BankFileService - Generates bank TXT files for payroll payments
+ * BankFileService
  *
- * IMPORTANT: Bank file generation is the LOCK POINT
- * When a bank file is generated, payroll records are automatically marked as PAID
- * This is the commitment point - records become IMMUTABLE after this
+ * Responsible for: Generating bank payment files (TXT format) and marking payroll records as paid (the lock point)
+ * NOT responsible for: Payroll calculations or status workflow logic (delegated to PayrollService and PayrollStatusService)
+ *
+ * Key functions:
+ *   - generateBankFile: Creates a bank transfer or mobile money file from approved records and locks them as paid
+ *   - getBankFiles: Lists all bank files for a company, optionally filtered by period
+ *   - downloadBankFile: Returns file content with SHA256 integrity verification
+ *   - markAsUploaded: Marks a bank file as uploaded to the bank portal
+ *   - updateProcessingStatus: Updates the processing status of a bank file (pending/uploaded/processed/failed)
+ *
+ * Dependencies: config/database (Prisma client), PayrollStatusService
+ *
+ * Notes: This is the LEGACY bank file service. For the dual-file architecture (primary bank + other banks),
+ *        use BankFileGenerationService instead. Bank file generation is the commitment/lock point --
+ *        records become immutable after this step.
  */
 
 import prisma from '../../config/database';

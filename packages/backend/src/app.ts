@@ -1,9 +1,23 @@
+/**
+ * Express Application Configuration
+ *
+ * Responsible for: Assembling middleware, mounting route modules, and registering error handlers.
+ * NOT responsible for: Starting the HTTP server — that is done in index.ts.
+ *
+ * Key functions:
+ *   - devAuthBypass: Development-only middleware that skips JWT when X-Dev-Bypass-Auth is set.
+ *
+ * Dependencies: All route modules, middleware/auth, middleware/errorHandler, utils/logger
+ *
+ * Notes: Route order matters — public routes before devAuthBypass, error handlers last.
+ *        Jurisdiction routes must be mounted before /api/admin to avoid path conflicts.
+ */
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import dotenv from "dotenv";
 import authRoutes from "./routes/authRoutes";
-import companyRoutes from "./routes/company";
+import companyRoutes from "./routes/companyRoutes";
 import glUploadRoutes from "./routes/glUploadRoutes";
 import journalEntryRoutes from "./routes/journalEntryRoutes";
 import payrollRoutes from "./routes/payrollRoutes";

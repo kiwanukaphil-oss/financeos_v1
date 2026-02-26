@@ -1,4 +1,18 @@
-// services/gl-processor/utils/DateUtils.ts
+/**
+ * DateUtils
+ *
+ * Responsible for: Parsing, validating, and converting date strings across multiple formats (ISO, DD/MM/YYYY, DD/MMM/YY, DD-MMM-YY, MM/DD/YY) used in GL uploads.
+ * NOT responsible for: Fiscal period logic or date range business rules (delegates to ValidationEngine).
+ *
+ * Key functions:
+ *   - parseTransactionDate: Parses various date formats and returns a normalized ISO date string (YYYY-MM-DD) for database storage.
+ *   - validateDateFormat: Validates a date string against supported formats and extracts the accounting period (YYYY-MM).
+ *   - toDate: Converts an ISO date string to a Date object at noon UTC to avoid timezone edge cases.
+ *
+ * Dependencies: None
+ *
+ * Notes: Two-digit years use a pivot of 50 — values > 50 map to 1900s, values <= 50 map to 2000s. The fallback in parseTransactionDate silently returns today's date for unrecognized formats; validateDateFormat should be called first to catch these.
+ */
 
 const MONTH_MAP: { [key: string]: number } = {
   jan: 0,

@@ -3,7 +3,7 @@
  * List all salary advances with their IDs and status
  */
 
-import prisma from '../config/prisma';
+import prisma from '../config/database';
 
 async function listAdvances() {
   const advances = await prisma.salaryAdvance.findMany({

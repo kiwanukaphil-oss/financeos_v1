@@ -1,9 +1,7 @@
 // Script to fix transaction dates that were shifted by 1 day due to timezone issues
 // Run with: npx ts-node src/scripts/fix-transaction-dates.ts
 
-import { PrismaClient } from "@prisma/client";
-
-const prisma = new PrismaClient();
+import prisma from '../config/database';
 
 async function fixTransactionDates() {
   console.log("Starting transaction date fix...\n");

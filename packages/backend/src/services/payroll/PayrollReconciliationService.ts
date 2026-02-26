@@ -1,15 +1,27 @@
-﻿// services/payroll/PayrollReconciliationService.ts
-/**
- * Payroll to GL Reconciliation Service
+﻿/**
+ * PayrollReconciliationService
  *
- * THE KEY VALUE FEATURE
- * Reconciles payroll records against GL payroll expense accounts
- * Calculates function-based allocation for investor reporting
- * Ensures payroll integrity and compliance
+ * Responsible for: Reconciling payroll totals against GL expense accounts and computing R&D/S&M/G&A functional allocation
+ * NOT responsible for: Payroll record creation or GL transaction posting (delegated to PayrollService and GL modules)
+ *
+ * Key functions:
+ *   - reconcilePayrollToGL: Core reconciliation that compares GL vs payroll totals and saves classification
+ *   - calculateFunctionAllocation: Allocates payroll expense by employee expense classification (R&D, S&M, G&A)
+ *   - getReconciliationStatus: Retrieves the saved reconciliation result for a period
+ *   - getUnreconciledPeriods: Lists periods with outstanding variances needing review
+ *   - approveReconciliation: Manually overrides variance and marks a reconciliation as approved
+ *
+ * Dependencies: config/database (Prisma client), utils/logger
+ *
+ * Notes: Auto-detects payroll GL accounts in the 5000-5099 range or by name containing "payroll/salary/wages".
+ *        Variance tolerance is 1 UGX. Results are persisted in the PayrollGLClassification table.
  */
 
 import { Prisma } from '@prisma/client';
-import prisma from '../../config/prisma';
+import prisma from '../../config/database';
+import { loggers } from '../../utils/logger';
+
+const log = loggers.payroll;
 
 export interface ReconciliationResult {
   companyId: string;
@@ -59,7 +71,7 @@ export class PayrollReconciliationService {
     period: string,
     payrollAccountCode?: string
   ): Promise<ReconciliationResult> {
-    console.log(`Starting payroll reconciliation for ${companyId} period ${period}`);
+    log.info({ companyId, period }, 'Starting payroll reconciliation');
 
     // Step 1: Get GL payroll total
     const glResult = await this.getGLPayrollTotal(companyId, period, payrollAccountCode);
@@ -97,10 +109,15 @@ export class PayrollReconciliationService {
       status: isReconciled ? 'active' : 'under_review',
     });
 
-    console.log(`Reconciliation complete: ${isReconciled ? 'MATCHED' : 'VARIANCE DETECTED'}`);
-    console.log(`   GL Total: ${glResult.total.toFixed(2)}`);
-    console.log(`   Payroll Total: ${payrollTotal.toFixed(2)}`);
-    console.log(`   Variance: ${variance.toFixed(2)} (${variancePercent.toFixed(2)}%)`);
+    log.info({
+      companyId,
+      period,
+      isReconciled,
+      glTotal: glResult.total.toFixed(2),
+      payrollTotal: payrollTotal.toFixed(2),
+      variance: variance.toFixed(2),
+      variancePercent: variancePercent.toFixed(2),
+    }, `Reconciliation complete: ${isReconciled ? 'MATCHED' : 'VARIANCE DETECTED'}`);
 
     return {
       companyId,
@@ -201,7 +218,7 @@ export class PayrollReconciliationService {
       ...new Set(result.map((line) => line.account.accountCode)),
     ];
 
-    console.log(`   GL Payroll: ${total.toFixed(2)} from accounts: ${accountsUsed.join(', ')}`);
+    log.info({ total: total.toFixed(2), accountsUsed }, 'GL payroll total retrieved');
 
 
 
@@ -221,7 +238,7 @@ export class PayrollReconciliationService {
 
     const total = Number(result._sum.grossSalary || 0);
 
-    console.log(`   Payroll System: ${total.toFixed(2)}`);
+    log.info({ total: total.toFixed(2) }, 'Payroll system total retrieved');
     return total;
   }
 
@@ -264,9 +281,13 @@ export class PayrollReconciliationService {
     const total = rd + sm + ga;
 
 
-    console.log(`   Function Allocation:`);
-
-    console.log(`      G&A: ${ga.toFixed(2)} (${total > 0 ? ((ga / total) * 100).toFixed(1) : 0}%)`);
+    log.info({
+      rd: rd.toFixed(2),
+      sm: sm.toFixed(2),
+      ga: ga.toFixed(2),
+      total: total.toFixed(2),
+      gaPercent: total > 0 ? ((ga / total) * 100).toFixed(1) : '0',
+    }, 'Function allocation calculated');
 
     return { rd, sm, ga, total };
   }

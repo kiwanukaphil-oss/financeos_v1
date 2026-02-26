@@ -1,14 +1,35 @@
-// routes/glUploadRoutes.ts
+/**
+ * GL Upload Routes
+ *
+ * Responsible for: File-based GL data ingestion (upload, process, review), upload batch management, template downloads, and financial reporting endpoints
+ * NOT responsible for: Manual journal entries or dimension value management (delegated to journalEntryRoutes and dimensionRoutes)
+ *
+ * Key functions:
+ *   - POST /:companyId/upload: Upload and queue a GL file (CSV/Excel) for processing
+ *   - GET /upload/history: Retrieve upload batch history for a company
+ *   - GET /templates/download: Download a GL import template file
+ *   - GET /:companyId/transactions: List processed transactions for a company and period
+ *   - DELETE /:companyId/batches/:batchId: Delete an upload batch and its associated transactions
+ *
+ * Dependencies: services/gl-processor/database/UploadBatchManager, services/reporting/FinancialReportingService, services/TemplateService, services/gl-processor/utils/DateUtils, services/queue, config/database, middleware/errorHandler, utils/logger
+ *
+ * Notes: File processing is queued via glProcessingQueue for async handling. Multer is configured with a 50MB limit. Auth middleware is a placeholder that extracts companyId from URL params.
+ */
+
 import express, { Request, Response, NextFunction } from "express";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
 import { UploadBatchManager } from "../services/gl-processor/database/UploadBatchManager";
 import { FinancialReportingService } from "../services/reporting/FinancialReportingService";
-import { PrismaClient } from "@prisma/client";
+import prisma from "../config/database";
 import { glProcessingQueue } from "../services/queue"; // Import the job queue
 import { TemplateService } from "../services/TemplateService"; // NEW: Import the template service
 import { DateUtils } from "../services/gl-processor/utils/DateUtils";
+import { asyncHandler } from "../middleware/errorHandler";
+import { loggers } from "../utils/logger";
+
+const log = loggers.gl;
 
 // Extend Express Request type to include user (matches AuthUser from middleware/auth)
 declare global {
@@ -56,7 +77,6 @@ type TransactionWithLines = {
 };
 
 const router = express.Router();
-const prisma = new PrismaClient();
 const uploadBatchManager = new UploadBatchManager(prisma);
 const financialReportingService = new FinancialReportingService();
 
@@ -161,9 +181,9 @@ const updateBatchWithError = async (
       processingTimeMs: 0,
     });
   } catch (dbError) {
-    console.error(
-      `Failed to update batch status after error for batch ${uploadBatchId}:`,
-      dbError
+    log.error(
+      { error: dbError, uploadBatchId },
+      `Failed to update batch status after error for batch ${uploadBatchId}`
     );
   }
 };
@@ -177,7 +197,7 @@ router.post(
   "/upload",
   authenticateUser,
   upload.single("glFile"),
-  async (req: Request, res: Response) => {
+  asyncHandler(async (req: Request, res: Response) => {
     if (!req.file) {
       return res
         .status(400)
@@ -204,180 +224,153 @@ router.post(
     const { path: filePath, originalname: fileName } = req.file;
     const uploadedBy = req.user.id;
 
+    const company = await prisma.company.findUnique({
+      where: { id: companyId },
+      select: { id: true, name: true },
+    });
+
+    if (!company) {
+      return res.status(400).json({
+        success: false,
+        message: `Company with ID '${companyId}' not found.`,
+      });
+    }
+
+    // Auto-cancel any in-progress batches for this company before creating a new one
     try {
-      const company = await prisma.company.findUnique({
-        where: { id: companyId },
-        select: { id: true, name: true },
+      const activeStatuses = [
+        "queued",
+        "parsing",
+        "processing",
+        "waiting_for_approval",
+      ];
+
+      const openBatches = await prisma.uploadBatch.findMany({
+        where: {
+          companyId,
+          processingStatus: { in: activeStatuses },
+        },
+        select: { id: true, filePath: true, fileName: true },
       });
 
-      if (!company) {
-        return res.status(400).json({
-          success: false,
-          message: `Company with ID '${companyId}' not found.`,
-        });
-      }
+      if (openBatches.length > 0) {
+        const openIds = openBatches.map((b) => b.id);
+        log.info(
+          { companyId, batchIds: openIds },
+          `Auto-canceling ${openIds.length} in-progress batch(es) for company ${companyId}`
+        );
 
-      // Auto-cancel any in-progress batches for this company before creating a new one
-      try {
-        const activeStatuses = [
-          "queued",
-          "parsing",
-          "processing",
-          "waiting_for_approval",
-        ];
-
-        const openBatches = await prisma.uploadBatch.findMany({
-          where: {
-            companyId,
-            processingStatus: { in: activeStatuses },
-          },
-          select: { id: true, filePath: true, fileName: true },
-        });
-
-        if (openBatches.length > 0) {
-          const openIds = openBatches.map((b) => b.id);
-          console.log(
-            `Auto-canceling ${openIds.length} in-progress batch(es) for company ${companyId}: ${openIds.join(",")}`
-          );
-
-          // Delete old temporary files to prevent confusion
-          for (const batch of openBatches) {
-            if (batch.filePath && fs.existsSync(batch.filePath)) {
-              try {
-                fs.unlinkSync(batch.filePath);
-                console.log(`🗑️  Deleted old temp file: ${batch.fileName} (${batch.filePath})`);
-              } catch (fileErr) {
-                console.warn(`Could not delete old temp file ${batch.filePath}:`, fileErr);
-              }
+        // Delete old temporary files to prevent confusion
+        for (const batch of openBatches) {
+          if (batch.filePath && fs.existsSync(batch.filePath)) {
+            try {
+              fs.unlinkSync(batch.filePath);
+              log.info({ fileName: batch.fileName, filePath: batch.filePath }, 'Deleted old temp file');
+            } catch (fileErr) {
+              log.warn({ error: fileErr, filePath: batch.filePath }, 'Could not delete old temp file');
             }
-          }
-
-          await prisma.uploadBatch.updateMany({
-            where: { id: { in: openIds } },
-            data: { processingStatus: "canceled" },
-          });
-
-          // Best-effort purge of queue jobs for those batches
-          try {
-            const states = [
-              "waiting",
-              "active",
-              "delayed",
-              "completed",
-              "failed",
-            ] as const;
-            const jobs = await glProcessingQueue.getJobs(states as any);
-            let removed = 0;
-            for (const job of jobs) {
-              const data: any = job.data || {};
-              if (data.uploadBatchId && openIds.includes(data.uploadBatchId)) {
-                try { await job.remove(); removed++; } catch {}
-              }
-            }
-            if (removed > 0) {
-              console.log(`🗑️  Removed ${removed} queued job(s) for canceled prior batch(es).`);
-            }
-          } catch (qe) {
-            console.warn("Queue purge during auto-cancel failed (non-fatal):", qe);
           }
         }
-      } catch (autoCancelErr) {
-        console.warn("Auto-cancel of prior batches failed (non-fatal):", autoCancelErr);
-      }
 
-      console.log(
-        `Received upload request for ${fileName} from company ${company.name} (${companyId}). Enqueuing for processing.`
-      );
-
-      const uploadBatch = await uploadBatchManager.createUploadBatch(
-        companyId,
-        fileName,
-        filePath,
-        uploadedBy,
-        "queued"
-      );
-      uploadBatchId = uploadBatch.id;
-
-      try {
-        await glProcessingQueue.add("process-new-upload", {
-          uploadBatchId: uploadBatch.id,
-          filePath,
-          fileName,
-          companyId,
-          uploadedBy,
+        await prisma.uploadBatch.updateMany({
+          where: { id: { in: openIds } },
+          data: { processingStatus: "canceled" },
         });
 
-        console.log(
-          `Successfully enqueued processing job for batch ${uploadBatchId}`
-        );
-      } catch (queueError: any) {
-        console.error(
-          `Failed to enqueue job for batch ${uploadBatchId}:`,
-          queueError
-        );
-
-        await updateBatchWithError(
-          uploadBatchId,
-          fileName,
-          "QUEUE_ENQUEUE_FAILED",
-          `Failed to enqueue processing job: ${
-            queueError.message || "Unknown queue error"
-          }`,
-          "Contact support or try uploading again."
-        );
-
-        fs.unlink(filePath, (err) => {
-          if (err) {
-            console.error(
-              `Error deleting temporary file ${filePath} after queue error:`,
-              err
-            );
+        // Best-effort purge of queue jobs for those batches
+        try {
+          const states = [
+            "waiting",
+            "active",
+            "delayed",
+            "completed",
+            "failed",
+          ] as const;
+          const jobs = await glProcessingQueue.getJobs(states as any);
+          let removed = 0;
+          for (const job of jobs) {
+            const data: any = job.data || {};
+            if (data.uploadBatchId && openIds.includes(data.uploadBatchId)) {
+              try { await job.remove(); removed++; } catch {}
+            }
           }
-        });
-
-        return res.status(500).json({
-          success: false,
-          message: "Failed to queue file for processing. Please try again.",
-        });
+          if (removed > 0) {
+            log.info({ removedCount: removed }, 'Removed queued job(s) for canceled prior batch(es)');
+          }
+        } catch (qe) {
+          log.warn({ error: qe }, 'Queue purge during auto-cancel failed (non-fatal)');
+        }
       }
+    } catch (autoCancelErr) {
+      log.warn({ error: autoCancelErr, companyId }, 'Auto-cancel of prior batches failed (non-fatal)');
+    }
 
-      res.status(202).json({
-        success: true,
-        message:
-          "File upload accepted. Processing has been queued in the background.",
+    log.info(
+      { fileName, companyName: company.name, companyId },
+      `Received upload request for ${fileName}. Enqueuing for processing.`
+    );
+
+    const uploadBatch = await uploadBatchManager.createUploadBatch(
+      companyId,
+      fileName,
+      filePath,
+      uploadedBy,
+      "queued"
+    );
+    uploadBatchId = uploadBatch.id;
+
+    try {
+      await glProcessingQueue.add("process-new-upload", {
         uploadBatchId: uploadBatch.id,
-        status: "queued",
+        filePath,
+        fileName,
+        companyId,
+        uploadedBy,
       });
-    } catch (error: any) {
-      console.error("Error initiating GL file upload:", error);
+
+      log.info(
+        { uploadBatchId },
+        `Successfully enqueued processing job for batch ${uploadBatchId}`
+      );
+    } catch (queueError: any) {
+      log.error(
+        { error: queueError, uploadBatchId },
+        `Failed to enqueue job for batch ${uploadBatchId}`
+      );
+
+      await updateBatchWithError(
+        uploadBatchId,
+        fileName,
+        "QUEUE_ENQUEUE_FAILED",
+        `Failed to enqueue processing job: ${
+          queueError.message || "Unknown queue error"
+        }`,
+        "Contact support or try uploading again."
+      );
 
       fs.unlink(filePath, (err) => {
         if (err) {
-          console.error(
-            `Error deleting temporary file ${filePath} after initial error:`,
-            err
+          log.error(
+            { error: err, filePath },
+            'Error deleting temporary file after queue error'
           );
         }
       });
 
-      if (uploadBatchId) {
-        await updateBatchWithError(
-          uploadBatchId,
-          fileName,
-          "UPLOAD_INITIATION_FAILED",
-          `File upload initiation failed: ${error.message || "Unknown error"}`,
-          "Check file and try again."
-        );
-      }
-
       return res.status(500).json({
         success: false,
-        message:
-          error.message ||
-          "Internal server error during file upload initiation.",
+        message: "Failed to queue file for processing. Please try again.",
       });
     }
-  }
+
+    res.status(202).json({
+      success: true,
+      message:
+        "File upload accepted. Processing has been queued in the background.",
+      uploadBatchId: uploadBatch.id,
+      status: "queued",
+    });
+  })
 );
 
 // --- Template Download Endpoint ---
@@ -386,8 +379,7 @@ router.post(
  * NEW: GET /api/gl-upload/templates/download
  * Generates and provides the standard GL Upload Excel template for download.
  */
-router.get("/templates/download", (req: Request, res: Response) => {
-  try {
+router.get("/templates/download", asyncHandler(async (req: Request, res: Response) => {
     const templateBuffer = TemplateService.generateGLTemplateBuffer();
     const fileName = "FinanceOS_GL_Template.xlsx";
 
@@ -400,17 +392,10 @@ router.get("/templates/download", (req: Request, res: Response) => {
 
     // Send the generated file buffer as the response
     res.send(templateBuffer);
-  } catch (error) {
-    console.error("Error generating GL template:", error);
-    res
-      .status(500)
-      .json({ success: false, message: "Could not generate template." });
-  }
-});
+}));
 
 // Add this as a new endpoint to create the template
-router.post("/setup/create-template", async (req: Request, res: Response) => {
-  try {
+router.post("/setup/create-template", asyncHandler(async (req: Request, res: Response) => {
     // Check if template already exists
     const existingTemplate = await prisma.gLUploadTemplate.findFirst({
       where: { isActive: true, isCurrentVersion: true },
@@ -475,21 +460,13 @@ router.post("/setup/create-template", async (req: Request, res: Response) => {
       message: "GL upload template created successfully",
       template,
     });
-  } catch (error: any) {
-    console.error("Error creating GL template:", error);
-    res.status(500).json({
-      success: false,
-      message: error.message || "Failed to create template",
-    });
-  }
-});
+}));
 
 /**
  * GET /api/upload/history
  * Get upload history (used by the viewer to show upload batches)
  */
-router.get("/upload/history", async (req: Request, res: Response) => {
-  try {
+router.get("/upload/history", asyncHandler(async (req: Request, res: Response) => {
     const uploads = await prisma.uploadBatch.findMany({
       include: {
         company: {
@@ -512,15 +489,8 @@ router.get("/upload/history", async (req: Request, res: Response) => {
       validationWarnings: upload.validationWarnings || [],
     }));
 
-    res.json({ uploads: serializedUploads });
-  } catch (error: any) {
-    console.error("Error fetching upload history:", error);
-    res.status(500).json({
-      success: false,
-      message: error.message || "Failed to fetch upload history",
-    });
-  }
-});
+    res.json({ success: true, uploads: serializedUploads });
+}));
 
 // Add these endpoints to your glUploadRoutes.ts
 
@@ -532,8 +502,7 @@ router.get(
   "/companies/:companyId/transactions",
   authenticateUser,
   requireCompanyFromUrl,
-  async (req: Request, res: Response) => {
-    try {
+  asyncHandler(async (req: Request, res: Response) => {
       const { companyId } = req.params;
       const { period, search, accountId } = req.query;
 
@@ -620,22 +589,7 @@ router.get(
         count: serializedTransactions.length,
         companyName: company.name,
       });
-    } catch (error: any) {
-      console.error(
-        `Error fetching transactions for company ${req.params.companyId}:`,
-        error
-      );
-      res.status(500).json({
-        success: false,
-        message: error.message || "Failed to fetch transactions",
-        // Include more details in development
-        ...(process.env.NODE_ENV === "development" && {
-          error: error.stack,
-          hint: "Check if your database is running and the company exists",
-        }),
-      });
-    }
-  }
+  })
 );
 
 /**
@@ -646,8 +600,7 @@ router.get(
   "/companies/:companyId",
   authenticateUser,
   requireCompanyFromUrl,
-  async (req: Request, res: Response) => {
-    try {
+  asyncHandler(async (req: Request, res: Response) => {
       const { companyId } = req.params;
 
       const company = await prisma.company.findUnique({
@@ -672,14 +625,7 @@ router.get(
         success: true,
         company,
       });
-    } catch (error: any) {
-      console.error("Error fetching company:", error);
-      res.status(500).json({
-        success: false,
-        message: error.message || "Failed to fetch company",
-      });
-    }
-  }
+  })
 );
 
 /**
@@ -690,8 +636,7 @@ router.get(
   "/companies/:companyId/accounts",
   authenticateUser,
   requireCompanyFromUrl,
-  async (req: Request, res: Response) => {
-    try {
+  asyncHandler(async (req: Request, res: Response) => {
       const { companyId } = req.params;
 
       // Verify company exists
@@ -729,20 +674,7 @@ router.get(
         count: accounts.length,
         companyName: company.name,
       });
-    } catch (error: any) {
-      console.error(
-        `Error fetching accounts for company ${req.params.companyId}:`,
-        error
-      );
-      res.status(500).json({
-        success: false,
-        message: error.message || "Failed to fetch accounts",
-        ...(process.env.NODE_ENV === "development" && {
-          error: error.stack,
-        }),
-      });
-    }
-  }
+  })
 );
 
 /**
@@ -752,27 +684,19 @@ router.get(
 router.get(
   "/batches/:batchId/status",
   authenticateUser,
-  async (req: Request, res: Response) => {
+  asyncHandler(async (req: Request, res: Response) => {
     const { batchId } = req.params;
 
-    try {
-      const summary = await uploadBatchManager.getUploadBatchSummary(batchId);
-      if (!summary) {
-        return res
-          .status(404)
-          .json({ success: false, message: "Upload batch not found." });
-      }
+    const summary = await uploadBatchManager.getUploadBatchSummary(batchId);
+    if (!summary) {
       return res
-        .status(200)
-        .json({ success: true, status: summary.processingStatus, summary });
-    } catch (error: any) {
-      console.error(`Error fetching batch status for ${batchId}:`, error);
-      return res.status(500).json({
-        success: false,
-        message: error.message || "Internal server error.",
-      });
+        .status(404)
+        .json({ success: false, message: "Upload batch not found." });
     }
-  }
+    return res
+      .status(200)
+      .json({ success: true, status: summary.processingStatus, summary });
+  })
 );
 
 /**
@@ -782,42 +706,31 @@ router.get(
 router.get(
   "/batches/:batchId/new-accounts",
   authenticateUser,
-  async (req: Request, res: Response) => {
+  asyncHandler(async (req: Request, res: Response) => {
     const { batchId } = req.params;
 
-    try {
-      const batch = await uploadBatchManager.getUploadBatchDetails(batchId);
+    const batch = await uploadBatchManager.getUploadBatchDetails(batchId);
 
-      if (!batch) {
-        return res
-          .status(404)
-          .json({ success: false, message: "Upload batch not found." });
-      }
+    if (!batch) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Upload batch not found." });
+    }
 
-      if (batch.processingStatus !== "waiting_for_approval") {
-        return res.status(400).json({
-          success: false,
-          message: "This batch is not awaiting new account approval.",
-        });
-      }
-
-      return res.status(200).json({
-        success: true,
-        uploadBatchId: batch.id,
-        newAccountsReport: batch.newAccountsReport,
-        status: batch.newAccountsStatus,
-      });
-    } catch (error: any) {
-      console.error(
-        `Error retrieving new accounts for batch ${batchId}:`,
-        error
-      );
-      return res.status(500).json({
+    if (batch.processingStatus !== "waiting_for_approval") {
+      return res.status(400).json({
         success: false,
-        message: error.message || "Internal server error.",
+        message: "This batch is not awaiting new account approval.",
       });
     }
-  }
+
+    return res.status(200).json({
+      success: true,
+      uploadBatchId: batch.id,
+      newAccountsReport: batch.newAccountsReport,
+      status: batch.newAccountsStatus,
+    });
+  })
 );
 
 /**
@@ -827,7 +740,7 @@ router.get(
 router.get(
   "/queue/status",
   authenticateUser,
-  async (req: Request, res: Response) => {
+  asyncHandler(async (req: Request, res: Response) => {
     try {
       // Counts across common states
       const counts = await (glProcessingQueue as any).getJobCounts(
@@ -868,7 +781,8 @@ router.get(
 
       return res.status(200).json({ success: true, counts, waiting, active, delayed });
     } catch (error: any) {
-      console.error("Error fetching queue status:", error);
+      // Queue connectivity is a specific business-logic error (503), keep inner try/catch
+      log.error({ error }, 'Error fetching queue status');
       return res.status(503).json({
         success: false,
         message:
@@ -876,7 +790,7 @@ router.get(
           "Queue not reachable or not running. Ensure Redis and worker are running.",
       });
     }
-  }
+  })
 );
 
 /**
@@ -887,63 +801,55 @@ router.get(
 router.post(
   "/batches/:batchId/cancel",
   authenticateUser,
-  async (req: Request, res: Response) => {
+  asyncHandler(async (req: Request, res: Response) => {
     const { batchId } = req.params;
 
+    const batch = await prisma.uploadBatch.findUnique({ where: { id: batchId } });
+    if (!batch) {
+      return res.status(404).json({ success: false, message: "Upload batch not found." });
+    }
+
+    // Mark as canceled (idempotent)
     try {
-      const batch = await prisma.uploadBatch.findUnique({ where: { id: batchId } });
-      if (!batch) {
-        return res.status(404).json({ success: false, message: "Upload batch not found." });
-      }
+      await prisma.uploadBatch.update({
+        where: { id: batchId },
+        data: { processingStatus: "canceled" },
+      });
+    } catch (e) {
+      // non-fatal
+    }
 
-      // Mark as canceled (idempotent)
-      try {
-        await prisma.uploadBatch.update({
-          where: { id: batchId },
-          data: { processingStatus: "canceled" },
-        });
-      } catch (e) {
-        // non-fatal
-      }
-
-      // Best-effort: remove any jobs for this batch across common states
-      try {
-        const states = ["waiting", "active", "delayed", "completed", "failed"] as const;
-        const jobs = await glProcessingQueue.getJobs(states as any);
-        let removedCount = 0;
-        for (const job of jobs) {
-          const data: any = job.data || {};
-          if (data.uploadBatchId === batchId) {
-            try {
-              await job.remove();
-              removedCount++;
-            } catch (remErr) {
-              // ignore per-job errors
-            }
+    // Best-effort: remove any jobs for this batch across common states
+    try {
+      const states = ["waiting", "active", "delayed", "completed", "failed"] as const;
+      const jobs = await glProcessingQueue.getJobs(states as any);
+      let removedCount = 0;
+      for (const job of jobs) {
+        const data: any = job.data || {};
+        if (data.uploadBatchId === batchId) {
+          try {
+            await job.remove();
+            removedCount++;
+          } catch (remErr) {
+            // ignore per-job errors
           }
         }
-        if (removedCount > 0) {
-          console.log(`🗑️  Canceled batch ${batchId}: removed ${removedCount} job(s) from queue.`);
-        }
-      } catch (queueError) {
-        console.warn("Could not remove jobs from queue during cancel:", queueError);
       }
-
-      // Return current summary to the client
-      try {
-        const summary = await uploadBatchManager.getUploadBatchSummary(batchId);
-        return res.status(200).json({ success: true, message: "Batch canceled.", summary });
-      } catch (sumErr: any) {
-        return res.status(200).json({ success: true, message: "Batch canceled." });
+      if (removedCount > 0) {
+        log.info({ batchId, removedCount }, `Canceled batch ${batchId}: removed ${removedCount} job(s) from queue`);
       }
-    } catch (error: any) {
-      console.error(`Error canceling batch ${batchId}:`, error);
-      return res.status(500).json({
-        success: false,
-        message: error.message || "Failed to cancel upload batch.",
-      });
+    } catch (queueError) {
+      log.warn({ error: queueError, batchId }, 'Could not remove jobs from queue during cancel');
     }
-  }
+
+    // Return current summary to the client
+    try {
+      const summary = await uploadBatchManager.getUploadBatchSummary(batchId);
+      return res.status(200).json({ success: true, message: "Batch canceled.", summary });
+    } catch (sumErr: any) {
+      return res.status(200).json({ success: true, message: "Batch canceled." });
+    }
+  })
 );
 
 /**
@@ -954,7 +860,7 @@ router.post(
 router.post(
   "/batches/:batchId/approve-accounts",
   authenticateUser,
-  async (req: Request, res: Response) => {
+  asyncHandler(async (req: Request, res: Response) => {
     const { batchId } = req.params;
     const { approvalStatus } = req.body; // 'approved' or 'rejected'
 
@@ -972,125 +878,96 @@ router.post(
       });
     }
 
-    try {
-      // Get batch details for error handling
-      const batch = await uploadBatchManager.getUploadBatchDetails(batchId);
-      if (!batch) {
-        return res
-          .status(404)
-          .json({ success: false, message: "Upload batch not found." });
-      }
+    // Get batch details for error handling
+    const batch = await uploadBatchManager.getUploadBatchDetails(batchId);
+    if (!batch) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Upload batch not found." });
+    }
 
-      // First, update the batch status based on approval decision
+    // First, update the batch status based on approval decision
+    await prisma.uploadBatch.update({
+      where: { id: batchId },
+      data: {
+        newAccountsStatus: approvalStatus,
+        processingStatus:
+          approvalStatus === "rejected" ? "failed" : "processing", // Set to 'processing' if approved
+        newAccountsApprovedBy: req.user.id,
+        newAccountsApprovedAt: new Date(),
+      },
+    });
+
+    if (approvalStatus === "rejected") {
+      // Update batch with rejection details
+      await updateBatchWithError(
+        batchId,
+        batch.fileName || "N/A",
+        "NEW_ACCOUNTS_REJECTED",
+        "New accounts were rejected by user. Processing aborted.",
+        "Re-upload file with approved accounts or modify chart of accounts."
+      );
+
+      const updatedBatch = await uploadBatchManager.getUploadBatchSummary(
+        batchId
+      );
+      return res.status(200).json({
+        success: true,
+        message: "New accounts rejected. GL file processing aborted.",
+        uploadBatchId: batchId,
+        summary: updatedBatch,
+      });
+    }
+
+    // If approved, trigger the resume processing in the background
+    try {
+      await glProcessingQueue.add("resume-after-approval", {
+        uploadBatchId: batchId,
+      });
+
+      log.info(
+        { batchId },
+        `Successfully enqueued resume job for batch ${batchId} after account approval`
+      );
+
+      res.status(202).json({
+        success: true,
+        message:
+          "New accounts approved. Resuming GL file processing in the background.",
+        uploadBatchId: batchId,
+        status: "processing",
+      });
+    } catch (queueError: any) {
+      log.error(
+        { error: queueError, batchId },
+        `Failed to enqueue resume job for batch ${batchId}`
+      );
+
+      // Update batch with queue error and revert status
       await prisma.uploadBatch.update({
         where: { id: batchId },
         data: {
-          newAccountsStatus: approvalStatus,
-          processingStatus:
-            approvalStatus === "rejected" ? "failed" : "processing", // Set to 'processing' if approved
-          newAccountsApprovedBy: req.user.id,
-          newAccountsApprovedAt: new Date(),
+          processingStatus: "failed",
         },
       });
 
-      if (approvalStatus === "rejected") {
-        // Update batch with rejection details
-        await updateBatchWithError(
-          batchId,
-          batch.fileName || "N/A",
-          "NEW_ACCOUNTS_REJECTED",
-          "New accounts were rejected by user. Processing aborted.",
-          "Re-upload file with approved accounts or modify chart of accounts."
-        );
-
-        const updatedBatch = await uploadBatchManager.getUploadBatchSummary(
-          batchId
-        );
-        return res.status(200).json({
-          success: true,
-          message: "New accounts rejected. GL file processing aborted.",
-          uploadBatchId: batchId,
-          summary: updatedBatch,
-        });
-      }
-
-      // If approved, trigger the resume processing in the background
-      try {
-        await glProcessingQueue.add("resume-after-approval", {
-          uploadBatchId: batchId,
-        });
-
-        console.log(
-          `Successfully enqueued resume job for batch ${batchId} after account approval`
-        );
-
-        res.status(202).json({
-          success: true,
-          message:
-            "New accounts approved. Resuming GL file processing in the background.",
-          uploadBatchId: batchId,
-          status: "processing",
-        });
-      } catch (queueError: any) {
-        console.error(
-          `Failed to enqueue resume job for batch ${batchId}:`,
-          queueError
-        );
-
-        // Update batch with queue error and revert status
-        await prisma.uploadBatch.update({
-          where: { id: batchId },
-          data: {
-            processingStatus: "failed",
-          },
-        });
-
-        await updateBatchWithError(
-          batchId,
-          batch.fileName || "N/A",
-          "QUEUE_RESUME_FAILED",
-          `Failed to enqueue resume processing job: ${
-            queueError.message || "Unknown queue error"
-          }`,
-          "Contact support or try approving accounts again."
-        );
-
-        return res.status(500).json({
-          success: false,
-          message:
-            "Failed to resume processing after approval. Please try again.",
-        });
-      }
-    } catch (error: any) {
-      console.error(
-        `Error during new account approval for batch ${batchId}:`,
-        error
-      );
-
-      // Try to get batch details for error reporting
-      let fileName = "N/A";
-      try {
-        const batch = await uploadBatchManager.getUploadBatchDetails(batchId);
-        fileName = batch?.fileName || "N/A";
-      } catch {
-        // Ignore error getting batch details
-      }
-
-      // Update batch with approval error
       await updateBatchWithError(
         batchId,
-        fileName,
-        "APPROVAL_PROCESS_FAILED",
-        `Account approval process failed: ${error.message || "Unknown error"}`,
-        "Contact support or try the approval process again."
+        batch.fileName || "N/A",
+        "QUEUE_RESUME_FAILED",
+        `Failed to enqueue resume processing job: ${
+          queueError.message || "Unknown queue error"
+        }`,
+        "Contact support or try approving accounts again."
       );
 
       return res.status(500).json({
         success: false,
-        message: error.message || "Internal server error.",
+        message:
+          "Failed to resume processing after approval. Please try again.",
       });
     }
-  }
+  })
 );
 
 /**
@@ -1100,8 +977,7 @@ router.post(
 router.get(
   "/reports/trial-balance",
   authenticateUser,
-  async (req: Request, res: Response) => {
-    try {
+  asyncHandler(async (req: Request, res: Response) => {
       const { companyId, period, includeZero } = req.query;
 
       // Validate required parameters
@@ -1148,8 +1024,9 @@ router.get(
         });
       }
 
-      console.log(
-        `🏦 Generating Trial Balance for ${company.name}, period: ${period}`
+      log.info(
+        { companyName: company.name, period },
+        `Generating Trial Balance for ${company.name}, period: ${period}`
       );
 
       // Generate the IFRS-compliant trial balance
@@ -1159,8 +1036,9 @@ router.get(
         includeZero === 'true'
       );
 
-      console.log(
-        `✅ Trial Balance generated: ${trialBalanceReport.rows.length} accounts, balanced: ${trialBalanceReport.summary.isBalanced}`
+      log.info(
+        { rowCount: trialBalanceReport.rows.length, isBalanced: trialBalanceReport.summary.isBalanced },
+        `Trial Balance generated: ${trialBalanceReport.rows.length} accounts, balanced: ${trialBalanceReport.summary.isBalanced}`
       );
 
       return res.status(200).json({
@@ -1174,18 +1052,7 @@ router.get(
         trialBalance: trialBalanceReport.rows,
         summary: trialBalanceReport.summary,
       });
-    } catch (error: any) {
-      console.error(`❌ Error generating Trial Balance report:`, error);
-      return res.status(500).json({
-        success: false,
-        message: error.message || "Failed to generate trial balance report.",
-        ...(process.env.NODE_ENV === "development" && {
-          error: error.stack,
-          hint: "Check if your database is running and the company has transaction data",
-        }),
-      });
-    }
-  }
+  })
 );
 
 /**
@@ -1195,8 +1062,7 @@ router.get(
 router.get(
   "/reports/expense-by-function",
   authenticateUser,
-  async (req: Request, res: Response) => {
-    try {
+  asyncHandler(async (req: Request, res: Response) => {
       const { companyId, period } = req.query;
 
       // Validate required parameters
@@ -1261,17 +1127,7 @@ router.get(
         companyName: company.name,
         report: transformedReport,
       });
-    } catch (error: any) {
-      console.error(`Error generating expense by function report:`, error);
-      return res.status(500).json({
-        success: false,
-        message: error.message || "Failed to generate expense report.",
-        ...(process.env.NODE_ENV === "development" && {
-          error: error.stack,
-        }),
-      });
-    }
-  }
+  })
 );
 
 /**
@@ -1282,60 +1138,52 @@ router.get(
 router.get(
   "/batches/:batchId/download",
   authenticateUser,
-  async (req: Request, res: Response) => {
+  asyncHandler(async (req: Request, res: Response) => {
     const { batchId } = req.params;
 
-    try {
-      const batch = await uploadBatchManager.getUploadBatchDetails(batchId);
+    const batch = await uploadBatchManager.getUploadBatchDetails(batchId);
 
-      if (!batch || !batch.filePath || !batch.fileName) {
-        return res.status(404).json({
-          success: false,
-          message: "File not found for this upload batch.",
-        });
-      }
-
-      // Ensure the user has permission to download this file (by checking companyId)
-      // This is a crucial security check
-      const isAuthorized = batch.companyId === req.user?.companyId;
-
-      if (!isAuthorized) {
-        return res.status(403).json({
-          success: false,
-          message: "You do not have permission to access this file.",
-        });
-      }
-
-      const filePath = batch.filePath;
-      const fileName = batch.fileName;
-
-      // Check if the file still exists in the temp directory
-      if (!fs.existsSync(filePath)) {
-        return res.status(404).json({
-          success: false,
-          message:
-            "The uploaded file could not be found on the server. It may have been deleted after processing.",
-        });
-      }
-
-      // Set headers for download
-      res.setHeader(
-        "Content-disposition",
-        `attachment; filename="${fileName}"`
-      );
-      res.setHeader("Content-type", "application/octet-stream");
-
-      // Stream the file to the client
-      const fileStream = fs.createReadStream(filePath);
-      fileStream.pipe(res);
-    } catch (error: any) {
-      console.error(`Error during file download for batch ${batchId}:`, error);
-      return res.status(500).json({
+    if (!batch || !batch.filePath || !batch.fileName) {
+      return res.status(404).json({
         success: false,
-        message: error.message || "Internal server error.",
+        message: "File not found for this upload batch.",
       });
     }
-  }
+
+    // Ensure the user has permission to download this file (by checking companyId)
+    // This is a crucial security check
+    const isAuthorized = batch.companyId === req.user?.companyId;
+
+    if (!isAuthorized) {
+      return res.status(403).json({
+        success: false,
+        message: "You do not have permission to access this file.",
+      });
+    }
+
+    const filePath = batch.filePath;
+    const fileName = batch.fileName;
+
+    // Check if the file still exists in the temp directory
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({
+        success: false,
+        message:
+          "The uploaded file could not be found on the server. It may have been deleted after processing.",
+      });
+    }
+
+    // Set headers for download
+    res.setHeader(
+      "Content-disposition",
+      `attachment; filename="${fileName}"`
+    );
+    res.setHeader("Content-type", "application/octet-stream");
+
+    // Stream the file to the client
+    const fileStream = fs.createReadStream(filePath);
+    fileStream.pipe(res);
+  })
 );
 
 /**
@@ -1344,8 +1192,7 @@ router.get(
  */
 router.get(
   "/batches/:batchId/report",
-  async (req: Request, res: Response): Promise<any> => {
-    try {
+  asyncHandler(async (req: Request, res: Response) => {
       const { batchId } = req.params;
 
       // Fetch the batch and related data
@@ -1486,14 +1333,7 @@ router.get(
 
       // Send the buffer
       res.send(buffer);
-    } catch (error: any) {
-      console.error("Error generating report:", error);
-      return res.status(500).json({
-        success: false,
-        message: error.message || "Failed to generate report.",
-      });
-    }
-  }
+  })
 );
 
 /**
@@ -1502,8 +1342,7 @@ router.get(
  */
 router.delete(
   "/batches/:batchId",
-  async (req: Request, res: Response): Promise<any> => {
-    try {
+  asyncHandler(async (req: Request, res: Response) => {
       const { batchId } = req.params;
 
       // Check if batch exists
@@ -1569,8 +1408,9 @@ router.delete(
         let removedCount = 0;
         for (const job of jobs) {
           if (job.data.uploadBatchId === batchId) {
-            console.log(
-              `🗑️ Removing queued job for batch ${batchId}, job ID: ${job.id}, state: ${await job.getState()}`
+            log.info(
+              { batchId, jobId: job.id, state: await job.getState() },
+              `Removing queued job for batch ${batchId}`
             );
             await job.remove();
             removedCount++;
@@ -1578,14 +1418,15 @@ router.delete(
         }
 
         if (removedCount > 0) {
-          console.log(
-            `✅ Removed ${removedCount} job(s) from queue for batch ${batchId}`
+          log.info(
+            { removedCount, batchId },
+            `Removed ${removedCount} job(s) from queue for batch ${batchId}`
           );
         }
       } catch (queueError) {
-        console.warn(
-          "Could not remove jobs from queue (queue might not be running):",
-          queueError
+        log.warn(
+          { error: queueError },
+          'Could not remove jobs from queue (queue might not be running)'
         );
         // Don't fail the request if queue cleanup fails
       }
@@ -1594,9 +1435,9 @@ router.delete(
       if (batch.filePath && fs.existsSync(batch.filePath)) {
         try {
           fs.unlinkSync(batch.filePath);
-          console.log(`🗑️ Deleted physical file: ${batch.filePath}`);
+          log.info({ filePath: batch.filePath }, 'Deleted physical file');
         } catch (fileError) {
-          console.warn("Could not delete physical file:", fileError);
+          log.warn({ error: fileError }, 'Could not delete physical file');
           // Don't fail the request if file deletion fails
         }
       }
@@ -1605,14 +1446,7 @@ router.delete(
         success: true,
         message: "Upload batch deleted successfully.",
       });
-    } catch (error: any) {
-      console.error("Error deleting upload batch:", error);
-      return res.status(500).json({
-        success: false,
-        message: error.message || "Failed to delete upload batch.",
-      });
-    }
-  }
+  })
 );
 
 /**
@@ -1622,8 +1456,7 @@ router.delete(
 router.get(
   "/admin/overview",
   authenticateUser,
-  async (req: Request, res: Response) => {
-    try {
+  asyncHandler(async (req: Request, res: Response) => {
       const activeStatuses = [
         "queued",
         "parsing",
@@ -1654,11 +1487,7 @@ router.get(
       );
 
       return res.status(200).json({ success: true, counts, inProgress: batches });
-    } catch (error: any) {
-      console.error("Error fetching admin overview:", error);
-      return res.status(500).json({ success: false, message: error.message });
-    }
-  }
+  })
 );
 
 /**
@@ -1668,55 +1497,51 @@ router.get(
 router.post(
   "/admin/companies/:companyId/cancel-in-progress",
   authenticateUser,
-  async (req: Request, res: Response) => {
+  asyncHandler(async (req: Request, res: Response) => {
     const { companyId } = req.params;
-    try {
-      const activeStatuses = [
-        "queued",
-        "parsing",
-        "processing",
-        "waiting_for_approval",
-      ];
-      const open = await prisma.uploadBatch.findMany({
-        where: { companyId, processingStatus: { in: activeStatuses } },
-        select: { id: true, fileName: true },
-      });
-      const ids = open.map((b) => b.id);
-      if (ids.length === 0) {
-        return res.status(200).json({ success: true, message: "No in-progress batches.", canceled: [] });
-      }
 
-      await prisma.uploadBatch.updateMany({
-        where: { id: { in: ids } },
-        data: { processingStatus: "canceled" },
-      });
-
-      // Purge queue jobs for those batch IDs (best-effort)
-      let removed = 0;
-      try {
-        const states = ["waiting", "active", "delayed", "completed", "failed"] as const;
-        const jobs = await (glProcessingQueue as any).getJobs(states as any);
-        for (const job of jobs) {
-          const data: any = job.data || {};
-          if (data.uploadBatchId && ids.includes(data.uploadBatchId)) {
-            try { await job.remove(); removed++; } catch {}
-          }
-        }
-      } catch (qe) {
-        console.warn("Queue purge failed (non-fatal):", qe);
-      }
-
-      const overview = await prisma.uploadBatch.findMany({
-        where: { companyId },
-        orderBy: { uploadedAt: "desc" },
-        select: { id: true, fileName: true, processingStatus: true, uploadedAt: true },
-      });
-      return res.status(200).json({ success: true, message: `Canceled ${ids.length} batch(es); removed ${removed} job(s).`, overview });
-    } catch (error: any) {
-      console.error("Error canceling in-progress for company:", error);
-      return res.status(500).json({ success: false, message: error.message || "Failed to cancel in-progress." });
+    const activeStatuses = [
+      "queued",
+      "parsing",
+      "processing",
+      "waiting_for_approval",
+    ];
+    const open = await prisma.uploadBatch.findMany({
+      where: { companyId, processingStatus: { in: activeStatuses } },
+      select: { id: true, fileName: true },
+    });
+    const ids = open.map((b) => b.id);
+    if (ids.length === 0) {
+      return res.status(200).json({ success: true, message: "No in-progress batches.", canceled: [] });
     }
-  }
+
+    await prisma.uploadBatch.updateMany({
+      where: { id: { in: ids } },
+      data: { processingStatus: "canceled" },
+    });
+
+    // Purge queue jobs for those batch IDs (best-effort)
+    let removed = 0;
+    try {
+      const states = ["waiting", "active", "delayed", "completed", "failed"] as const;
+      const jobs = await (glProcessingQueue as any).getJobs(states as any);
+      for (const job of jobs) {
+        const data: any = job.data || {};
+        if (data.uploadBatchId && ids.includes(data.uploadBatchId)) {
+          try { await job.remove(); removed++; } catch {}
+        }
+      }
+    } catch (qe) {
+      log.warn({ error: qe, companyId }, 'Queue purge failed (non-fatal)');
+    }
+
+    const overview = await prisma.uploadBatch.findMany({
+      where: { companyId },
+      orderBy: { uploadedAt: "desc" },
+      select: { id: true, fileName: true, processingStatus: true, uploadedAt: true },
+    });
+    return res.status(200).json({ success: true, message: `Canceled ${ids.length} batch(es); removed ${removed} job(s).`, overview });
+  })
 );
 
 /**
@@ -1785,8 +1610,7 @@ load();
 router.get(
   "/accounts/:accountId/ledger",
   authenticateUser,
-  async (req: Request, res: Response) => {
-    try {
+  asyncHandler(async (req: Request, res: Response) => {
       const { accountId } = req.params;
       const { startDate, endDate, companyId, filter } = req.query;
 
@@ -2009,17 +1833,7 @@ router.get(
           netMovement: totalDebits - totalCredits,
         },
       });
-    } catch (error: any) {
-      console.error("Error fetching account ledger:", error);
-      res.status(500).json({
-        success: false,
-        message: error.message || "Failed to fetch account ledger",
-        ...(process.env.NODE_ENV === "development" && {
-          error: error.stack,
-        }),
-      });
-    }
-  }
+  })
 );
 
 /**
@@ -2030,8 +1844,7 @@ router.get(
 router.put(
   "/transactions/:id",
   authenticateUser,
-  async (req: Request, res: Response) => {
-    try {
+  asyncHandler(async (req: Request, res: Response) => {
       const { id } = req.params;
       const {
         description,
@@ -2140,17 +1953,7 @@ router.put(
           reason: editReason,
         },
       });
-    } catch (error: any) {
-      console.error("Error updating transaction:", error);
-      res.status(500).json({
-        success: false,
-        message: error.message || "Failed to update transaction",
-        ...(process.env.NODE_ENV === "development" && {
-          error: error.stack,
-        }),
-      });
-    }
-  }
+  })
 );
 
 /**
@@ -2161,8 +1964,7 @@ router.put(
 router.post(
   "/transactions/:id/archive",
   authenticateUser,
-  async (req: Request, res: Response) => {
-    try {
+  asyncHandler(async (req: Request, res: Response) => {
       const { id } = req.params;
       const { reason } = req.body;
 
@@ -2203,17 +2005,7 @@ router.post(
         message: "Transaction archived successfully",
         transaction: archivedTransaction,
       });
-    } catch (error: any) {
-      console.error("Error archiving transaction:", error);
-      res.status(500).json({
-        success: false,
-        message: error.message || "Failed to archive transaction",
-        ...(process.env.NODE_ENV === "development" && {
-          error: error.stack,
-        }),
-      });
-    }
-  }
+  })
 );
 
 /**
@@ -2223,8 +2015,7 @@ router.post(
 router.post(
   "/transactions/:id/unarchive",
   authenticateUser,
-  async (req: Request, res: Response) => {
-    try {
+  asyncHandler(async (req: Request, res: Response) => {
       const { id } = req.params;
 
       const transaction = await prisma.financialTransaction.findUnique({
@@ -2261,17 +2052,7 @@ router.post(
         message: "Transaction restored successfully",
         transaction: restoredTransaction,
       });
-    } catch (error: any) {
-      console.error("Error restoring transaction:", error);
-      res.status(500).json({
-        success: false,
-        message: error.message || "Failed to restore transaction",
-        ...(process.env.NODE_ENV === "development" && {
-          error: error.stack,
-        }),
-      });
-    }
-  }
+  })
 );
 
 /**
@@ -2283,8 +2064,7 @@ router.post(
 router.delete(
   "/transactions/:id",
   authenticateUser,
-  async (req: Request, res: Response) => {
-    try {
+  asyncHandler(async (req: Request, res: Response) => {
       const { id } = req.params;
       const { confirmPermanentDelete } = req.body;
 
@@ -2324,17 +2104,7 @@ router.delete(
           linesCount: transaction.lines.length,
         },
       });
-    } catch (error: any) {
-      console.error("Error deleting transaction:", error);
-      res.status(500).json({
-        success: false,
-        message: error.message || "Failed to delete transaction",
-        ...(process.env.NODE_ENV === "development" && {
-          error: error.stack,
-        }),
-      });
-    }
-  }
+  })
 );
 
 /**
@@ -2344,8 +2114,7 @@ router.delete(
 router.get(
   "/companies/:companyId/archived-transactions",
   authenticateUser,
-  async (req: Request, res: Response) => {
-    try {
+  asyncHandler(async (req: Request, res: Response) => {
       const { companyId } = req.params;
       const { startDate, endDate } = req.query;
 
@@ -2379,17 +2148,7 @@ router.get(
         count: archivedTransactions.length,
         transactions: archivedTransactions,
       });
-    } catch (error: any) {
-      console.error("Error fetching archived transactions:", error);
-      res.status(500).json({
-        success: false,
-        message: error.message || "Failed to fetch archived transactions",
-        ...(process.env.NODE_ENV === "development" && {
-          error: error.stack,
-        }),
-      });
-    }
-  }
+  })
 );
 
 export default router;

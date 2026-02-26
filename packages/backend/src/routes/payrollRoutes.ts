@@ -1,16 +1,23 @@
-// routes/payrollRoutes.ts
 /**
- * Payroll API Routes
+ * Payroll Routes
  *
- * Complete REST API for payroll management:
- * - Employee management
- * - Payroll processing
- * - GL reconciliation
- * - PAYE calculations
- * - Reporting
+ * Responsible for: Employee management, payroll record processing/approval, PAYE calculation, salary advances, personal savings, bank file generation, and GL reconciliation
+ * NOT responsible for: Deduction template management (delegated to deductionRoutes) or tax configuration admin (delegated to admin/taxConfigRoutes)
+ *
+ * Key functions:
+ *   - POST /employees: Create a new employee record
+ *   - POST /records: Create a payroll record for an employee in a period
+ *   - POST /calculate-paye: Calculate PAYE tax for a given salary and jurisdiction
+ *   - POST /advances: Create a salary advance with repayment schedule
+ *   - POST /bank-file/generate: Generate a bank payment file for a payroll period
+ *
+ * Dependencies: services/payroll/EmployeeService, services/payroll/PayrollService, services/payroll/PayrollReconciliationService, services/payroll/PAYECalculator, services/payroll/SalaryAdvanceService, services/payroll/PayrollStatusService, services/payroll/BankFileService, services/payroll/BankConfigurationService, services/payroll/BankFileValidationService, services/payroll/BankFileGenerationService, services/payroll/PersonalSavingsService, config/database, middleware/validate, validation/payrollSchemas, utils/validation, utils/logger
+ *
+ * Notes: This is the largest route file in the system. Supports bulk operations (process, approve, upload). Employee export generates Excel files in-memory. Bank file generation supports multiple bank formats.
  */
 
 import { Router, Request, Response } from 'express';
+import { asyncHandler } from '../middleware/errorHandler';
 import { employeeService } from '../services/payroll/EmployeeService';
 import { payrollService } from '../services/payroll/PayrollService';
 import { payrollReconciliationService } from '../services/payroll/PayrollReconciliationService';
@@ -37,6 +44,9 @@ import {
 import prisma from '../config/database';
 import xlsx from 'xlsx';
 import multer from 'multer';
+import { loggers } from '../utils/logger';
+
+const log = loggers.payroll;
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -51,362 +61,304 @@ const upload = multer({ storage: multer.memoryStorage() });
  * POST /api/payroll/employees
  * Create a new employee
  */
-router.post('/employees', async (req: Request, res: Response) => {
-  try {
-    const employee = await employeeService.createEmployee(req.body);
-    res.status(201).json({
-      success: true,
-      employee,
-    });
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to create employee',
-    });
-  }
-});
+router.post('/employees', asyncHandler(async (req: Request, res: Response) => {
+  const employee = await employeeService.createEmployee(req.body);
+  res.status(201).json({
+    success: true,
+    employee,
+  });
+}));
 
 /**
  * GET /api/payroll/employees
  * List employees with optional filters
  */
-router.get('/employees', async (req: Request, res: Response) => {
-  try {
-    const { companyId, status, employmentType, expenseClassification, department, search, page = '1', pageSize = '50' } = req.query;
+router.get('/employees', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, status, employmentType, expenseClassification, department, search, page = '1', pageSize = '50' } = req.query;
 
-    if (!companyId) {
-      return res.status(400).json({
-        success: false,
-        error: 'companyId is required',
-      });
-    }
-
-    const result = await employeeService.listEmployees(
-      companyId as string,
-      {
-        status: status as string,
-        employmentType: employmentType as string,
-        expenseClassification: expenseClassification as string,
-        department: department as string,
-        search: search as string,
-      },
-      parseInt(page as string),
-      parseInt(pageSize as string)
-    );
-
-    res.json({
-      success: true,
-      ...result,
-    });
-  } catch (error) {
-    res.status(500).json({
+  if (!companyId) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to list employees',
+      error: 'companyId is required',
     });
   }
-});
+
+  const result = await employeeService.listEmployees(
+    companyId as string,
+    {
+      status: status as string,
+      employmentType: employmentType as string,
+      expenseClassification: expenseClassification as string,
+      department: department as string,
+      search: search as string,
+    },
+    parseInt(page as string),
+    parseInt(pageSize as string)
+  );
+
+  res.json({
+    success: true,
+    ...result,
+  });
+}));
 
 /**
  * GET /api/payroll/employees/export
  * Export employee list to Excel (with current filters applied)
  * IMPORTANT: This route must be BEFORE /employees/:id to avoid matching "export" as an ID
  */
-router.get('/employees/export', async (req: Request, res: Response) => {
-  try {
-    const { companyId, search, status, employmentType, expenseClassification } = req.query;
+router.get('/employees/export', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, search, status, employmentType, expenseClassification } = req.query;
 
-    if (!companyId) {
-      return res.status(400).json({
-        success: false,
-        error: 'companyId is required',
-      });
-    }
-
-    // Get company details
-    const company = await prisma.company.findUnique({
-      where: { id: companyId as string },
-      select: { name: true },
-    });
-
-    if (!company) {
-      return res.status(404).json({
-        success: false,
-        error: 'Company not found',
-      });
-    }
-
-    // Build filter criteria (same as the GET /employees endpoint)
-    const where: any = {
-      companyId: companyId as string,
-    };
-
-    if (search) {
-      where.OR = [
-        { employeeId: { contains: search as string, mode: 'insensitive' } },
-        { firstName: { contains: search as string, mode: 'insensitive' } },
-        { lastName: { contains: search as string, mode: 'insensitive' } },
-        { email: { contains: search as string, mode: 'insensitive' } },
-      ];
-    }
-
-    if (status && status !== 'all') {
-      where.status = status as string;
-    }
-
-    if (employmentType && employmentType !== 'all') {
-      where.employmentType = employmentType as string;
-    }
-
-    if (expenseClassification && expenseClassification !== 'all') {
-      where.expenseClassification = expenseClassification as string;
-    }
-
-    // Fetch employees with bank details
-    const employees = await prisma.employee.findMany({
-      where,
-      include: {
-        bank: {
-          select: {
-            bankName: true,
-            sortCode: true,
-          },
-        },
-      },
-      orderBy: [
-        { status: 'asc' },
-        { lastName: 'asc' },
-        { firstName: 'asc' },
-      ],
-    });
-
-    // Create workbook
-    const wb = xlsx.utils.book_new();
-
-    // Prepare data for Excel
-    const headers = [
-      'Employee ID',
-      'First Name',
-      'Last Name',
-      'Email',
-      'Phone',
-      'TIN',
-      'NSSF Number',
-      'Gender',
-      'Hire Date',
-      'Job Title',
-      'Department',
-      'Employment Type',
-      'Expense Classification',
-      'Salary Type',
-      'Base Salary',
-      'Currency',
-      'Contract Start',
-      'Contract End',
-      'Status',
-      'Bank Name',
-      'Bank Sort Code',
-      'Bank Branch',
-      'Account Number',
-      'Account Name',
-      'Mobile Money Number',
-      'Mobile Money Provider',
-    ];
-
-    const rows = employees.map(emp => [
-      emp.employeeId,
-      emp.firstName,
-      emp.lastName,
-      emp.email || '',
-      emp.phone || '',
-      emp.tin || '',
-      emp.nssfNumber || '',
-      emp.gender || '',
-      emp.hireDate ? new Date(emp.hireDate).toISOString().split('T')[0] : '',
-      emp.jobTitle || '',
-      emp.department || '',
-      emp.employmentType === 'full_time' ? 'Full Time' : 'Contractor',
-      emp.expenseClassification,
-      emp.salaryType || '',
-      emp.baseSalary ? Number(emp.baseSalary) : '',
-      emp.currency || '',
-      emp.contractStartDate ? new Date(emp.contractStartDate).toISOString().split('T')[0] : '',
-      emp.contractEndDate ? new Date(emp.contractEndDate).toISOString().split('T')[0] : '',
-      emp.status.charAt(0).toUpperCase() + emp.status.slice(1),
-      emp.bank?.bankName || '',
-      emp.bank?.sortCode || '',
-      emp.bankBranch || '',
-      emp.bankAccountNumber || '',
-      emp.bankAccountName || '',
-      emp.mobileMoneyNumber || '',
-      emp.mobileMoneyName || '',
-    ]);
-
-    const data = [headers, ...rows];
-    const worksheet = xlsx.utils.aoa_to_sheet(data);
-
-    // Set column widths
-    worksheet['!cols'] = [
-      { wch: 15 }, // Employee ID
-      { wch: 15 }, // First Name
-      { wch: 15 }, // Last Name
-      { wch: 25 }, // Email
-      { wch: 15 }, // Phone
-      { wch: 15 }, // TIN
-      { wch: 15 }, // NSSF Number
-      { wch: 10 }, // Gender
-      { wch: 12 }, // Hire Date
-      { wch: 20 }, // Job Title
-      { wch: 15 }, // Department
-      { wch: 15 }, // Employment Type
-      { wch: 20 }, // Expense Classification
-      { wch: 12 }, // Salary Type
-      { wch: 15 }, // Base Salary
-      { wch: 10 }, // Currency
-      { wch: 12 }, // Contract Start
-      { wch: 12 }, // Contract End
-      { wch: 12 }, // Status
-      { wch: 25 }, // Bank Name
-      { wch: 12 }, // Bank Sort Code
-      { wch: 20 }, // Bank Branch
-      { wch: 18 }, // Account Number
-      { wch: 20 }, // Account Name
-      { wch: 18 }, // Mobile Money Number
-      { wch: 15 }, // Mobile Money Provider
-    ];
-
-    xlsx.utils.book_append_sheet(wb, worksheet, 'Employee List');
-
-    // Generate buffer
-    const buffer = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
-
-    // Send file
-    const date = new Date().toISOString().split('T')[0];
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename=Employee_List_${company.name.replace(/[^a-zA-Z0-9]/g, '_')}_${date}.xlsx`);
-    res.send(buffer);
-  } catch (error) {
-    console.error('Employee export error:', error);
-    res.status(500).json({
+  if (!companyId) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to export employee list',
+      error: 'companyId is required',
     });
   }
-});
+
+  // Get company details
+  const company = await prisma.company.findUnique({
+    where: { id: companyId as string },
+    select: { name: true },
+  });
+
+  if (!company) {
+    return res.status(404).json({
+      success: false,
+      error: 'Company not found',
+    });
+  }
+
+  // Build filter criteria (same as the GET /employees endpoint)
+  const where: any = {
+    companyId: companyId as string,
+  };
+
+  if (search) {
+    where.OR = [
+      { employeeId: { contains: search as string, mode: 'insensitive' } },
+      { firstName: { contains: search as string, mode: 'insensitive' } },
+      { lastName: { contains: search as string, mode: 'insensitive' } },
+      { email: { contains: search as string, mode: 'insensitive' } },
+    ];
+  }
+
+  if (status && status !== 'all') {
+    where.status = status as string;
+  }
+
+  if (employmentType && employmentType !== 'all') {
+    where.employmentType = employmentType as string;
+  }
+
+  if (expenseClassification && expenseClassification !== 'all') {
+    where.expenseClassification = expenseClassification as string;
+  }
+
+  // Fetch employees with bank details
+  const employees = await prisma.employee.findMany({
+    where,
+    include: {
+      bank: {
+        select: {
+          bankName: true,
+          sortCode: true,
+        },
+      },
+    },
+    orderBy: [
+      { status: 'asc' },
+      { lastName: 'asc' },
+      { firstName: 'asc' },
+    ],
+  });
+
+  // Create workbook
+  const wb = xlsx.utils.book_new();
+
+  // Prepare data for Excel
+  const headers = [
+    'Employee ID',
+    'First Name',
+    'Last Name',
+    'Email',
+    'Phone',
+    'TIN',
+    'NSSF Number',
+    'Gender',
+    'Hire Date',
+    'Job Title',
+    'Department',
+    'Employment Type',
+    'Expense Classification',
+    'Salary Type',
+    'Base Salary',
+    'Currency',
+    'Contract Start',
+    'Contract End',
+    'Status',
+    'Bank Name',
+    'Bank Sort Code',
+    'Bank Branch',
+    'Account Number',
+    'Account Name',
+    'Mobile Money Number',
+    'Mobile Money Provider',
+  ];
+
+  const rows = employees.map(emp => [
+    emp.employeeId,
+    emp.firstName,
+    emp.lastName,
+    emp.email || '',
+    emp.phone || '',
+    emp.tin || '',
+    emp.nssfNumber || '',
+    emp.gender || '',
+    emp.hireDate ? new Date(emp.hireDate).toISOString().split('T')[0] : '',
+    emp.jobTitle || '',
+    emp.department || '',
+    emp.employmentType === 'full_time' ? 'Full Time' : 'Contractor',
+    emp.expenseClassification,
+    emp.salaryType || '',
+    emp.baseSalary ? Number(emp.baseSalary) : '',
+    emp.currency || '',
+    emp.contractStartDate ? new Date(emp.contractStartDate).toISOString().split('T')[0] : '',
+    emp.contractEndDate ? new Date(emp.contractEndDate).toISOString().split('T')[0] : '',
+    emp.status.charAt(0).toUpperCase() + emp.status.slice(1),
+    emp.bank?.bankName || '',
+    emp.bank?.sortCode || '',
+    emp.bankBranch || '',
+    emp.bankAccountNumber || '',
+    emp.bankAccountName || '',
+    emp.mobileMoneyNumber || '',
+    emp.mobileMoneyName || '',
+  ]);
+
+  const data = [headers, ...rows];
+  const worksheet = xlsx.utils.aoa_to_sheet(data);
+
+  // Set column widths
+  worksheet['!cols'] = [
+    { wch: 15 }, // Employee ID
+    { wch: 15 }, // First Name
+    { wch: 15 }, // Last Name
+    { wch: 25 }, // Email
+    { wch: 15 }, // Phone
+    { wch: 15 }, // TIN
+    { wch: 15 }, // NSSF Number
+    { wch: 10 }, // Gender
+    { wch: 12 }, // Hire Date
+    { wch: 20 }, // Job Title
+    { wch: 15 }, // Department
+    { wch: 15 }, // Employment Type
+    { wch: 20 }, // Expense Classification
+    { wch: 12 }, // Salary Type
+    { wch: 15 }, // Base Salary
+    { wch: 10 }, // Currency
+    { wch: 12 }, // Contract Start
+    { wch: 12 }, // Contract End
+    { wch: 12 }, // Status
+    { wch: 25 }, // Bank Name
+    { wch: 12 }, // Bank Sort Code
+    { wch: 20 }, // Bank Branch
+    { wch: 18 }, // Account Number
+    { wch: 20 }, // Account Name
+    { wch: 18 }, // Mobile Money Number
+    { wch: 15 }, // Mobile Money Provider
+  ];
+
+  xlsx.utils.book_append_sheet(wb, worksheet, 'Employee List');
+
+  // Generate buffer
+  const buffer = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+
+  // Send file
+  const date = new Date().toISOString().split('T')[0];
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename=Employee_List_${company.name.replace(/[^a-zA-Z0-9]/g, '_')}_${date}.xlsx`);
+  res.send(buffer);
+}));
 
 /**
  * GET /api/payroll/employees/:id
  * Get employee by ID
  */
-router.get('/employees/:id', async (req: Request, res: Response) => {
-  try {
-    const employee = await employeeService.getEmployeeById(req.params.id);
+router.get('/employees/:id', asyncHandler(async (req: Request, res: Response) => {
+  const employee = await employeeService.getEmployeeById(req.params.id);
 
-    if (!employee) {
-      return res.status(404).json({
-        success: false,
-        error: 'Employee not found',
-      });
-    }
-
-    res.json({
-      success: true,
-      employee,
-    });
-  } catch (error) {
-    res.status(500).json({
+  if (!employee) {
+    return res.status(404).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to get employee',
+      error: 'Employee not found',
     });
   }
-});
+
+  res.json({
+    success: true,
+    employee,
+  });
+}));
 
 /**
  * PUT /api/payroll/employees/:id
  * Update employee
  */
-router.put('/employees/:id', async (req: Request, res: Response) => {
-  try {
-    const employee = await employeeService.updateEmployee(req.params.id, req.body);
-    res.json({
-      success: true,
-      employee,
-    });
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to update employee',
-    });
-  }
-});
+router.put('/employees/:id', asyncHandler(async (req: Request, res: Response) => {
+  const employee = await employeeService.updateEmployee(req.params.id, req.body);
+  res.json({
+    success: true,
+    employee,
+  });
+}));
 
 /**
  * DELETE /api/payroll/employees/:id
  * Delete employee (soft delete)
  */
-router.delete('/employees/:id', async (req: Request, res: Response) => {
-  try {
-    const employee = await employeeService.deleteEmployee(req.params.id);
-    res.json({
-      success: true,
-      employee,
-    });
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to delete employee',
-    });
-  }
-});
+router.delete('/employees/:id', asyncHandler(async (req: Request, res: Response) => {
+  const employee = await employeeService.deleteEmployee(req.params.id);
+  res.json({
+    success: true,
+    employee,
+  });
+}));
 
 /**
  * POST /api/payroll/employees/:id/terminate
  * Terminate employee
  */
-router.post('/employees/:id/terminate', async (req: Request, res: Response) => {
-  try {
-    const { terminationDate } = req.body;
-    const employee = await employeeService.terminateEmployee(
-      req.params.id,
-      new Date(terminationDate)
-    );
-    res.json({
-      success: true,
-      employee,
-    });
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to terminate employee',
-    });
-  }
-});
+router.post('/employees/:id/terminate', asyncHandler(async (req: Request, res: Response) => {
+  const { terminationDate } = req.body;
+  const employee = await employeeService.terminateEmployee(
+    req.params.id,
+    new Date(terminationDate)
+  );
+  res.json({
+    success: true,
+    employee,
+  });
+}));
 
 /**
  * GET /api/payroll/employees/stats/:companyId
  * Get employee statistics
  */
-router.get('/employees/stats/:companyId', async (req: Request, res: Response) => {
-  try {
-    const stats = await employeeService.getEmployeeStatsByFunction(req.params.companyId);
-    res.json({
-      success: true,
-      stats,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get statistics',
-    });
-  }
-});
+router.get('/employees/stats/:companyId', asyncHandler(async (req: Request, res: Response) => {
+  const stats = await employeeService.getEmployeeStatsByFunction(req.params.companyId);
+  res.json({
+    success: true,
+    stats,
+  });
+}));
 
 /**
  * GET /api/payroll/employees/template/:companyId
  * Download Excel template for bulk employee upload
  */
-router.get('/employees/template/:companyId', async (req: Request, res: Response) => {
-  try {
-    const { companyId } = req.params;
+router.get('/employees/template/:companyId', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId } = req.params;
 
     // Get company details for currency
     const company = await prisma.company.findUnique({
@@ -609,23 +561,15 @@ router.get('/employees/template/:companyId', async (req: Request, res: Response)
     // Send file
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename=Employee_Upload_Template_${company.name.replace(/[^a-zA-Z0-9]/g, '_')}.xlsx`);
-    res.send(buffer);
-  } catch (error) {
-    console.error('Template generation error:', error);
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to generate template',
-    });
-  }
-});
+  res.send(buffer);
+}));
 
 /**
  * POST /api/payroll/employees/bulk-upload
  * Bulk upload employees from Excel file
  */
-router.post('/employees/bulk-upload', upload.single('file'), async (req: Request, res: Response) => {
-  try {
-    if (!req.file) {
+router.post('/employees/bulk-upload', upload.single('file'), asyncHandler(async (req: Request, res: Response) => {
+  if (!req.file) {
       return res.status(400).json({
         success: false,
         error: 'No file uploaded',
@@ -780,7 +724,7 @@ router.post('/employees/bulk-upload', upload.single('file'), async (req: Request
             if (match) {
               bankId = match.id;
               matchedBankName = match.originalName;
-              console.log(`Fuzzy matched "${bankName}" to "${matchedBankName}"`);
+              log.debug({ bankName, matchedBankName }, 'Fuzzy matched bank name');
               break;
             }
           }
@@ -918,52 +862,38 @@ router.post('/employees/bulk-upload', upload.single('file'), async (req: Request
       }
     }
 
-    res.json({
-      success: true,
-      message: `Bulk upload completed. ${results.successful} employees created, ${results.failed} failed.`,
-      results,
-    });
-  } catch (error) {
-    console.error('Bulk upload error:', error);
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to process bulk upload',
-    });
-  }
-});
+  res.json({
+    success: true,
+    message: `Bulk upload completed. ${results.successful} employees created, ${results.failed} failed.`,
+    results,
+  });
+}));
 
 /**
  * GET /api/payroll/contracts/expiring
  * Get expiring contracts
  */
-router.get('/contracts/expiring', async (req: Request, res: Response) => {
-  try {
-    const { companyId, withinDays = '30' } = req.query;
+router.get('/contracts/expiring', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, withinDays = '30' } = req.query;
 
-    if (!companyId) {
-      return res.status(400).json({
-        success: false,
-        error: 'companyId is required',
-      });
-    }
-
-    const contracts = await employeeService.getExpiringContracts(
-      companyId as string,
-      parseInt(withinDays as string)
-    );
-
-    res.json({
-      success: true,
-      contracts,
-      count: contracts.length,
-    });
-  } catch (error) {
-    res.status(500).json({
+  if (!companyId) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to get expiring contracts',
+      error: 'companyId is required',
     });
   }
-});
+
+  const contracts = await employeeService.getExpiringContracts(
+    companyId as string,
+    parseInt(withinDays as string)
+  );
+
+  res.json({
+    success: true,
+    contracts,
+    count: contracts.length,
+  });
+}));
 
 // ============================================
 // PAYROLL PROCESSING ROUTES
@@ -973,351 +903,286 @@ router.get('/contracts/expiring', async (req: Request, res: Response) => {
  * POST /api/payroll/records
  * Create a payroll record
  */
-router.post('/records', async (req: Request, res: Response) => {
-  try {
-    const parsed = createPayrollRecordSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ success: false, error: parsed.error.flatten() });
-    }
-
-    const record = await payrollService.createPayrollRecord(parsed.data);
-    res.status(201).json({
-      success: true,
-      record,
-    });
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to create payroll record',
-    });
+router.post('/records', asyncHandler(async (req: Request, res: Response) => {
+  const parsed = createPayrollRecordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ success: false, error: parsed.error.flatten() });
   }
-});
+
+  const record = await payrollService.createPayrollRecord(parsed.data);
+  res.status(201).json({
+    success: true,
+    record,
+  });
+}));
 
 /**
  * POST /api/payroll/bulk-import
  * Bulk import payroll records
  */
-router.post('/bulk-import', validateBody(bulkImportSchema), async (req: Request, res: Response) => {
-  try {
-    const { companyId, period, payDate, records } = req.body;
-    const result = await payrollService.bulkImportPayroll(companyId, period, payDate, records);
+router.post('/bulk-import', validateBody(bulkImportSchema), asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, period, payDate, records } = req.body;
+  const result = await payrollService.bulkImportPayroll(companyId, period, payDate, records);
 
-    res.json({
-      success: true,
-      data: result,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to import payroll',
-    });
-  }
-});
+  res.json({
+    success: true,
+    data: result,
+  });
+}));
 
 /**
  * GET /api/payroll/export/:period
  * Export payroll records for a period to Excel
  * IMPORTANT: This route must come BEFORE /records/:period to avoid conflicts
  */
-router.get('/export/:period', async (req: Request, res: Response) => {
-  try {
-    const { period } = req.params;
-    const { companyId } = req.query;
+router.get('/export/:period', asyncHandler(async (req: Request, res: Response) => {
+  const { period } = req.params;
+  const { companyId } = req.query;
 
-    if (!isValidPeriod(period)) {
-      return res.status(400).json({ success: false, error: 'period must be YYYY-MM' });
-    }
+  if (!isValidPeriod(period)) {
+    return res.status(400).json({ success: false, error: 'period must be YYYY-MM' });
+  }
 
-    if (!companyId) {
-      return res.status(400).json({ success: false, error: 'companyId is required' });
-    }
+  if (!companyId) {
+    return res.status(400).json({ success: false, error: 'companyId is required' });
+  }
 
-    // Get payroll records (companyId first, then period)
-    const records = await payrollService.getPayrollByPeriod(
-      companyId as string,
-      period
-    );
+  // Get payroll records (companyId first, then period)
+  const records = await payrollService.getPayrollByPeriod(
+    companyId as string,
+    period
+  );
 
-    if (!records || records.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'No payroll records found for this period',
-      });
-    }
-
-    // Prepare data for Excel export
-    const exportData = records.map((record: any) => ({
-      'Employee ID': record.employee.employeeId,
-      'First Name': record.employee.firstName,
-      'Last Name': record.employee.lastName,
-      'Function': record.employee.expenseClassification,
-      'Employment Type': record.employee.employmentType === 'full_time' ? 'Full Time' : 'Contractor',
-      'Status': record.status || 'draft',
-      'Gross Salary': Number(record.grossSalary),
-      'NSSF': Number(record.nssf),
-      'PAYE': Number(record.paye),
-      'WHT': Number(record.wht),
-      'Personal Savings': Number(record.savings),
-      'Advance Repayment': Number(record.advanceRepayment),
-      'Other Deductions': Number(record.otherDeductions),
-      'Total Deductions': Number(record.nssf) + Number(record.paye) + Number(record.wht) +
-                          Number(record.savings) + Number(record.advanceRepayment) + Number(record.otherDeductions),
-      'Net Pay': Number(record.netPay),
-    }));
-
-    // Add totals row
-    const totals = {
-      'Employee ID': 'TOTALS',
-      'First Name': `${records.length} employees`,
-      'Last Name': '',
-      'Function': '',
-      'Employment Type': '',
-      'Status': '',
-      'Gross Salary': exportData.reduce((sum: number, r: any) => sum + r['Gross Salary'], 0),
-      'NSSF': exportData.reduce((sum: number, r: any) => sum + r['NSSF'], 0),
-      'PAYE': exportData.reduce((sum: number, r: any) => sum + r['PAYE'], 0),
-      'WHT': exportData.reduce((sum: number, r: any) => sum + r['WHT'], 0),
-      'Personal Savings': exportData.reduce((sum: number, r: any) => sum + r['Personal Savings'], 0),
-      'Advance Repayment': exportData.reduce((sum: number, r: any) => sum + r['Advance Repayment'], 0),
-      'Other Deductions': exportData.reduce((sum: number, r: any) => sum + r['Other Deductions'], 0),
-      'Total Deductions': exportData.reduce((sum: number, r: any) => sum + r['Total Deductions'], 0),
-      'Net Pay': exportData.reduce((sum: number, r: any) => sum + r['Net Pay'], 0),
-    };
-    exportData.push(totals);
-
-    // Create workbook and worksheet
-    const wb = xlsx.utils.book_new();
-    const ws = xlsx.utils.json_to_sheet(exportData);
-
-    // Set column widths
-    ws['!cols'] = [
-      { wch: 12 }, // Employee ID
-      { wch: 15 }, // First Name
-      { wch: 15 }, // Last Name
-      { wch: 10 }, // Function
-      { wch: 15 }, // Employment Type
-      { wch: 10 }, // Status
-      { wch: 15 }, // Gross Salary
-      { wch: 12 }, // NSSF
-      { wch: 12 }, // PAYE
-      { wch: 12 }, // WHT
-      { wch: 15 }, // Personal Savings
-      { wch: 17 }, // Advance Repayment
-      { wch: 15 }, // Other Deductions
-      { wch: 15 }, // Total Deductions
-      { wch: 15 }, // Net Pay
-    ];
-
-    xlsx.utils.book_append_sheet(wb, ws, `Payroll ${period}`);
-
-    // Generate buffer
-    const buffer = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
-
-    // Set headers and send file
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename=Payroll_${period}_${new Date().toISOString().split('T')[0]}.xlsx`);
-    res.send(buffer);
-
-  } catch (error) {
-    console.error('Export error:', error);
-    res.status(500).json({
+  if (!records || records.length === 0) {
+    return res.status(404).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to export payroll',
+      error: 'No payroll records found for this period',
     });
   }
-});
+
+  // Prepare data for Excel export
+  const exportData = records.map((record: any) => ({
+    'Employee ID': record.employee.employeeId,
+    'First Name': record.employee.firstName,
+    'Last Name': record.employee.lastName,
+    'Function': record.employee.expenseClassification,
+    'Employment Type': record.employee.employmentType === 'full_time' ? 'Full Time' : 'Contractor',
+    'Status': record.status || 'draft',
+    'Gross Salary': Number(record.grossSalary),
+    'NSSF': Number(record.nssf),
+    'PAYE': Number(record.paye),
+    'WHT': Number(record.wht),
+    'Personal Savings': Number(record.savings),
+    'Advance Repayment': Number(record.advanceRepayment),
+    'Other Deductions': Number(record.otherDeductions),
+    'Total Deductions': Number(record.nssf) + Number(record.paye) + Number(record.wht) +
+                        Number(record.savings) + Number(record.advanceRepayment) + Number(record.otherDeductions),
+    'Net Pay': Number(record.netPay),
+  }));
+
+  // Add totals row
+  const totals = {
+    'Employee ID': 'TOTALS',
+    'First Name': `${records.length} employees`,
+    'Last Name': '',
+    'Function': '',
+    'Employment Type': '',
+    'Status': '',
+    'Gross Salary': exportData.reduce((sum: number, r: any) => sum + r['Gross Salary'], 0),
+    'NSSF': exportData.reduce((sum: number, r: any) => sum + r['NSSF'], 0),
+    'PAYE': exportData.reduce((sum: number, r: any) => sum + r['PAYE'], 0),
+    'WHT': exportData.reduce((sum: number, r: any) => sum + r['WHT'], 0),
+    'Personal Savings': exportData.reduce((sum: number, r: any) => sum + r['Personal Savings'], 0),
+    'Advance Repayment': exportData.reduce((sum: number, r: any) => sum + r['Advance Repayment'], 0),
+    'Other Deductions': exportData.reduce((sum: number, r: any) => sum + r['Other Deductions'], 0),
+    'Total Deductions': exportData.reduce((sum: number, r: any) => sum + r['Total Deductions'], 0),
+    'Net Pay': exportData.reduce((sum: number, r: any) => sum + r['Net Pay'], 0),
+  };
+  exportData.push(totals);
+
+  // Create workbook and worksheet
+  const wb = xlsx.utils.book_new();
+  const ws = xlsx.utils.json_to_sheet(exportData);
+
+  // Set column widths
+  ws['!cols'] = [
+    { wch: 12 }, // Employee ID
+    { wch: 15 }, // First Name
+    { wch: 15 }, // Last Name
+    { wch: 10 }, // Function
+    { wch: 15 }, // Employment Type
+    { wch: 10 }, // Status
+    { wch: 15 }, // Gross Salary
+    { wch: 12 }, // NSSF
+    { wch: 12 }, // PAYE
+    { wch: 12 }, // WHT
+    { wch: 15 }, // Personal Savings
+    { wch: 17 }, // Advance Repayment
+    { wch: 15 }, // Other Deductions
+    { wch: 15 }, // Total Deductions
+    { wch: 15 }, // Net Pay
+  ];
+
+  xlsx.utils.book_append_sheet(wb, ws, `Payroll ${period}`);
+
+  // Generate buffer
+  const buffer = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+
+  // Set headers and send file
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename=Payroll_${period}_${new Date().toISOString().split('T')[0]}.xlsx`);
+  res.send(buffer);
+}));
 
 /**
  * GET /api/payroll/records/:period
  * Get payroll records for a period
  */
-router.get('/records/:period', async (req: Request, res: Response) => {
-  try {
-    const { companyId, page = '1', pageSize = '50', status } = req.query;
+router.get('/records/:period', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, page = '1', pageSize = '50', status } = req.query;
 
-    if (!companyId) {
-      return res.status(400).json({
-        success: false,
-        error: 'companyId is required',
-      });
-    }
-
-    if (!isValidPeriod(req.params.period)) {
-      return res.status(400).json({ success: false, error: 'period must be YYYY-MM' });
-    }
-
-    const pageNum = parseInt(page as string);
-    const pageSizeNum = parseInt(pageSize as string);
-
-    // Validate pagination parameters
-    if (isNaN(pageNum) || pageNum < 1) {
-      return res.status(400).json({ success: false, error: 'page must be a positive number' });
-    }
-    if (isNaN(pageSizeNum) || pageSizeNum < 1 || pageSizeNum > 500) {
-      return res.status(400).json({ success: false, error: 'pageSize must be between 1 and 500' });
-    }
-
-    const result = await payrollService.getPayrollByPeriodPaginated(
-      companyId as string,
-      req.params.period,
-      pageNum,
-      pageSizeNum,
-      status as string | undefined
-    );
-
-    res.json({
-      success: true,
-      ...result,
-    });
-  } catch (error) {
-    res.status(500).json({
+  if (!companyId) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to get payroll records',
+      error: 'companyId is required',
     });
   }
-});
+
+  if (!isValidPeriod(req.params.period)) {
+    return res.status(400).json({ success: false, error: 'period must be YYYY-MM' });
+  }
+
+  const pageNum = parseInt(page as string);
+  const pageSizeNum = parseInt(pageSize as string);
+
+  // Validate pagination parameters
+  if (isNaN(pageNum) || pageNum < 1) {
+    return res.status(400).json({ success: false, error: 'page must be a positive number' });
+  }
+  if (isNaN(pageSizeNum) || pageSizeNum < 1 || pageSizeNum > 500) {
+    return res.status(400).json({ success: false, error: 'pageSize must be between 1 and 500' });
+  }
+
+  const result = await payrollService.getPayrollByPeriodPaginated(
+    companyId as string,
+    req.params.period,
+    pageNum,
+    pageSizeNum,
+    status as string | undefined
+  );
+
+  res.json({
+    success: true,
+    ...result,
+  });
+}));
 
 /**
  * GET /api/payroll/records/:employeeId/:period
  * Get payroll record for specific employee and period
  */
-router.get('/records/:employeeId/:period', async (req: Request, res: Response) => {
-  try {
-    if (!isValidPeriod(req.params.period)) {
-      return res.status(400).json({ success: false, error: 'period must be YYYY-MM' });
-    }
-    const record = await payrollService.getEmployeePayroll(
-      req.params.employeeId,
-      req.params.period
-    );
+router.get('/records/:employeeId/:period', asyncHandler(async (req: Request, res: Response) => {
+  if (!isValidPeriod(req.params.period)) {
+    return res.status(400).json({ success: false, error: 'period must be YYYY-MM' });
+  }
+  const record = await payrollService.getEmployeePayroll(
+    req.params.employeeId,
+    req.params.period
+  );
 
-    if (!record) {
-      return res.status(404).json({
-        success: false,
-        error: 'Payroll record not found',
-      });
-    }
-
-    res.json({
-      success: true,
-      record,
-    });
-  } catch (error) {
-    res.status(500).json({
+  if (!record) {
+    return res.status(404).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to get payroll record',
+      error: 'Payroll record not found',
     });
   }
-});
+
+  res.json({
+    success: true,
+    record,
+  });
+}));
 
 /**
  * PUT /api/payroll/records/:employeeId/:period
  * Update payroll record
  */
-router.put('/records/:employeeId/:period', async (req: Request, res: Response) => {
-  try {
-    const record = await payrollService.updatePayrollRecord(
-      req.params.employeeId,
-      req.params.period,
-      req.body
-    );
+router.put('/records/:employeeId/:period', asyncHandler(async (req: Request, res: Response) => {
+  const record = await payrollService.updatePayrollRecord(
+    req.params.employeeId,
+    req.params.period,
+    req.body
+  );
 
-    res.json({
-      success: true,
-      record,
-    });
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to update payroll record',
-    });
-  }
-});
+  res.json({
+    success: true,
+    record,
+  });
+}));
 
 /**
  * DELETE /api/payroll/records/:employeeId/:period
  * Delete payroll record
  */
-router.delete('/records/:employeeId/:period', async (req: Request, res: Response) => {
-  try {
-    await payrollService.deletePayrollRecord(req.params.employeeId, req.params.period);
-    res.json({
-      success: true,
-      message: 'Payroll record deleted',
-    });
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to delete payroll record',
-    });
-  }
-});
+router.delete('/records/:employeeId/:period', asyncHandler(async (req: Request, res: Response) => {
+  await payrollService.deletePayrollRecord(req.params.employeeId, req.params.period);
+  res.json({
+    success: true,
+    message: 'Payroll record deleted',
+  });
+}));
 
 /**
  * GET /api/payroll/summary/:period
  * Get payroll summary for a period
  */
-router.get('/summary/:period', async (req: Request, res: Response) => {
-  try {
-    const { companyId } = req.query;
+router.get('/summary/:period', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId } = req.query;
 
-    if (!companyId) {
-      return res.status(400).json({
-        success: false,
-        error: 'companyId is required',
-      });
-    }
-
-    if (!isValidPeriod(req.params.period)) {
-      return res.status(400).json({ success: false, error: 'period must be YYYY-MM' });
-    }
-
-    const summary = await payrollService.getPayrollSummary(
-      companyId as string,
-      req.params.period
-    );
-
-    res.json({
-      success: true,
-      summary,
-    });
-  } catch (error) {
-    res.status(500).json({
+  if (!companyId) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to get payroll summary',
+      error: 'companyId is required',
     });
   }
-});
+
+  if (!isValidPeriod(req.params.period)) {
+    return res.status(400).json({ success: false, error: 'period must be YYYY-MM' });
+  }
+
+  const summary = await payrollService.getPayrollSummary(
+    companyId as string,
+    req.params.period
+  );
+
+  res.json({
+    success: true,
+    summary,
+  });
+}));
 
 /**
  * GET /api/payroll/employee-history/:employeeId
  * Get employee payroll history
  */
-router.get('/employee-history/:employeeId', async (req: Request, res: Response) => {
-  try {
-    const { limit = '12' } = req.query;
-    const parsedLimit = parseInt(limit as string, 10);
-    if (!Number.isFinite(parsedLimit) || parsedLimit <= 0) {
-      return res.status(400).json({ success: false, error: 'limit must be a positive integer' });
-    }
-
-    const history = await payrollService.getEmployeePayrollHistory(
-      req.params.employeeId,
-      parsedLimit
-    );
-
-    res.json({
-      success: true,
-      history,
-      count: history.length,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get employee history',
-    });
+router.get('/employee-history/:employeeId', asyncHandler(async (req: Request, res: Response) => {
+  const { limit = '12' } = req.query;
+  const parsedLimit = parseInt(limit as string, 10);
+  if (!Number.isFinite(parsedLimit) || parsedLimit <= 0) {
+    return res.status(400).json({ success: false, error: 'limit must be a positive integer' });
   }
-});
+
+  const history = await payrollService.getEmployeePayrollHistory(
+    req.params.employeeId,
+    parsedLimit
+  );
+
+  res.json({
+    success: true,
+    history,
+    count: history.length,
+  });
+}));
 
 // ============================================
 // RECONCILIATION ROUTES
@@ -1327,159 +1192,124 @@ router.get('/employee-history/:employeeId', async (req: Request, res: Response) 
  * POST /api/payroll/reconcile
  * Run payroll reconciliation
  */
-router.post('/reconcile', validateBody(reconcileSchema), async (req: Request, res: Response) => {
-  try {
-    const { companyId, period, payrollAccountCode } = req.body;
-    const reconciliation = await payrollReconciliationService.reconcilePayrollToGL(companyId, period, payrollAccountCode);
+router.post('/reconcile', validateBody(reconcileSchema), asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, period, payrollAccountCode } = req.body;
+  const reconciliation = await payrollReconciliationService.reconcilePayrollToGL(companyId, period, payrollAccountCode);
 
-    res.json({
-      success: true,
-      reconciliation,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to reconcile payroll',
-    });
-  }
-});
+  res.json({
+    success: true,
+    reconciliation,
+  });
+}));
 
 /**
  * GET /api/payroll/reconciliation/status
  * Get reconciliation status for a period
  */
-router.get('/reconciliation/status', async (req: Request, res: Response) => {
-  try {
-    const { companyId, period } = req.query;
+router.get('/reconciliation/status', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, period } = req.query;
 
-    if (!companyId || !period) {
-      return res.status(400).json({
-        success: false,
-        error: 'companyId and period are required',
-      });
-    }
-
-    const status = await payrollReconciliationService.getReconciliationStatus(
-      companyId as string,
-      period as string
-    );
-
-    if (!status) {
-      return res.status(404).json({
-        success: false,
-        error: 'No reconciliation found for this period',
-      });
-    }
-
-    res.json({
-      success: true,
-      status,
-    });
-  } catch (error) {
-    res.status(500).json({
+  if (!companyId || !period) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to get reconciliation status',
+      error: 'companyId and period are required',
     });
   }
-});
+
+  const status = await payrollReconciliationService.getReconciliationStatus(
+    companyId as string,
+    period as string
+  );
+
+  if (!status) {
+    return res.status(404).json({
+      success: false,
+      error: 'No reconciliation found for this period',
+    });
+  }
+
+  res.json({
+    success: true,
+    status,
+  });
+}));
 
 /**
  * GET /api/payroll/reconciliation/history
  * Get reconciliation history
  */
-router.get('/reconciliation/history', async (req: Request, res: Response) => {
-  try {
-    const { companyId, limit = '12' } = req.query;
+router.get('/reconciliation/history', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, limit = '12' } = req.query;
 
-    if (!companyId) {
-      return res.status(400).json({
-        success: false,
-        error: 'companyId is required',
-      });
-    }
-
-    const history = await payrollReconciliationService.getReconciliationHistory(
-      companyId as string,
-      parseInt(limit as string)
-    );
-
-    res.json({
-      success: true,
-      history,
-      count: history.length,
-    });
-  } catch (error) {
-    res.status(500).json({
+  if (!companyId) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to get reconciliation history',
+      error: 'companyId is required',
     });
   }
-});
+
+  const history = await payrollReconciliationService.getReconciliationHistory(
+    companyId as string,
+    parseInt(limit as string)
+  );
+
+  res.json({
+    success: true,
+    history,
+    count: history.length,
+  });
+}));
 
 /**
  * GET /api/payroll/reconciliation/unreconciled
  * Get unreconciled periods
  */
-router.get('/reconciliation/unreconciled', async (req: Request, res: Response) => {
-  try {
-    const { companyId } = req.query;
+router.get('/reconciliation/unreconciled', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId } = req.query;
 
-    if (!companyId) {
-      return res.status(400).json({
-        success: false,
-        error: 'companyId is required',
-      });
-    }
-
-    const periods = await payrollReconciliationService.getUnreconciledPeriods(
-      companyId as string
-    );
-
-    res.json({
-      success: true,
-      periods,
-      count: periods.length,
-    });
-  } catch (error) {
-    res.status(500).json({
+  if (!companyId) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to get unreconciled periods',
+      error: 'companyId is required',
     });
   }
-});
+
+  const periods = await payrollReconciliationService.getUnreconciledPeriods(
+    companyId as string
+  );
+
+  res.json({
+    success: true,
+    periods,
+    count: periods.length,
+  });
+}));
 
 /**
  * POST /api/payroll/reconciliation/approve
  * Approve reconciliation (override variance)
  */
-router.post('/reconciliation/approve', async (req: Request, res: Response) => {
-  try {
-    const { companyId, period, approvedBy } = req.body;
+router.post('/reconciliation/approve', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, period, approvedBy } = req.body;
 
-    if (!companyId || !period) {
-      return res.status(400).json({
-        success: false,
-        error: 'companyId and period are required',
-      });
-    }
-
-    await payrollReconciliationService.approveReconciliation(
-      companyId,
-      period,
-      approvedBy
-    );
-
-    res.json({
-      success: true,
-      message: 'Reconciliation approved',
-    });
-  } catch (error) {
-    res.status(400).json({
+  if (!companyId || !period) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to approve reconciliation',
+      error: 'companyId and period are required',
     });
   }
-});
+
+  await payrollReconciliationService.approveReconciliation(
+    companyId,
+    period,
+    approvedBy
+  );
+
+  res.json({
+    success: true,
+    message: 'Reconciliation approved',
+  });
+}));
 
 // ============================================
 // PAYE CALCULATOR ROUTES
@@ -1489,131 +1319,109 @@ router.post('/reconciliation/approve', async (req: Request, res: Response) => {
  * POST /api/payroll/calculate-paye
  * Calculate PAYE for a given gross salary with jurisdiction-specific configuration
  */
-router.post('/calculate-paye', validateBody(calculatePayeSchema), async (req: Request, res: Response) => {
-  try {
-    const { grossSalary, includeNSSF = true, jurisdiction } = req.body;
+router.post('/calculate-paye', validateBody(calculatePayeSchema), asyncHandler(async (req: Request, res: Response) => {
+  const { grossSalary, includeNSSF = true, jurisdiction } = req.body;
 
-    // Get active tax configuration for jurisdiction
-    const taxConfig = await prisma.taxConfiguration.findFirst({
-      where: {
-        jurisdiction: jurisdiction,
-        taxType: 'income_tax',
-        isActive: true,
-      },
-      orderBy: {
-        effectiveFrom: 'desc',
-      },
-    });
+  // Get active tax configuration for jurisdiction
+  const taxConfig = await prisma.taxConfiguration.findFirst({
+    where: {
+      jurisdiction: jurisdiction,
+      taxType: 'income_tax',
+      isActive: true,
+    },
+    orderBy: {
+      effectiveFrom: 'desc',
+    },
+  });
 
-    if (!taxConfig || !taxConfig.taxBrackets) {
-      return res.status(404).json({
-        success: false,
-        error: `No active PAYE tax configuration found for jurisdiction ${jurisdiction}. Please configure tax brackets in Tax Management before processing payroll.`,
-      });
-    }
-
-    // Get social security configuration (NSSF - primary pension scheme)
-    const ssConfig = await prisma.socialSecurityConfiguration.findFirst({
-      where: {
-        jurisdiction: jurisdiction,
-        isActive: true,
-        OR: [
-          { isDefault: true },
-          { schemeName: { contains: 'NSSF', mode: 'insensitive' } },
-        ],
-      },
-      orderBy: [
-        { isDefault: 'desc' },
-        { effectiveFrom: 'desc' },
-      ],
-    });
-
-    if (!ssConfig || ssConfig.employeeRate === null || ssConfig.employeeRate === undefined) {
-      return res.status(404).json({
-        success: false,
-        error: `No active social security (NSSF) configuration found for jurisdiction ${jurisdiction}. Please configure social security rates in Tax Management before processing payroll.`,
-      });
-    }
-
-    const nssfRate = Number(ssConfig.employeeRate);
-    const taxBrackets = taxConfig.taxBrackets as any[];
-
-    const calculation = PAYECalculator.calculatePAYEFromGrossSalary(
-      Number(grossSalary),
-      nssfRate,
-      taxBrackets,
-      includeNSSF
-    );
-
-    res.json({
-      success: true,
-      calculation,
-    });
-  } catch (error) {
-    console.error('PAYE calculation error:', error);
-    res.status(500).json({
+  if (!taxConfig || !taxConfig.taxBrackets) {
+    return res.status(404).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to calculate PAYE',
+      error: `No active PAYE tax configuration found for jurisdiction ${jurisdiction}. Please configure tax brackets in Tax Management before processing payroll.`,
     });
   }
-});
+
+  // Get social security configuration (NSSF - primary pension scheme)
+  const ssConfig = await prisma.socialSecurityConfiguration.findFirst({
+    where: {
+      jurisdiction: jurisdiction,
+      isActive: true,
+      OR: [
+        { isDefault: true },
+        { schemeName: { contains: 'NSSF', mode: 'insensitive' } },
+      ],
+    },
+    orderBy: [
+      { isDefault: 'desc' },
+      { effectiveFrom: 'desc' },
+    ],
+  });
+
+  if (!ssConfig || ssConfig.employeeRate === null || ssConfig.employeeRate === undefined) {
+    return res.status(404).json({
+      success: false,
+      error: `No active social security (NSSF) configuration found for jurisdiction ${jurisdiction}. Please configure social security rates in Tax Management before processing payroll.`,
+    });
+  }
+
+  const nssfRate = Number(ssConfig.employeeRate);
+  const taxBrackets = taxConfig.taxBrackets as any[];
+
+  const calculation = PAYECalculator.calculatePAYEFromGrossSalary(
+    Number(grossSalary),
+    nssfRate,
+    taxBrackets,
+    includeNSSF
+  );
+
+  res.json({
+    success: true,
+    calculation,
+  });
+}));
 
 /**
  * POST /api/payroll/batch-calculate
  * Batch calculate PAYE for multiple employees
  */
-router.post('/batch-calculate', async (req: Request, res: Response) => {
-  try {
-    const { employees } = req.body;
+router.post('/batch-calculate', asyncHandler(async (req: Request, res: Response) => {
+  const { employees } = req.body;
 
-    if (!employees || !Array.isArray(employees)) {
-      return res.status(400).json({
-        success: false,
-        error: 'employees array is required',
-      });
-    }
-
-    const results = PAYECalculator.calculateBatchPAYE(employees);
-
-    const summary = {
-      totalGross: results.reduce((sum, r) => sum + r.grossSalary, 0),
-      totalPAYE: results.reduce((sum, r) => sum + r.taxAmount, 0),
-      totalNSSF: results.reduce((sum, r) => sum + r.nssfDeduction, 0),
-      totalNet: results.reduce((sum, r) => sum + r.netIncome, 0),
-    };
-
-    res.json({
-      success: true,
-      results,
-      summary,
-      count: results.length,
-    });
-  } catch (error) {
-    res.status(400).json({
+  if (!employees || !Array.isArray(employees)) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to calculate batch PAYE',
+      error: 'employees array is required',
     });
   }
-});
+
+  const results = PAYECalculator.calculateBatchPAYE(employees);
+
+  const summary = {
+    totalGross: results.reduce((sum, r) => sum + r.grossSalary, 0),
+    totalPAYE: results.reduce((sum, r) => sum + r.taxAmount, 0),
+    totalNSSF: results.reduce((sum, r) => sum + r.nssfDeduction, 0),
+    totalNet: results.reduce((sum, r) => sum + r.netIncome, 0),
+  };
+
+  res.json({
+    success: true,
+    results,
+    summary,
+    count: results.length,
+  });
+}));
 
 /**
  * GET /api/payroll/tax-brackets
  * Get Uganda tax brackets
  */
-router.get('/tax-brackets', async (req: Request, res: Response) => {
-  try {
-    const brackets = PAYECalculator.getTaxBrackets();
-    res.json({
-      success: true,
-      brackets,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get tax brackets',
-    });
-  }
-});
+router.get('/tax-brackets', asyncHandler(async (req: Request, res: Response) => {
+  const brackets = PAYECalculator.getTaxBrackets();
+  res.json({
+    success: true,
+    brackets,
+  });
+}));
 
 // ============================================
 // SALARY ADVANCE ROUTES
@@ -1623,344 +1431,267 @@ router.get('/tax-brackets', async (req: Request, res: Response) => {
  * POST /api/payroll/advances
  * Create a new salary advance
  */
-router.post('/advances', validateBody(createSalaryAdvanceSchema), async (req: Request, res: Response) => {
-  try {
-    const {
-      employeeId,
-      companyId,
-      advanceAmount,
-      repaymentMonths,
-      interestRate,
-      startRepaymentDate,
-      advanceDate,
-      reason,
-      approvedBy,
-      approvalRef,
-    } = req.body;
+router.post('/advances', validateBody(createSalaryAdvanceSchema), asyncHandler(async (req: Request, res: Response) => {
+  const {
+    employeeId,
+    companyId,
+    advanceAmount,
+    repaymentMonths,
+    interestRate,
+    startRepaymentDate,
+    advanceDate,
+    reason,
+    approvedBy,
+    approvalRef,
+  } = req.body;
 
-    const advance = await salaryAdvanceService.createSalaryAdvance({
-      employeeId,
-      companyId,
-      advanceAmount: Number(advanceAmount),
-      repaymentMonths: Number(repaymentMonths),
-      interestRate: interestRate ? Number(interestRate) : 0,
-      startRepaymentDate: new Date(startRepaymentDate),
-      advanceDate: advanceDate ? new Date(advanceDate) : new Date(),
-      reason,
-      approvedBy,
-      approvalRef,
-    });
+  const advance = await salaryAdvanceService.createSalaryAdvance({
+    employeeId,
+    companyId,
+    advanceAmount: Number(advanceAmount),
+    repaymentMonths: Number(repaymentMonths),
+    interestRate: interestRate ? Number(interestRate) : 0,
+    startRepaymentDate: new Date(startRepaymentDate),
+    advanceDate: advanceDate ? new Date(advanceDate) : new Date(),
+    reason,
+    approvedBy,
+    approvalRef,
+  });
 
-    res.json({
-      success: true,
-      advance,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to create salary advance',
-    });
-  }
-});
+  res.json({
+    success: true,
+    advance,
+  });
+}));
 
 /**
  * GET /api/payroll/advances/:employeeId
  * Get salary advances for an employee
  */
-router.get('/advances/:employeeId', async (req: Request, res: Response) => {
-  try {
-    const { employeeId } = req.params;
-    const { status } = req.query;
+router.get('/advances/:employeeId', asyncHandler(async (req: Request, res: Response) => {
+  const { employeeId } = req.params;
+  const { status } = req.query;
 
-    let advances;
-    if (status === 'active') {
-      advances = await salaryAdvanceService.getActiveAdvances(employeeId);
-    } else {
-      advances = await salaryAdvanceService.getEmployeeAdvanceHistory(employeeId);
-    }
-
-    res.json({
-      success: true,
-      advances,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get salary advances',
-    });
+  let advances;
+  if (status === 'active') {
+    advances = await salaryAdvanceService.getActiveAdvances(employeeId);
+  } else {
+    advances = await salaryAdvanceService.getEmployeeAdvanceHistory(employeeId);
   }
-});
+
+  res.json({
+    success: true,
+    advances,
+  });
+}));
 
 /**
  * GET /api/payroll/advances/company/:companyId
  * Get all advances for a company
  */
-router.get('/advances/company/:companyId', async (req: Request, res: Response) => {
-  try {
-    const { companyId } = req.params;
-    const { status } = req.query;
+router.get('/advances/company/:companyId', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId } = req.params;
+  const { status } = req.query;
 
-    const advances = await salaryAdvanceService.getCompanyAdvances(
-      companyId,
-      status as 'active' | 'completed' | 'written_off' | undefined
-    );
+  const advances = await salaryAdvanceService.getCompanyAdvances(
+    companyId,
+    status as 'active' | 'completed' | 'written_off' | undefined
+  );
 
-    res.json({
-      success: true,
-      advances,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get company advances',
-    });
-  }
-});
+  res.json({
+    success: true,
+    advances,
+  });
+}));
 
 /**
  * GET /api/payroll/advances/detail/:advanceId
  * Get specific advance details
  */
-router.get('/advances/detail/:advanceId', async (req: Request, res: Response) => {
-  try {
-    const { advanceId } = req.params;
+router.get('/advances/detail/:advanceId', asyncHandler(async (req: Request, res: Response) => {
+  const { advanceId } = req.params;
 
-    const advance = await salaryAdvanceService.getAdvanceById(advanceId);
+  const advance = await salaryAdvanceService.getAdvanceById(advanceId);
 
-    if (!advance) {
-      return res.status(404).json({
-        success: false,
-        error: 'Salary advance not found',
-      });
-    }
-
-    res.json({
-      success: true,
-      advance,
-    });
-  } catch (error) {
-    res.status(500).json({
+  if (!advance) {
+    return res.status(404).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to get salary advance',
+      error: 'Salary advance not found',
     });
   }
-});
+
+  res.json({
+    success: true,
+    advance,
+  });
+}));
 
 /**
  * GET /api/payroll/advances/:advanceId/schedule
  * Get repayment schedule for an advance
  */
-router.get('/advances/:advanceId/schedule', async (req: Request, res: Response) => {
-  try {
-    const { advanceId } = req.params;
+router.get('/advances/:advanceId/schedule', asyncHandler(async (req: Request, res: Response) => {
+  const { advanceId } = req.params;
 
-    const advance = await salaryAdvanceService.getAdvanceById(advanceId);
+  const advance = await salaryAdvanceService.getAdvanceById(advanceId);
 
-    if (!advance) {
-      return res.status(404).json({
-        success: false,
-        error: 'Salary advance not found',
-      });
-    }
-
-    const schedule = salaryAdvanceService.getRepaymentSchedule(advance);
-
-    res.json({
-      success: true,
-      schedule,
-      advance: {
-        id: advance.id,
-        advanceAmount: advance.advanceAmount,
-        amountRepaid: advance.amountRepaid,
-        balanceRemaining: advance.balanceRemaining,
-        monthlyRepayment: advance.monthlyRepayment,
-      },
-    });
-  } catch (error) {
-    res.status(500).json({
+  if (!advance) {
+    return res.status(404).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to get repayment schedule',
+      error: 'Salary advance not found',
     });
   }
-});
+
+  const schedule = salaryAdvanceService.getRepaymentSchedule(advance);
+
+  res.json({
+    success: true,
+    schedule,
+    advance: {
+      id: advance.id,
+      advanceAmount: advance.advanceAmount,
+      amountRepaid: advance.amountRepaid,
+      balanceRemaining: advance.balanceRemaining,
+      monthlyRepayment: advance.monthlyRepayment,
+    },
+  });
+}));
 
 /**
  * POST /api/payroll/advances/:advanceId/repayment
  * Record a repayment for an advance
  */
-router.post('/advances/:advanceId/repayment', async (req: Request, res: Response) => {
-  try {
-    const { advanceId } = req.params;
-    const { repaymentAmount } = req.body;
+router.post('/advances/:advanceId/repayment', asyncHandler(async (req: Request, res: Response) => {
+  const { advanceId } = req.params;
+  const { repaymentAmount } = req.body;
 
-    if (!repaymentAmount || Number(repaymentAmount) <= 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'Valid repaymentAmount is required',
-      });
-    }
-
-    const advance = await salaryAdvanceService.recordRepayment(
-      advanceId,
-      Number(repaymentAmount)
-    );
-
-    res.json({
-      success: true,
-      advance,
-    });
-  } catch (error) {
-    res.status(500).json({
+  if (!repaymentAmount || Number(repaymentAmount) <= 0) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to record repayment',
+      error: 'Valid repaymentAmount is required',
     });
   }
-});
+
+  const advance = await salaryAdvanceService.recordRepayment(
+    advanceId,
+    Number(repaymentAmount)
+  );
+
+  res.json({
+    success: true,
+    advance,
+  });
+}));
 
 /**
  * PUT /api/payroll/advances/:advanceId
  * Update a salary advance
  * Can only update advances that have not started repayment
  */
-router.put('/advances/:advanceId', async (req: Request, res: Response) => {
-  try {
-    const { advanceId } = req.params;
-    const {
-      advanceAmount,
-      repaymentMonths,
-      interestRate,
-      startRepaymentDate,
-      advanceDate,
-      reason,
-      approvedBy,
-      approvalRef,
-    } = req.body;
+router.put('/advances/:advanceId', asyncHandler(async (req: Request, res: Response) => {
+  const { advanceId } = req.params;
+  const {
+    advanceAmount,
+    repaymentMonths,
+    interestRate,
+    startRepaymentDate,
+    advanceDate,
+    reason,
+    approvedBy,
+    approvalRef,
+  } = req.body;
 
-    const updateData: any = {};
+  const updateData: any = {};
 
-    if (advanceAmount !== undefined) updateData.advanceAmount = advanceAmount;
-    if (repaymentMonths !== undefined) updateData.repaymentMonths = repaymentMonths;
-    if (interestRate !== undefined) updateData.interestRate = interestRate;
-    if (startRepaymentDate) updateData.startRepaymentDate = new Date(startRepaymentDate);
-    if (advanceDate) updateData.advanceDate = new Date(advanceDate);
-    if (reason !== undefined) updateData.reason = reason;
-    if (approvedBy !== undefined) updateData.approvedBy = approvedBy;
-    if (approvalRef !== undefined) updateData.approvalRef = approvalRef;
+  if (advanceAmount !== undefined) updateData.advanceAmount = advanceAmount;
+  if (repaymentMonths !== undefined) updateData.repaymentMonths = repaymentMonths;
+  if (interestRate !== undefined) updateData.interestRate = interestRate;
+  if (startRepaymentDate) updateData.startRepaymentDate = new Date(startRepaymentDate);
+  if (advanceDate) updateData.advanceDate = new Date(advanceDate);
+  if (reason !== undefined) updateData.reason = reason;
+  if (approvedBy !== undefined) updateData.approvedBy = approvedBy;
+  if (approvalRef !== undefined) updateData.approvalRef = approvalRef;
 
-    const advance = await salaryAdvanceService.updateSalaryAdvance(advanceId, updateData);
+  const advance = await salaryAdvanceService.updateSalaryAdvance(advanceId, updateData);
 
-    res.json({
-      success: true,
-      advance,
-    });
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to update advance',
-    });
-  }
-});
+  res.json({
+    success: true,
+    advance,
+  });
+}));
 
 /**
  * DELETE /api/payroll/advances/:advanceId
  * Delete a salary advance
  * Can only delete advances that have not started repayment
  */
-router.delete('/advances/:advanceId', async (req: Request, res: Response) => {
-  try {
-    const { advanceId } = req.params;
+router.delete('/advances/:advanceId', asyncHandler(async (req: Request, res: Response) => {
+  const { advanceId } = req.params;
 
-    await salaryAdvanceService.deleteSalaryAdvance(advanceId);
+  await salaryAdvanceService.deleteSalaryAdvance(advanceId);
 
-    res.json({
-      success: true,
-      message: 'Salary advance deleted successfully',
-    });
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to delete advance',
-    });
-  }
-});
+  res.json({
+    success: true,
+    message: 'Salary advance deleted successfully',
+  });
+}));
 
 /**
  * POST /api/payroll/advances/:advanceId/write-off
  * Write off an advance
  */
-router.post('/advances/:advanceId/write-off', async (req: Request, res: Response) => {
-  try {
-    const { advanceId } = req.params;
-    const { reason } = req.body;
+router.post('/advances/:advanceId/write-off', asyncHandler(async (req: Request, res: Response) => {
+  const { advanceId } = req.params;
+  const { reason } = req.body;
 
-    const advance = await salaryAdvanceService.writeOffAdvance(advanceId, reason);
+  const advance = await salaryAdvanceService.writeOffAdvance(advanceId, reason);
 
-    res.json({
-      success: true,
-      advance,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to write off advance',
-    });
-  }
-});
+  res.json({
+    success: true,
+    advance,
+  });
+}));
 
 /**
  * GET /api/payroll/advances/stats/:companyId
  * Get company-wide advance statistics
  */
-router.get('/advances/stats/:companyId', async (req: Request, res: Response) => {
-  try {
-    const { companyId } = req.params;
+router.get('/advances/stats/:companyId', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId } = req.params;
 
-    const stats = await salaryAdvanceService.getCompanyAdvanceStats(companyId);
+  const stats = await salaryAdvanceService.getCompanyAdvanceStats(companyId);
 
-    res.json({
-      success: true,
-      stats,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get advance statistics',
-    });
-  }
-});
+  res.json({
+    success: true,
+    stats,
+  });
+}));
 
 /**
  * GET /api/payroll/advances/repayment/:employeeId?period=YYYY-MM
  * Get total monthly repayment for an employee for a specific period
  * Only includes advances where repayment has started by the specified period
  */
-router.get('/advances/repayment/:employeeId', async (req: Request, res: Response) => {
-  try {
-    const { employeeId } = req.params;
-    const { period } = req.query;
+router.get('/advances/repayment/:employeeId', asyncHandler(async (req: Request, res: Response) => {
+  const { employeeId } = req.params;
+  const { period } = req.query;
 
-    if (!period || typeof period !== 'string') {
-      return res.status(400).json({
-        success: false,
-        error: 'Period parameter is required (format: YYYY-MM)',
-      });
-    }
-
-    const totalRepayment = await salaryAdvanceService.getTotalMonthlyRepayment(employeeId, period);
-
-    res.json({
-      success: true,
-      employeeId,
-      period,
-      totalMonthlyRepayment: totalRepayment,
-    });
-  } catch (error) {
-    res.status(500).json({
+  if (!period || typeof period !== 'string') {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to get monthly repayment',
+      error: 'Period parameter is required (format: YYYY-MM)',
     });
   }
-});
+
+  const totalRepayment = await salaryAdvanceService.getTotalMonthlyRepayment(employeeId, period);
+
+  res.json({
+    success: true,
+    employeeId,
+    period,
+    totalMonthlyRepayment: totalRepayment,
+  });
+}));
 
 // ============================================
 // PAYROLL STATUS WORKFLOW ROUTES
@@ -1970,181 +1701,131 @@ router.get('/advances/repayment/:employeeId', async (req: Request, res: Response
  * DELETE /api/payroll/records/:id
  * Delete a draft payroll record
  */
-router.delete('/records/:id', async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const userId = req.body.userId || 'system';
+router.delete('/records/:id', asyncHandler(async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const userId = req.body.userId || 'system';
 
-    const result = await PayrollStatusService.deleteDraft(id, userId);
+  const result = await PayrollStatusService.deleteDraft(id, userId);
 
-    res.json(result);
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to delete draft',
-    });
-  }
-});
+  res.json({ ...result, success: true });
+}));
 
 /**
  * POST /api/payroll/records/:id/process
  * Process (finalize) a draft payroll record
  */
-router.post('/records/:id/process', async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const userId = req.body.userId || 'system';
+router.post('/records/:id/process', asyncHandler(async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const userId = req.body.userId || 'system';
 
-    const record = await PayrollStatusService.processDraft(id, userId);
+  const record = await PayrollStatusService.processDraft(id, userId);
 
-    res.json({
-      success: true,
-      message: 'Payroll record processed and submitted for review',
-      record,
-    });
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to process draft',
-    });
-  }
-});
+  res.json({
+    success: true,
+    message: 'Payroll record processed and submitted for review',
+    record,
+  });
+}));
 
 /**
  * POST /api/payroll/records/:id/approve
  * Approve a processed payroll record
  */
-router.post('/records/:id/approve', async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const userId = req.body.userId;
+router.post('/records/:id/approve', asyncHandler(async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const userId = req.body.userId;
 
-    if (!userId) {
-      return res.status(400).json({
-        success: false,
-        error: 'userId is required for approval',
-      });
-    }
-
-    const record = await PayrollStatusService.approve(id, userId);
-
-    res.json({
-      success: true,
-      message: 'Payroll record approved and ready for payment',
-      record,
-    });
-  } catch (error) {
-    res.status(400).json({
+  if (!userId) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to approve record',
+      error: 'userId is required for approval',
     });
   }
-});
+
+  const record = await PayrollStatusService.approve(id, userId);
+
+  res.json({
+    success: true,
+    message: 'Payroll record approved and ready for payment',
+    record,
+  });
+}));
 
 /**
  * POST /api/payroll/records/:id/reverse
  * Reverse a payroll record with audit trail
  */
-router.post('/records/:id/reverse', async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const { reason, userId, createCorrection = true } = req.body;
+router.post('/records/:id/reverse', asyncHandler(async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { reason, userId, createCorrection = true } = req.body;
 
-    if (!reason) {
-      return res.status(400).json({
-        success: false,
-        error: 'Reversal reason is required',
-      });
-    }
-
-    if (!userId) {
-      return res.status(400).json({
-        success: false,
-        error: 'userId is required for reversal',
-      });
-    }
-
-    const result = await PayrollStatusService.reverse(id, reason, userId, createCorrection);
-
-    res.json(result);
-  } catch (error) {
-    res.status(400).json({
+  if (!reason) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to reverse record',
+      error: 'Reversal reason is required',
     });
   }
-});
+
+  if (!userId) {
+    return res.status(400).json({
+      success: false,
+      error: 'userId is required for reversal',
+    });
+  }
+
+  const result = await PayrollStatusService.reverse(id, reason, userId, createCorrection);
+
+  res.json({ ...result, success: true });
+}));
 
 /**
  * POST /api/payroll/bulk/process
  * Bulk process all draft records for a period
  */
-router.post('/bulk/process', validateBody(bulkProcessSchema), async (req: Request, res: Response) => {
-  try {
-    const { companyId, period, userId } = req.body;
+router.post('/bulk/process', validateBody(bulkProcessSchema), asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, period, userId } = req.body;
 
-    const result = await PayrollStatusService.bulkProcess(companyId, period, userId);
+  const result = await PayrollStatusService.bulkProcess(companyId, period, userId);
 
-    res.json(result);
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to bulk process',
-    });
-  }
-});
+  res.json({ ...result, success: true });
+}));
 
 /**
  * POST /api/payroll/bulk/approve
  * Bulk approve all processed records for a period
  */
-router.post('/bulk/approve', validateBody(bulkApproveSchema), async (req: Request, res: Response) => {
-  try {
-    const { companyId, period, userId } = req.body;
+router.post('/bulk/approve', validateBody(bulkApproveSchema), asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, period, userId } = req.body;
 
-    const result = await PayrollStatusService.bulkApprove(companyId, period, userId);
+  const result = await PayrollStatusService.bulkApprove(companyId, period, userId);
 
-    res.json(result);
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to bulk approve',
-    });
-  }
-});
+  res.json({ ...result, success: true });
+}));
 
 /**
  * GET /api/payroll/period-summary/:companyId/:period
  * Get period summary with status breakdown
  */
-router.get('/period-summary/:companyId/:period', async (req: Request, res: Response) => {
-  try {
-    const { companyId, period } = req.params;
+router.get('/period-summary/:companyId/:period', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, period } = req.params;
 
-    const summary = await PayrollStatusService.getPeriodSummary(companyId, period);
+  const summary = await PayrollStatusService.getPeriodSummary(companyId, period);
 
-    res.json({
-      success: true,
-      summary,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get period summary',
-    });
-  }
-});
+  res.json({
+    success: true,
+    summary,
+  });
+}));
 
 /**
  * GET /api/payroll/period-report-summary/:companyId/:period
  * Get detailed payroll summary for monthly report (with breakdowns by function, status, and deductions)
  */
-router.get('/period-report-summary/:companyId/:period', async (req: Request, res: Response) => {
-  try {
-    const { companyId, period } = req.params;
+router.get('/period-report-summary/:companyId/:period', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, period } = req.params;
 
-    // Get all payroll records for the period
-    const records = await prisma.payrollRecord.findMany({
+  // Get all payroll records for the period
+  const records = await prisma.payrollRecord.findMany({
       where: {
         companyId,
         period,
@@ -2214,148 +1895,114 @@ router.get('/period-report-summary/:companyId/:period', async (req: Request, res
       byStatus: Object.values(byStatus),
     };
 
-    res.json({
-      success: true,
-      summary,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get period report summary',
-    });
-  }
-});
+  res.json({
+    success: true,
+    summary,
+  });
+}));
 
 /**
  * GET /api/payroll/periods/processed/:companyId
  * Get list of periods that have payroll records (any status)
  */
-router.get('/periods/processed/:companyId', async (req: Request, res: Response) => {
-  try {
-    const { companyId } = req.params;
+router.get('/periods/processed/:companyId', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId } = req.params;
 
-    const periods = await prisma.payrollRecord.findMany({
-      where: { companyId },
-      select: { period: true },
-      distinct: ['period'],
-      orderBy: { period: 'desc' },
-    });
+  const periods = await prisma.payrollRecord.findMany({
+    where: { companyId },
+    select: { period: true },
+    distinct: ['period'],
+    orderBy: { period: 'desc' },
+  });
 
-    res.json({
-      success: true,
-      periods: periods.map(p => p.period),
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get processed periods',
-    });
-  }
-});
+  res.json({
+    success: true,
+    periods: periods.map(p => p.period),
+  });
+}));
 
 /**
  * GET /api/payroll/status-summary/:companyId
  * Get summary of payroll records by status
  */
-router.get('/status-summary/:companyId', async (req: Request, res: Response) => {
-  try {
-    const { companyId } = req.params;
+router.get('/status-summary/:companyId', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId } = req.params;
 
-    const summary = await prisma.payrollRecord.groupBy({
-      by: ['status', 'period'],
-      where: { companyId },
-      _count: true,
-      orderBy: [
-        { period: 'desc' },
-        { status: 'asc' },
-      ],
-    });
+  const summary = await prisma.payrollRecord.groupBy({
+    by: ['status', 'period'],
+    where: { companyId },
+    _count: true,
+    orderBy: [
+      { period: 'desc' },
+      { status: 'asc' },
+    ],
+  });
 
-    res.json({
-      success: true,
-      summary,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get status summary',
-    });
-  }
-});
+  res.json({
+    success: true,
+    summary,
+  });
+}));
 
 /**
  * GET /api/payroll/pending/:companyId
  * Get all pending (draft + processed) payroll records with employee details
  */
-router.get('/pending/:companyId', async (req: Request, res: Response) => {
-  try {
-    const { companyId } = req.params;
+router.get('/pending/:companyId', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId } = req.params;
 
-    const pendingRecords = await prisma.payrollRecord.findMany({
-      where: {
-        companyId,
-        status: {
-          in: ['draft', 'processed'],
+  const pendingRecords = await prisma.payrollRecord.findMany({
+    where: {
+      companyId,
+      status: {
+        in: ['draft', 'processed'],
+      },
+    },
+    include: {
+      employee: {
+        select: {
+          id: true,
+          employeeId: true,
+          firstName: true,
+          lastName: true,
+          department: true,
+          jobTitle: true,
         },
       },
-      include: {
-        employee: {
-          select: {
-            id: true,
-            employeeId: true,
-            firstName: true,
-            lastName: true,
-            department: true,
-            jobTitle: true,
-          },
-        },
-      },
-      orderBy: [
-        { period: 'desc' },
-        { status: 'asc' },
-        { employee: { lastName: 'asc' } },
-      ],
-    });
+    },
+    orderBy: [
+      { period: 'desc' },
+      { status: 'asc' },
+      { employee: { lastName: 'asc' } },
+    ],
+  });
 
-    res.json({
-      success: true,
-      records: pendingRecords,
-      count: pendingRecords.length,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get pending payroll records',
-    });
-  }
-});
+  res.json({
+    success: true,
+    records: pendingRecords,
+    count: pendingRecords.length,
+  });
+}));
 
 /**
  * GET /api/payroll/audit/reversals/:companyId
  * Get reversal audit trail
  */
-router.get('/audit/reversals/:companyId', async (req: Request, res: Response) => {
-  try {
-    const { companyId } = req.params;
-    const { period } = req.query;
+router.get('/audit/reversals/:companyId', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId } = req.params;
+  const { period } = req.query;
 
-    const reversals = await PayrollStatusService.getReversalAuditTrail(
-      companyId,
-      period as string | undefined
-    );
+  const reversals = await PayrollStatusService.getReversalAuditTrail(
+    companyId,
+    period as string | undefined
+  );
 
-    res.json({
-      success: true,
-      reversals,
-      count: reversals.length,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get reversal audit trail',
-    });
-  }
-});
+  res.json({
+    success: true,
+    reversals,
+    count: reversals.length,
+  });
+}));
 
 // ============================================
 // BANK FILE GENERATION ROUTES (LOCK POINT)
@@ -2366,142 +2013,100 @@ router.get('/audit/reversals/:companyId', async (req: Request, res: Response) =>
  * Generate bank file for approved payroll
  * THIS IS THE LOCK POINT - Records become PAID and IMMUTABLE
  */
-router.post('/bank-file/generate', validateBody(generateBankFileSchema), async (req: Request, res: Response) => {
-  try {
-    const { companyId, period, paymentMethod, bankName, userId, payDate } = req.body;
+router.post('/bank-file/generate', validateBody(generateBankFileSchema), asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, period, paymentMethod, bankName, userId, payDate } = req.body;
 
-    const result = await BankFileService.generateBankFile({
-      companyId,
-      period,
-      paymentMethod,
-      bankName,
-      userId,
-      payDate: payDate ? new Date(payDate) : undefined,
-    });
+  const result = await BankFileService.generateBankFile({
+    companyId,
+    period,
+    paymentMethod,
+    bankName,
+    userId,
+    payDate: payDate ? new Date(payDate) : undefined,
+  });
 
-    res.json(result);
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to generate bank file',
-    });
-  }
-});
+  res.json({ ...result, success: true });
+}));
 
 /**
  * GET /api/payroll/bank-file/:fileId
  * Get bank file by ID
  */
-router.get('/bank-file/:fileId', async (req: Request, res: Response) => {
-  try {
-    const { fileId } = req.params;
+router.get('/bank-file/:fileId', asyncHandler(async (req: Request, res: Response) => {
+  const { fileId } = req.params;
 
-    const bankFile = await BankFileService.getBankFile(fileId);
+  const bankFile = await BankFileService.getBankFile(fileId);
 
-    res.json({
-      success: true,
-      bankFile,
-    });
-  } catch (error) {
-    res.status(404).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Bank file not found',
-    });
-  }
-});
+  res.json({
+    success: true,
+    bankFile,
+  });
+}));
 
 /**
  * GET /api/payroll/bank-files/:companyId
  * Get all bank files for a company
  */
-router.get('/bank-files/:companyId', async (req: Request, res: Response) => {
-  try {
-    const { companyId } = req.params;
-    const { period } = req.query;
+router.get('/bank-files/:companyId', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId } = req.params;
+  const { period } = req.query;
 
-    const bankFiles = await BankFileService.getBankFiles(companyId, period as string | undefined);
+  const bankFiles = await BankFileService.getBankFiles(companyId, period as string | undefined);
 
-    res.json({
-      success: true,
-      bankFiles,
-      count: bankFiles.length,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get bank files',
-    });
-  }
-});
+  res.json({
+    success: true,
+    bankFiles,
+    count: bankFiles.length,
+  });
+}));
 
 /**
  * GET /api/payroll/bank-file/:fileId/download
  * Download bank file content
  */
-router.get('/bank-file/:fileId/download', async (req: Request, res: Response) => {
-  try {
-    const { fileId } = req.params;
+router.get('/bank-file/:fileId/download', asyncHandler(async (req: Request, res: Response) => {
+  const { fileId } = req.params;
 
-    const file = await BankFileService.downloadBankFile(fileId);
+  const file = await BankFileService.downloadBankFile(fileId);
 
-    // Set headers for file download
-    res.setHeader('Content-Type', 'text/plain');
-    res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
-    res.send(file.content);
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to download bank file',
-    });
-  }
-});
+  // Set headers for file download
+  res.setHeader('Content-Type', 'text/plain');
+  res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
+  res.send(file.content);
+}));
 
 /**
  * POST /api/payroll/bank-file/:fileId/mark-uploaded
  * Mark bank file as uploaded to bank
  */
-router.post('/bank-file/:fileId/mark-uploaded', async (req: Request, res: Response) => {
-  try {
-    const { fileId } = req.params;
-    const { userId } = req.body;
+router.post('/bank-file/:fileId/mark-uploaded', asyncHandler(async (req: Request, res: Response) => {
+  const { fileId } = req.params;
+  const { userId } = req.body;
 
-    const result = await BankFileService.markAsUploaded(fileId, userId);
+  const result = await BankFileService.markAsUploaded(fileId, userId);
 
-    res.json(result);
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to mark as uploaded',
-    });
-  }
-});
+  res.json({ ...result, success: true });
+}));
 
 /**
  * POST /api/payroll/bank-file/:fileId/update-status
  * Update bank file processing status
  */
-router.post('/bank-file/:fileId/update-status', async (req: Request, res: Response) => {
-  try {
-    const { fileId } = req.params;
-    const { status } = req.body;
+router.post('/bank-file/:fileId/update-status', asyncHandler(async (req: Request, res: Response) => {
+  const { fileId } = req.params;
+  const { status } = req.body;
 
-    if (!['pending', 'uploaded', 'processed', 'failed'].includes(status)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid status. Must be: pending, uploaded, processed, or failed',
-      });
-    }
-
-    const result = await BankFileService.updateProcessingStatus(fileId, status);
-
-    res.json(result);
-  } catch (error) {
-    res.status(400).json({
+  if (!['pending', 'uploaded', 'processed', 'failed'].includes(status)) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to update status',
+      error: 'Invalid status. Must be: pending, uploaded, processed, or failed',
     });
   }
-});
+
+  const result = await BankFileService.updateProcessingStatus(fileId, status);
+
+  res.json({ ...result, success: true });
+}));
 
 // ==================== PERSONAL SAVINGS DEDUCTIONS ====================
 
@@ -2509,57 +2114,42 @@ router.post('/bank-file/:fileId/update-status', async (req: Request, res: Respon
  * Get personal savings deductions for a period
  * GET /api/payroll/personal-savings/:companyId/:period
  */
-router.get('/personal-savings/:companyId/:period', async (req: Request, res: Response) => {
-  try {
-    const { companyId, period } = req.params;
-    const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
+router.get('/personal-savings/:companyId/:period', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, period } = req.params;
+  const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
 
-    const deductions = await personalSavingsService.getDeductionsForPeriod(companyId, period);
+  const deductions = await personalSavingsService.getDeductionsForPeriod(companyId, period);
 
-    res.json({
-      success: true,
-      deductions,
-    });
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to fetch personal savings deductions',
-    });
-  }
-});
+  res.json({
+    success: true,
+    deductions,
+  });
+}));
 
 /**
  * Get period summary for personal savings
  * GET /api/payroll/personal-savings/summary/:companyId/:period
  */
-router.get('/personal-savings/summary/:companyId/:period', async (req: Request, res: Response) => {
-  try {
-    const { companyId, period } = req.params;
-    const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
+router.get('/personal-savings/summary/:companyId/:period', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, period } = req.params;
+  const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
 
-    const summary = await personalSavingsService.getPeriodSummary(companyId, period);
+  const summary = await personalSavingsService.getPeriodSummary(companyId, period);
 
-    res.json({
-      success: true,
-      summary,
-    });
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to fetch summary',
-    });
-  }
-});
+  res.json({
+    success: true,
+    summary,
+  });
+}));
 
 /**
  * Bulk upload personal savings deductions for a period
  * POST /api/payroll/personal-savings/bulk-upload
  */
-router.post('/personal-savings/bulk-upload', upload.single('file'), async (req: Request, res: Response) => {
-  try {
-    const { companyId, period, uploadedBy } = req.body;
+router.post('/personal-savings/bulk-upload', upload.single('file'), asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, period, uploadedBy } = req.body;
 
-    if (!req.file) {
+  if (!req.file) {
       return res.status(400).json({
         success: false,
         error: 'No file uploaded',
@@ -2642,22 +2232,15 @@ router.post('/personal-savings/bulk-upload', upload.single('file'), async (req: 
       uploadedBy
     );
 
-    res.json(result);
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to upload personal savings',
-    });
-  }
-});
+  res.json({ ...result, success: true });
+}));
 
 /**
  * Generate upload template for personal savings
  * GET /api/payroll/personal-savings/template/:companyId/:period
  */
-router.get('/personal-savings/template/:companyId/:period', async (req: Request, res: Response) => {
-  try {
-    const { companyId, period } = req.params;
+router.get('/personal-savings/template/:companyId/:period', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, period } = req.params;
 
     // Get company info for the template
     const company = await prisma.company.findUnique({
@@ -2767,138 +2350,104 @@ router.get('/personal-savings/template/:companyId/:period', async (req: Request,
       `attachment; filename=personal-savings-template-${period}.xlsx`
     );
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.send(buffer);
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to generate template',
-    });
-  }
-});
+  res.send(buffer);
+}));
 
 /**
  * Set/update individual deduction
  * POST /api/payroll/personal-savings/set
  */
-router.post('/personal-savings/set', async (req: Request, res: Response) => {
-  try {
-    const { companyId, employeeId, period, amount, accountReference, notes, uploadedBy } = req.body;
+router.post('/personal-savings/set', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, employeeId, period, amount, accountReference, notes, uploadedBy } = req.body;
 
-    if (!companyId || !employeeId || !period || amount === undefined || !uploadedBy) {
-      return res.status(400).json({
-        success: false,
-        error: 'Missing required fields',
-      });
-    }
-
-    const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
-    const deduction = await personalSavingsService.setDeduction(
-      companyId,
-      employeeId,
-      period,
-      amount,
-      uploadedBy,
-      accountReference,
-      notes
-    );
-
-    res.json({
-      success: true,
-      deduction,
-    });
-  } catch (error) {
-    res.status(400).json({
+  if (!companyId || !employeeId || !period || amount === undefined || !uploadedBy) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to set deduction',
+      error: 'Missing required fields',
     });
   }
-});
+
+  const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
+  const deduction = await personalSavingsService.setDeduction(
+    companyId,
+    employeeId,
+    period,
+    amount,
+    uploadedBy,
+    accountReference,
+    notes
+  );
+
+  res.json({
+    success: true,
+    deduction,
+  });
+}));
 
 /**
  * Delete deduction for an employee in a period
  * DELETE /api/payroll/personal-savings/:employeeId/:period
  */
-router.delete('/personal-savings/:employeeId/:period', async (req: Request, res: Response) => {
-  try {
-    const { employeeId, period } = req.params;
-    const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
+router.delete('/personal-savings/:employeeId/:period', asyncHandler(async (req: Request, res: Response) => {
+  const { employeeId, period } = req.params;
+  const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
 
-    await personalSavingsService.deleteDeduction(employeeId, period);
+  await personalSavingsService.deleteDeduction(employeeId, period);
 
-    res.json({
-      success: true,
-      message: 'Deduction deleted successfully',
-    });
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to delete deduction',
-    });
-  }
-});
+  res.json({
+    success: true,
+    message: 'Deduction deleted successfully',
+  });
+}));
 
 /**
  * Clear all deductions for a period
  * DELETE /api/payroll/personal-savings/clear/:companyId/:period
  */
-router.delete('/personal-savings/clear/:companyId/:period', async (req: Request, res: Response) => {
-  try {
-    const { companyId, period } = req.params;
+router.delete('/personal-savings/clear/:companyId/:period', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, period } = req.params;
 
-    // Check if payroll processing exists for this period
-    const existingPayroll = await prisma.payrollRecord.findFirst({
-      where: {
-        companyId,
-        period,
-      },
-    });
+  // Check if payroll processing exists for this period
+  const existingPayroll = await prisma.payrollRecord.findFirst({
+    where: {
+      companyId,
+      period,
+    },
+  });
 
-    if (existingPayroll) {
-      return res.status(400).json({
-        success: false,
-        error: `Cannot clear personal savings for period ${period}. Payroll processing already exists for this period (Status: ${existingPayroll.status}). Please delete the payroll records first.`,
-      });
-    }
-
-    const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
-    const count = await personalSavingsService.clearPeriod(companyId, period);
-
-    res.json({
-      success: true,
-      message: `${count} deductions cleared for period ${period}`,
-      count,
-    });
-  } catch (error) {
-    res.status(400).json({
+  if (existingPayroll) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to clear deductions',
+      error: `Cannot clear personal savings for period ${period}. Payroll processing already exists for this period (Status: ${existingPayroll.status}). Please delete the payroll records first.`,
     });
   }
-});
+
+  const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
+  const count = await personalSavingsService.clearPeriod(companyId, period);
+
+  res.json({
+    success: true,
+    message: `${count} deductions cleared for period ${period}`,
+    count,
+  });
+}));
 
 /**
  * Get employee's savings deduction history
  * GET /api/payroll/personal-savings/employee/:employeeId
  */
-router.get('/personal-savings/employee/:employeeId', async (req: Request, res: Response) => {
-  try {
-    const { employeeId } = req.params;
-    const limit = req.query.limit ? Number(req.query.limit) : 12;
-    const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
+router.get('/personal-savings/employee/:employeeId', asyncHandler(async (req: Request, res: Response) => {
+  const { employeeId } = req.params;
+  const limit = req.query.limit ? Number(req.query.limit) : 12;
+  const { personalSavingsService } = await import('../services/payroll/PersonalSavingsService');
 
-    const history = await personalSavingsService.getEmployeeHistory(employeeId, limit);
+  const history = await personalSavingsService.getEmployeeHistory(employeeId, limit);
 
-    res.json({
-      success: true,
-      history,
-    });
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to fetch employee history',
-    });
-  }
-});
+  res.json({
+    success: true,
+    history,
+  });
+}));
 
 // ============================================
 // BANK CONFIGURATION ROUTES
@@ -2908,275 +2457,197 @@ router.get('/personal-savings/employee/:employeeId', async (req: Request, res: R
  * GET /api/payroll/banks
  * Get all active banks
  */
-router.get('/banks', async (req: Request, res: Response) => {
-  try {
-    const { country } = req.query;
+router.get('/banks', asyncHandler(async (req: Request, res: Response) => {
+  const { country } = req.query;
 
-    const banks = await BankConfigurationService.getAllBanks(country as string | undefined);
+  const banks = await BankConfigurationService.getAllBanks(country as string | undefined);
 
-    res.json({
-      success: true,
-      banks,
-      count: banks.length,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get banks',
-    });
-  }
-});
+  res.json({
+    success: true,
+    banks,
+    count: banks.length,
+  });
+}));
 
 /**
  * POST /api/payroll/banks
  * Create a new bank
  */
-router.post('/banks', async (req: Request, res: Response) => {
-  try {
-    const result = await BankConfigurationService.createBank(req.body);
+router.post('/banks', asyncHandler(async (req: Request, res: Response) => {
+  const result = await BankConfigurationService.createBank(req.body);
 
-    res.status(201).json(result);
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to create bank',
-    });
-  }
-});
+  res.status(201).json({ ...result, success: true });
+}));
 
 /**
  * PUT /api/payroll/banks/:bankId
  * Update a bank
  */
-router.put('/banks/:bankId', async (req: Request, res: Response) => {
-  try {
-    const { bankId } = req.params;
+router.put('/banks/:bankId', asyncHandler(async (req: Request, res: Response) => {
+  const { bankId } = req.params;
 
-    const result = await BankConfigurationService.updateBank(bankId, req.body);
+  const result = await BankConfigurationService.updateBank(bankId, req.body);
 
-    res.json(result);
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to update bank',
-    });
-  }
-});
+  res.json({ ...result, success: true });
+}));
 
 /**
  * DELETE /api/payroll/banks/:bankId
  * Delete (deactivate) a bank
  */
-router.delete('/banks/:bankId', async (req: Request, res: Response) => {
-  try {
-    const { bankId } = req.params;
+router.delete('/banks/:bankId', asyncHandler(async (req: Request, res: Response) => {
+  const { bankId } = req.params;
 
-    const result = await BankConfigurationService.deleteBank(bankId);
+  const result = await BankConfigurationService.deleteBank(bankId);
 
-    res.json(result);
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to delete bank',
-    });
-  }
-});
+  res.json({ ...result, success: true });
+}));
 
 /**
  * GET /api/payroll/company-payment-config/:companyId
  * Get company payment configuration
  */
-router.get('/company-payment-config/:companyId', async (req: Request, res: Response) => {
-  try {
-    const { companyId } = req.params;
+router.get('/company-payment-config/:companyId', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId } = req.params;
 
-    const config = await BankConfigurationService.getCompanyPaymentConfig(companyId);
+  const config = await BankConfigurationService.getCompanyPaymentConfig(companyId);
 
-    if (!config) {
-      return res.json({
-        success: true,
-        config: null,
-        message: 'No payment configuration found. Please configure payment settings.',
-      });
-    }
-
-    res.json({
+  if (!config) {
+    return res.json({
       success: true,
-      config,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get company payment configuration',
+      config: null,
+      message: 'No payment configuration found. Please configure payment settings.',
     });
   }
-});
+
+  res.json({
+    success: true,
+    config,
+  });
+}));
 
 /**
  * POST /api/payroll/company-payment-config
  * Create or update company payment configuration
  */
-router.post('/company-payment-config', async (req: Request, res: Response) => {
-  try {
-    const result = await BankConfigurationService.upsertCompanyPaymentConfig(req.body);
+router.post('/company-payment-config', asyncHandler(async (req: Request, res: Response) => {
+  const result = await BankConfigurationService.upsertCompanyPaymentConfig(req.body);
 
-    res.json(result);
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to save company payment configuration',
-    });
-  }
-});
+  res.json({ ...result, success: true });
+}));
 
 /**
  * POST /api/payroll/validate-bank-file-generation
  * Validate before bank file generation
  */
-router.post('/validate-bank-file-generation', async (req: Request, res: Response) => {
-  try {
-    const { companyId, period } = req.body;
+router.post('/validate-bank-file-generation', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, period } = req.body;
 
-    if (!companyId || !period) {
-      return res.status(400).json({
-        success: false,
-        error: 'companyId and period are required',
-      });
-    }
-
-    const validation = await BankFileValidationService.validateBeforeGeneration(
-      companyId,
-      period
-    );
-
-    res.json({
-      success: true,
-      validation,
-    });
-  } catch (error) {
-    res.status(500).json({
+  if (!companyId || !period) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Validation failed',
+      error: 'companyId and period are required',
     });
   }
-});
+
+  const validation = await BankFileValidationService.validateBeforeGeneration(
+    companyId,
+    period
+  );
+
+  res.json({
+    success: true,
+    validation,
+  });
+}));
 
 /**
  * POST /api/payroll/generate-bank-files
  * Generate dual bank files (primary bank + other banks)
  * THIS IS THE LOCK POINT - Records become PAID and IMMUTABLE
  */
-router.post('/generate-bank-files', async (req: Request, res: Response) => {
-  try {
-    const { companyId, period, userId } = req.body;
+router.post('/generate-bank-files', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, period, userId } = req.body;
 
-    if (!companyId || !period || !userId) {
-      return res.status(400).json({
-        success: false,
-        error: 'companyId, period, and userId are required',
-      });
-    }
-
-    const result = await BankFileGenerationService.generateBankFiles({
-      companyId,
-      period,
-      userId,
-    });
-
-    res.json(result);
-  } catch (error) {
-    res.status(400).json({
+  if (!companyId || !period || !userId) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to generate bank files',
+      error: 'companyId, period, and userId are required',
     });
   }
-});
+
+  const result = await BankFileGenerationService.generateBankFiles({
+    companyId,
+    period,
+    userId,
+  });
+
+  res.json({ ...result, success: true });
+}));
 
 /**
  * GET /api/payroll/bank-files-v2/:companyId
  * Get all bank files for a company (v2 - includes new file structure)
  */
-router.get('/bank-files-v2/:companyId', async (req: Request, res: Response) => {
-  try {
-    const { companyId } = req.params;
-    const { period } = req.query;
+router.get('/bank-files-v2/:companyId', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId } = req.params;
+  const { period } = req.query;
 
-    const bankFiles = await BankFileGenerationService.getBankFiles(
-      companyId,
-      period as string | undefined
-    );
+  const bankFiles = await BankFileGenerationService.getBankFiles(
+    companyId,
+    period as string | undefined
+  );
 
-    res.json({
-      success: true,
-      bankFiles,
-      count: bankFiles.length,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get bank files',
-    });
-  }
-});
+  res.json({
+    success: true,
+    bankFiles,
+    count: bankFiles.length,
+  });
+}));
 
 /**
  * GET /api/payroll/download-bank-file/:fileId
  * Download bank file content (v2 - new format)
  */
-router.get('/download-bank-file/:fileId', async (req: Request, res: Response) => {
-  try {
-    const { fileId } = req.params;
+router.get('/download-bank-file/:fileId', asyncHandler(async (req: Request, res: Response) => {
+  const { fileId } = req.params;
 
-    const file = await BankFileGenerationService.downloadBankFile(fileId);
+  const file = await BankFileGenerationService.downloadBankFile(fileId);
 
-    // Set headers for TXT download (text/plain preserves leading zeros)
-    res.setHeader('Content-Type', 'text/plain');
-    res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
-    res.send(file.content);
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to download bank file',
-    });
-  }
-});
+  // Set headers for TXT download (text/plain preserves leading zeros)
+  res.setHeader('Content-Type', 'text/plain');
+  res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
+  res.send(file.content);
+}));
 
 /**
  * POST /api/payroll/mark-bank-file-uploaded/:fileId
  * Mark bank file as uploaded (v2)
  */
-router.post('/mark-bank-file-uploaded/:fileId', async (req: Request, res: Response) => {
-  try {
-    const { fileId } = req.params;
-    const { userId } = req.body;
+router.post('/mark-bank-file-uploaded/:fileId', asyncHandler(async (req: Request, res: Response) => {
+  const { fileId } = req.params;
+  const { userId } = req.body;
 
-    if (!userId) {
-      return res.status(400).json({
-        success: false,
-        error: 'userId is required',
-      });
-    }
-
-    const result = await BankFileGenerationService.markAsUploaded(fileId, userId);
-
-    res.json(result);
-  } catch (error) {
-    res.status(400).json({
+  if (!userId) {
+    return res.status(400).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to mark as uploaded',
+      error: 'userId is required',
     });
   }
-});
+
+  const result = await BankFileGenerationService.markAsUploaded(fileId, userId);
+
+  res.json({ ...result, success: true });
+}));
 
 /**
  * GET /api/payroll/period-status-summary/:companyId
  * Get payroll period status summary for all periods (YTD)
  */
-router.get('/period-status-summary/:companyId', async (req: Request, res: Response) => {
-  try {
-    const { companyId } = req.params;
+router.get('/period-status-summary/:companyId', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId } = req.params;
 
-    // Get all periods with payroll records
+  // Get all periods with payroll records
     const payrollRecords = await prisma.payrollRecord.groupBy({
       by: ['period'],
       where: {
@@ -3265,28 +2736,21 @@ router.get('/period-status-summary/:companyId', async (req: Request, res: Respon
       })
     );
 
-    res.json({
-      success: true,
-      periods,
-      count: periods.length,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get period status summary',
-    });
-  }
-});
+  res.json({
+    success: true,
+    periods,
+    count: periods.length,
+  });
+}));
 
 /**
  * GET /api/payroll/employee-warnings/:companyId
  * Get employee configuration warnings (missing bank info, tax info, etc.)
  */
-router.get('/employee-warnings/:companyId', async (req: Request, res: Response) => {
-  try {
-    const { companyId } = req.params;
+router.get('/employee-warnings/:companyId', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId } = req.params;
 
-    const employees = await prisma.employee.findMany({
+  const employees = await prisma.employee.findMany({
       where: {
         companyId,
         status: 'active',
@@ -3362,28 +2826,21 @@ router.get('/employee-warnings/:companyId', async (req: Request, res: Response) 
       return a.name.localeCompare(b.name);
     });
 
-    res.json({
-      success: true,
-      warnings,
-      count: warnings.length,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get employee warnings',
-    });
-  }
-});
+  res.json({
+    success: true,
+    warnings,
+    count: warnings.length,
+  });
+}));
 
 /**
  * GET /api/payroll/configuration-summary/:companyId
  * Get employee configuration summary statistics
  */
-router.get('/configuration-summary/:companyId', async (req: Request, res: Response) => {
-  try {
-    const { companyId } = req.params;
+router.get('/configuration-summary/:companyId', asyncHandler(async (req: Request, res: Response) => {
+  const { companyId } = req.params;
 
-    const total = await prisma.employee.count({
+  const total = await prisma.employee.count({
       where: { companyId, status: 'active' },
     });
 
@@ -3430,36 +2887,29 @@ router.get('/configuration-summary/:companyId', async (req: Request, res: Respon
       where: { companyId, status: { not: 'active' } },
     });
 
-    res.json({
-      success: true,
-      summary: {
-        total,
-        missingBankAccount,
-        missingTaxInfo,
-        missingNSSF,
-        expiringContracts,
-        inactive,
-      },
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get configuration summary',
-    });
-  }
-});
+  res.json({
+    success: true,
+    summary: {
+      total,
+      missingBankAccount,
+      missingTaxInfo,
+      missingNSSF,
+      expiringContracts,
+      inactive,
+    },
+  });
+}));
 
 /**
  * GET /api/payroll/transactions-report/:period
  * Generate bank-grouped transactions report for approved payroll
  * Used by bank authorizers to process payments
  */
-router.get('/transactions-report/:period', async (req: Request, res: Response) => {
-  try {
-    const { period } = req.params;
-    const { companyId } = req.query;
+router.get('/transactions-report/:period', asyncHandler(async (req: Request, res: Response) => {
+  const { period } = req.params;
+  const { companyId } = req.query;
 
-    if (!companyId) {
+  if (!companyId) {
       return res.status(400).json({
         success: false,
         error: 'Company ID is required',
@@ -3697,16 +3147,9 @@ router.get('/transactions-report/:period', async (req: Request, res: Response) =
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Content-Length', excelBuffer.length);
 
-    // Send file
-    res.send(excelBuffer);
-  } catch (error) {
-    console.error('Transaction report generation error:', error);
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to generate transaction report',
-    });
-  }
-});
+  // Send file
+  res.send(excelBuffer);
+}));
 
 export default router;
 

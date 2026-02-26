@@ -1,7 +1,23 @@
-// FILE: packages/backend/src/services/reporting/MonthlyFXTranslator.ts
-// Shared utility for month-by-month FX translation (IFRS/IAS 21 compliant)
-
+/**
+ * MonthlyFXTranslator
+ *
+ * Responsible for: Providing shared month-by-month FX translation utilities for P&L items per IFRS/IAS 21
+ * NOT responsible for: Balance sheet FX translation (closing rate method) — that is handled inline by each BS service
+ *
+ * Key functions:
+ *   - translateBalanceMonthly: Translates monthly P&L balances using each month's average rate, returns weighted average
+ *   - getYTDPeriods: Expands a period string (YYYY, YYYY-QN, YYYY-MM, range) into an array of YYYY-MM months
+ *
+ * Dependencies: None (pure utility; consumes GlobalExchangeRate[] passed by callers)
+ *
+ * Notes: This is a stateless module exporting pure functions (no class). If an average rate is missing for a
+ *        month, it falls back to 1.0 and logs a warning. The effective weighted average rate in the result
+ *        is derived from the sum of translated amounts divided by the sum of original amounts.
+ */
 import { GlobalExchangeRate } from "@prisma/client";
+import { loggers } from '../../utils/logger';
+
+const log = loggers.service;
 
 /**
  * Represents a balance for a specific month
@@ -96,13 +112,9 @@ export function translateBalanceMonthly(
         rate.fromCurrency === fromCurrency
           ? Number(rate.exchangeRate)
           : 1 / Number(rate.exchangeRate);
-      console.log(
-        `      📅 ${monthBalance.month}: ${fromCurrency}→${toCurrency} avg rate = ${exchangeRate.toFixed(6)}`
-      );
+      log.debug({ month: monthBalance.month, fromCurrency, toCurrency, avgRate: exchangeRate }, 'Monthly FX translation rate applied');
     } else {
-      console.warn(
-        `      ⚠️  Missing average rate for ${fromCurrency}→${toCurrency} in ${monthBalance.month} for ${entityName}, using 1.0`
-      );
+      log.warn({ fromCurrency, toCurrency, month: monthBalance.month, entityName }, 'Missing average rate, using 1.0');
     }
 
     const translatedDebit = monthBalance.debit * exchangeRate;

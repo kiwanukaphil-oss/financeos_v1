@@ -1,9 +1,26 @@
-// FILE: packages/backend/src/services/DocumentNumberingService.ts
-// Document Numbering Service - Generates sequential document numbers
-
-import { PrismaClient } from "@prisma/client";
-
-const prisma = new PrismaClient();
+/**
+ * DocumentNumberingService
+ *
+ * Responsible for: Generating sequential, gap-free document numbers per company and document type,
+ *                  with configurable prefixes, period-based resets, and format templates.
+ * NOT responsible for: Storing or managing the documents themselves (handled by route/service layers
+ *                      that call this service for number generation).
+ *
+ * Key functions:
+ *   - getNextNumber: Atomically reserves and returns the next formatted document number for a sequence.
+ *   - reserveBulkNumbers: Reserves a batch of sequential numbers grouped by period for bulk operations.
+ *   - updateSequenceConfig: Updates the prefix, format, or period type for a company's document sequence.
+ *   - previewNextNumber: Returns what the next number would look like without consuming it.
+ *   - getCompanySequences: Lists all configured document sequences for a company.
+ *
+ * Dependencies: config/database (Prisma)
+ *
+ * Notes: Uses database transactions to guarantee uniqueness under concurrent requests.
+ *        Sequences auto-reset when the period changes (yearly or monthly), unless set to CONTINUOUS.
+ *        Default configs exist for JOURNAL_ENTRY, INVOICE, PAYMENT, RECEIPT, CREDIT_NOTE, DEBIT_NOTE,
+ *        and PAYROLL_BATCH document types.
+ */
+import prisma from '../config/database';
 
 export interface DocumentNumberConfig {
   prefix: string;

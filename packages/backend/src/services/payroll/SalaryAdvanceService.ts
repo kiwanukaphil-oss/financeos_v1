@@ -1,12 +1,24 @@
-// services/payroll/SalaryAdvanceService.ts
 /**
- * Salary Advance Management Service
+ * SalaryAdvanceService
  *
- * Handles salary advances given to employees with automatic repayment tracking
+ * Responsible for: Creating salary advances, tracking repayments, and computing monthly repayment schedules
+ * NOT responsible for: Triggering repayment deductions from payroll (delegated to PayrollService on approval)
+ *
+ * Key functions:
+ *   - createSalaryAdvance: Issues a new advance with auto-calculated monthly repayment (simple interest)
+ *   - recordRepayment: Records a repayment against an active advance, auto-completes when fully repaid
+ *   - getTotalMonthlyRepayment: Sums all monthly repayments due for an employee in a given period
+ *   - getRepaymentSchedule: Generates a full amortization schedule for an advance
+ *   - deleteSalaryAdvance: Hard-deletes an advance only if no repayments or payroll references exist
+ *
+ * Dependencies: config/database (Prisma client)
+ *
+ * Notes: Only one active advance per employee is allowed. Advances with existing repayments cannot be
+ *        updated or deleted -- use writeOffAdvance instead. Repayment start date controls when deductions begin.
  */
 
 import { SalaryAdvance, Prisma } from '@prisma/client';
-import prisma from '../../config/prisma';
+import prisma from '../../config/database';
 
 export interface CreateSalaryAdvanceData {
   employeeId: string;

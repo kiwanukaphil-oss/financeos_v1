@@ -4,7 +4,7 @@
  * Use this for advances that were locked by old payroll draft system
  */
 
-import prisma from '../config/prisma';
+import prisma from '../config/database';
 
 async function rollbackAdvanceRepayment(advanceId: string) {
   const advance = await prisma.salaryAdvance.findUnique({

@@ -1,3 +1,19 @@
+/**
+ * payrollMath
+ *
+ * Responsible for: Pure arithmetic functions for recomputing net pay during payroll record updates
+ * NOT responsible for: Database access, tax configuration loading, or payroll record persistence (delegated to PayrollService)
+ *
+ * Key functions:
+ *   - recomputeNetPayForUpdate: Recalculates net pay from gross salary, statutory deductions, and overrides
+ *
+ * Dependencies: None (pure utility module with no external imports)
+ *
+ * Notes: This module is intentionally stateless and side-effect-free.
+ *        WHT is auto-recalculated for contractors when not explicitly overridden.
+ *        The paye override allows manual PAYE values to take precedence over calculated ones.
+ */
+
 export interface UpdateInputs {
   calculation: { grossSalary: number; nssf: number; paye: number };
   employmentType: string;

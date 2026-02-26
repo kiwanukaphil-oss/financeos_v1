@@ -1,12 +1,29 @@
+/**
+ * GroupRELedgerService
+ *
+ * Responsible for: Managing the Group Retained Earnings ledger as a true general ledger with posted
+ *                  debit/credit entries and running balances.
+ * NOT responsible for: Calculating P&L amounts (provided by consolidation pipeline) or period close
+ *                      orchestration (handled by PeriodCloseService).
+ *
+ * Key functions:
+ *   - postMonthlyPL: Idempotently posts (or updates) a monthly P&L entry into the RE ledger.
+ *   - getLedgerEntries: Retrieves all RE ledger entries for a group, with optional period/type filters.
+ *   - getRunningBalance: Returns the cumulative RE balance as of a given period.
+ *   - lockEntriesForPeriod: Locks all entries for a period to prevent modification (period close).
+ *   - postManualAdjustment: Posts manual adjustments such as dividends or corrections.
+ *
+ * Dependencies: config/database (Prisma)
+ *
+ * Notes: RE balance is the sum of ledger postings, NOT derived from transaction aggregation.
+ *        Locked entries cannot be updated or deleted -- the period must be reopened first.
+ *        Running balances are recalculated from the affected period onward when entries are modified.
+ */
 import prisma from '../config/database';
+import { loggers } from '../utils/logger';
 import { Prisma } from '@prisma/client';
 
-/**
- * Group Retained Earnings Ledger Service
- *
- * Manages the Group RE Ledger as a true general ledger with posted entries.
- * RE = sum of ledger postings (NOT calculated from transactions)
- */
+const log = loggers.consolidation;
 
 export interface RELedgerEntry {
   id: string;
@@ -157,7 +174,7 @@ export class GroupRELedgerService {
   async postMonthlyPL(request: PostMonthlyPLRequest): Promise<RELedgerEntry> {
     const { consolidationGroupId, period, plAmount, sourceReference, createdBy } = request;
 
-    console.log(`[GroupRELedger] Posting monthly P&L for ${consolidationGroupId}, period ${period}, amount ${plAmount}`);
+    log.info({ consolidationGroupId, period, plAmount }, 'Posting monthly P&L');
 
     // Check if entry already exists
     const existing = await prisma.groupRELedger.findFirst({
@@ -174,7 +191,7 @@ export class GroupRELedgerService {
         throw new Error(`Period ${period} is closed. Cannot update locked entry.`);
       }
 
-      console.log(`[GroupRELedger] Updating existing P&L entry for period ${period}`);
+      log.info({ period }, 'Updating existing P&L entry');
 
       // UPDATE existing entry with new P&L amount
       const credit = plAmount >= 0 ? plAmount : 0;
@@ -203,7 +220,7 @@ export class GroupRELedgerService {
       };
     } else {
       // CREATE new entry
-      console.log(`[GroupRELedger] Creating new P&L entry for period ${period}`);
+      log.info({ period }, 'Creating new P&L entry');
 
       const credit = plAmount >= 0 ? plAmount : 0;
       const debit = plAmount < 0 ? Math.abs(plAmount) : 0;
@@ -243,7 +260,7 @@ export class GroupRELedgerService {
   async postOpeningBalance(request: PostOpeningBalanceRequest): Promise<RELedgerEntry> {
     const { consolidationGroupId, period, amount, createdBy, notes } = request;
 
-    console.log(`[GroupRELedger] Posting opening balance for ${consolidationGroupId}, period ${period}, amount ${amount}`);
+    log.info({ consolidationGroupId, period, amount }, 'Posting opening balance');
 
     // Check if opening balance already exists
     const existing = await prisma.groupRELedger.findFirst({
@@ -292,7 +309,7 @@ export class GroupRELedgerService {
   async postManualAdjustment(request: PostManualAdjustmentRequest): Promise<RELedgerEntry> {
     const { consolidationGroupId, period, amount, description, postingType, createdBy, notes } = request;
 
-    console.log(`[GroupRELedger] Posting manual adjustment for ${consolidationGroupId}, period ${period}, amount ${amount}, type ${postingType}`);
+    log.info({ consolidationGroupId, period, amount, postingType }, 'Posting manual adjustment');
 
     // Check if period is locked
     const lockedEntries = await prisma.groupRELedger.findFirst({
@@ -347,7 +364,7 @@ export class GroupRELedgerService {
     period: string,
     lockedBy: string
   ): Promise<number> {
-    console.log(`[GroupRELedger] Locking entries for ${consolidationGroupId}, period ${period}`);
+    log.info({ consolidationGroupId, period }, 'Locking RE ledger entries');
 
     const result = await prisma.groupRELedger.updateMany({
       where: {
@@ -362,7 +379,7 @@ export class GroupRELedgerService {
       }
     });
 
-    console.log(`[GroupRELedger] Locked ${result.count} entries`);
+    log.info({ count: result.count }, 'Locked RE ledger entries');
     return result.count;
   }
 
@@ -373,7 +390,7 @@ export class GroupRELedgerService {
     consolidationGroupId: string,
     period: string
   ): Promise<number> {
-    console.log(`[GroupRELedger] Unlocking entries for ${consolidationGroupId}, period ${period}`);
+    log.info({ consolidationGroupId, period }, 'Unlocking RE ledger entries');
 
     const result = await prisma.groupRELedger.updateMany({
       where: {
@@ -388,7 +405,7 @@ export class GroupRELedgerService {
       }
     });
 
-    console.log(`[GroupRELedger] Unlocked ${result.count} entries`);
+    log.info({ count: result.count }, 'Unlocked RE ledger entries');
     return result.count;
   }
 
@@ -410,7 +427,7 @@ export class GroupRELedgerService {
     consolidationGroupId: string,
     period: string
   ): Promise<number> {
-    console.log(`[GroupRELedger] DELETING all entries for ${consolidationGroupId}, period ${period}`);
+    log.warn({ consolidationGroupId, period }, 'Deleting all RE ledger entries for period');
 
     const result = await prisma.groupRELedger.deleteMany({
       where: {
@@ -420,7 +437,7 @@ export class GroupRELedgerService {
       }
     });
 
-    console.log(`[GroupRELedger] Deleted ${result.count} entries`);
+    log.info({ count: result.count }, 'Deleted RE ledger entries');
     return result.count;
   }
 
@@ -488,7 +505,7 @@ export class GroupRELedgerService {
       );
     }
 
-    console.log(`[GroupRELedger] Updated entry ${entryId}`);
+    log.info({ entryId }, 'Updated RE ledger entry');
 
     return {
       ...updatedEntry,
@@ -526,7 +543,7 @@ export class GroupRELedgerService {
       existingEntry.period
     );
 
-    console.log(`[GroupRELedger] Deleted entry ${entryId}`);
+    log.info({ entryId }, 'Deleted RE ledger entry');
   }
 
   /**
@@ -571,6 +588,6 @@ export class GroupRELedgerService {
       });
     }
 
-    console.log(`[GroupRELedger] Recalculated running balances from ${fromPeriod}`);
+    log.info({ fromPeriod }, 'Recalculated RE running balances');
   }
 }

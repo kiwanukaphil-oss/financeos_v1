@@ -1,4 +1,19 @@
-// services/gl-processor/database/UploadBatchManager.ts
+/**
+ * UploadBatchManager
+ *
+ * Responsible for: Managing UploadBatch database records — creating batches, updating status/results, pausing for new-account approval, and retrieving batch details.
+ * NOT responsible for: Processing or validating file data (delegates to GLFileProcessor and ValidationEngine).
+ *
+ * Key functions:
+ *   - createUploadBatch: Creates a new UploadBatch record to track a GL file upload.
+ *   - updateUploadBatchResults: Writes final processing results (totals, errors, warnings) to the batch record.
+ *   - updateBatchForNewAccountApproval: Pauses the batch with "waiting_for_approval" status when new accounts are detected.
+ *   - getUploadBatchDetails: Retrieves batch data needed for resuming processing after approval.
+ *
+ * Dependencies: types/interfaces
+ *
+ * Notes: BigInt fields (fileSize, totalDebits, totalCredits, trialBalanceVariance) are converted to Number in getUploadBatchSummary for JSON serialization compatibility.
+ */
 import { PrismaClient, Prisma } from "@prisma/client";
 import fs from "fs";
 import { ProcessingResult, NewAccountInfo } from "../types/interfaces";

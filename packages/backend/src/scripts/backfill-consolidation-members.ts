@@ -1,7 +1,5 @@
 // Backfill script to add existing subsidiaries to consolidation_group_members table
-import { PrismaClient } from "@prisma/client";
-
-const prisma = new PrismaClient();
+import prisma from '../config/database';
 
 async function backfillConsolidationMembers() {
   try {

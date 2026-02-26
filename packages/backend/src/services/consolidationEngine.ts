@@ -1,7 +1,28 @@
+/**
+ * ConsolidationEngine
+ *
+ * Responsible for: Orchestrating the full multi-company consolidation pipeline for a group and period.
+ * NOT responsible for: Generating the Consolidated Trial Balance (delegated to ConsolidatedTrialBalanceService)
+ *                      or managing ledger postings (delegated to GroupRELedgerService / GroupCTALedgerService).
+ *
+ * Key functions:
+ *   - consolidateGroup: Runs the end-to-end consolidation (TB, FX translation, ownership, eliminations).
+ *   - validateExchangeRates: Checks that all required closing and average FX rates exist before consolidation.
+ *   - applyCurrencyTranslation: Translates subsidiary financials using IFRS-compliant rate selection.
+ *   - applyOwnershipPercentages: Scales financials by each subsidiary's consolidation percentage.
+ *   - createEliminationEntries: Identifies and creates inter-company elimination journal entries.
+ *
+ * Dependencies: config/database (Prisma), reporting/DimensionalBSService, gl-processor/utils/DateUtils
+ *
+ * Notes: P&L items use average rates and BS items use closing rates per IFRS.
+ *        Dimensional BS generation is non-blocking; failure does not abort the consolidation.
+ */
 import prisma from "../config/database";
 import { loggers } from "../utils/logger";
 import { DateUtils } from "./gl-processor/utils/DateUtils";
 import { DimensionalBSService } from "./reporting/DimensionalBSService";
+
+const log = loggers.consolidation;
 
 export interface ConsolidationResult {
   success: boolean;
@@ -156,7 +177,7 @@ export class ConsolidationEngine {
     const startTime = Date.now();
 
     try {
-      loggers.consolidation.info({ consolidationGroupId, period }, "Starting consolidation");
+      log.info({ consolidationGroupId, period }, "Starting consolidation");
 
       // 1. Get consolidation group details
       const consolidationGroup = await this.getConsolidationGroup(
@@ -209,36 +230,25 @@ export class ConsolidationEngine {
       );
 
       // 10. Generate Dimensional Balance Sheet
-      console.log("🏦 === STEP 10: GENERATING DIMENSIONAL BALANCE SHEET ===");
-      console.log("   Group ID:", consolidationGroupId);
-      console.log("   Period:", period);
+      log.info({ consolidationGroupId, period }, 'Generating Dimensional Balance Sheet');
 
       let dimensionalBS;
       try {
-        console.log("   → Instantiating DimensionalBSService...");
+        log.debug('Instantiating DimensionalBSService');
         const dimensionalBSService = new DimensionalBSService();
-        console.log("   → Service instantiated, calling generateDimensionalBS...");
 
         const bsResult = await dimensionalBSService.generateDimensionalBS({
           consolidationGroupId,
           periodEnd: period,
         });
 
-        console.log("   → ✅ BS generation completed successfully");
         dimensionalBS = bsResult;
-        loggers.consolidation.info({ consolidationGroupId, period }, "Dimensional BS generated successfully");
+        log.info({ consolidationGroupId, period }, 'Dimensional BS generated successfully');
       } catch (error) {
-        console.error("   → ❌ Failed to generate Dimensional BS:", error);
-        console.error("      Group ID:", consolidationGroupId);
-        console.error("      Period:", period);
-        console.error("      Error details:", error instanceof Error ? error.message : error);
-        console.error("      Stack trace:", error instanceof Error ? error.stack : "No stack trace");
-        loggers.consolidation.warn({ error, consolidationGroupId, period }, "Failed to generate Dimensional BS");
+        log.error({ error, consolidationGroupId, period, errorMessage: error instanceof Error ? error.message : String(error) }, 'Failed to generate Dimensional BS');
         // Don't fail the entire consolidation if BS generation fails
         dimensionalBS = undefined;
       }
-
-      console.log("🏦 === END STEP 10 ===");
 
       const processingTime = Date.now() - startTime;
 
@@ -260,7 +270,7 @@ export class ConsolidationEngine {
         },
       };
     } catch (error) {
-      loggers.consolidation.error({ error, consolidationGroupId, period }, "Consolidation failed");
+      log.error({ error, consolidationGroupId, period }, "Consolidation failed");
       throw new Error(
         `Consolidation failed: ${
           error instanceof Error ? error.message : "Unknown error"
@@ -875,7 +885,7 @@ export class ConsolidationEngine {
     }
 
     // Default fallback (should not happen with valid input)
-    loggers.consolidation.warn({ period }, "Unknown period format, using current date");
+    log.warn({ period }, "Unknown period format, using current date");
     const now = new Date();
     return {
       startDate: now,

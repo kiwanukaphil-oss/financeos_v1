@@ -1,4 +1,16 @@
-// services/gl-processor/parsers/ExcelParser.ts
+/**
+ * ExcelParser
+ *
+ * Responsible for: Parsing Excel files (.xlsx, .xls) into raw row arrays using header-based extraction.
+ * NOT responsible for: Mapping raw rows to GL transaction structures (delegates to FileParser) or validating data (delegates to ValidationEngine).
+ *
+ * Key functions:
+ *   - parseExcel: Reads an Excel file and returns an array of header-keyed row objects from the first worksheet.
+ *
+ * Dependencies: None (internal project)
+ *
+ * Notes: Uses raw: false to get formatted string values (like CSV) instead of raw Date objects, avoiding timezone issues entirely. Only reads the first worksheet.
+ */
 import * as XLSX from "xlsx";
 
 export class ExcelParser {

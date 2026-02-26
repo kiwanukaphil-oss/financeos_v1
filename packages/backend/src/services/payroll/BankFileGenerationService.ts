@@ -1,19 +1,21 @@
-// FILE: packages/backend/src/services/payroll/BankFileGenerationService.ts
 /**
- * BankFileGenerationService - Generates dual bank payment CSV files
+ * BankFileGenerationService
  *
- * CRITICAL SYSTEM - Bank file generation is the LOCK POINT
- * Once files are generated, payroll records become IMMUTABLE
+ * Responsible for: Generating dual bank payment TXT files (primary bank + other banks) and locking payroll as paid
+ * NOT responsible for: Payroll calculations or validation logic (delegated to PayrollService and BankFileValidationService)
  *
- * File Format (CSV):
- * Name,Account Number,Sort Code,Amount,Narration
+ * Key functions:
+ *   - generateBankFiles: Creates primary + other-banks TXT files, line items, and marks records as paid (the lock point)
+ *   - downloadBankFile: Returns file content with SHA256 integrity verification
+ *   - getBankFiles: Lists generated bank files for a company and period
+ *   - markAsUploaded: Marks a bank file as uploaded to the bank portal
  *
- * Two-File Architecture:
- * 1. PRIMARY BANK FILE: Primary bank employees' salaries + ALL employees' savings
- * 2. OTHER BANKS FILE: Other banks' employees' salaries only
+ * Dependencies: config/database (Prisma client), BankConfigurationService, BankFileValidationService
  *
- * Amount Format: Whole numbers in UGX (no decimals, no separators)
- * Example: 9623000 (represents UGX 9,623,000)
+ * Notes: Two-file architecture -- primary bank file contains primary bank salaries + ALL savings;
+ *        other banks file contains only non-primary-bank salaries. Amounts are whole UGX integers.
+ *        File format is comma-delimited TXT (not CSV) to preserve leading zeros in account numbers.
+ *        This is the LOCK POINT -- payroll records become immutable after file generation.
  */
 
 import prisma from '../../config/database';

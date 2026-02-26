@@ -1,16 +1,24 @@
-// services/payroll/EmployeeService.ts
 /**
- * Employee Management Service
+ * EmployeeService
  *
- * Handles all employee-related operations including:
- * - CRUD operations
- * - Contract management
- * - Bulk imports/exports
- * - Contract expiry monitoring
+ * Responsible for: CRUD operations on employees, contract lifecycle management, and workforce statistics
+ * NOT responsible for: Payroll calculations or tax computations (delegated to PayrollService and TaxConfigurationService)
+ *
+ * Key functions:
+ *   - createEmployee: Creates a new employee with validation (unique ID, contractor end-date requirement)
+ *   - listEmployees: Paginated employee listing with search and filters
+ *   - terminateEmployee: Soft-terminates an employee by setting status and termination date
+ *   - getExpiringContracts: Finds contractor contracts expiring within a given window
+ *   - getEmployeeStatsByFunction: Aggregates headcount by expense classification, type, and status
+ *
+ * Dependencies: config/database (Prisma client)
+ *
+ * Notes: deleteEmployee is a soft delete (sets status to inactive). Use hardDeleteEmployee for permanent removal.
+ *        Contract expiry monitoring (updateExpiringContractStatuses) is designed to be called by a scheduled job.
  */
 
 import { Employee, Prisma } from '@prisma/client';
-import prisma from '../../config/prisma';
+import prisma from '../../config/database';
 
 export interface CreateEmployeeData {
   companyId: string;

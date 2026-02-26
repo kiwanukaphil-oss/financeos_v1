@@ -1,6 +1,24 @@
-// FILE: packages/backend/src/services/admin/JurisdictionService.ts
-// Service for managing tax jurisdictions
-
+/**
+ * JurisdictionService
+ *
+ * Responsible for: CRUD operations for tax jurisdictions (countries/regions), including validation,
+ *                  soft deletion with dependency checks, and statistics.
+ * NOT responsible for: Tax calculation logic (handled by tax calculator services) or tax bracket/rate
+ *                      configuration (handled by TaxConfigurationService).
+ *
+ * Key functions:
+ *   - getAllJurisdictions: Retrieves jurisdictions with optional filtering by region, active status, or search term.
+ *   - createJurisdiction: Creates a new jurisdiction with ISO 2-letter code validation and default handling.
+ *   - updateJurisdiction: Updates jurisdiction metadata and manages default jurisdiction exclusivity.
+ *   - deleteJurisdiction: Soft-deletes a jurisdiction after verifying no tax configurations depend on it.
+ *   - getStatistics: Returns aggregate counts by region and active/inactive status.
+ *
+ * Dependencies: config/database (Prisma)
+ *
+ * Notes: Jurisdiction codes must be 2-letter uppercase ISO codes (e.g., UG, KE, RW).
+ *        Only one jurisdiction can be marked as default at a time. Deletion is blocked if tax,
+ *        social security, or withholding tax configurations reference the jurisdiction.
+ */
 import prisma from '../../config/database';
 import { Jurisdiction } from '@prisma/client';
 

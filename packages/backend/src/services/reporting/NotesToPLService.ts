@@ -1,10 +1,23 @@
-// FILE: packages/backend/src/services/reporting/NotesToPLService.ts
-// Notes to the Income Statement (P&L) Service
-// Generates detailed supporting schedules for each P&L category
-// with dynamic notes from actual dimension values and country summary
-
+/**
+ * NotesToPLService
+ *
+ * Responsible for: Generating detailed supporting note schedules for each P&L category with sub-category breakdowns and country summaries
+ * NOT responsible for: P&L totals or dimensional aggregation — delegates to DimensionalPLService for P&L structure
+ *
+ * Key functions:
+ *   - generateNotesToPL: Produces numbered note sections with account-level detail, sub-category breakdowns, and narratives
+ *
+ * Dependencies: DimensionalPLService, MonthlyFXTranslator (translateBalanceMonthly, getYTDPeriods), config/database (Prisma client)
+ *
+ * Notes: Notes are generated dynamically from actual dimension values (not a fixed template). Sub-category
+ *        breakdown uses expenseSubCategory field (PERSONNEL, PROFESSIONAL_FEES, etc.). Includes a country-level
+ *        revenue/expense summary section for multi-entity consolidations.
+ */
 import { DimensionalPLService, DimensionalPLResult } from "./DimensionalPLService";
 import prisma from "../../config/database";
+import { loggers } from '../../utils/logger';
+
+const log = loggers.service;
 import { GlobalExchangeRate } from "@prisma/client";
 import {
   translateBalanceMonthly,
@@ -167,14 +180,7 @@ export class NotesToPLService {
     comparativePeriodEnd?: string;
     includeZeroBalances?: boolean;
   }): Promise<NotesToPLReport> {
-    console.log("\n");
-    console.log("=".repeat(80));
-    console.log("📝 NOTES TO INCOME STATEMENT GENERATION STARTED");
-    console.log("=".repeat(80));
-    console.log(`   Period: ${request.periodEnd}`);
-    console.log(`   Comparative: ${request.comparativePeriodEnd || "Not requested"}`);
-    console.log(`   Consolidation Group: ${request.consolidationGroupId || "N/A"}`);
-    console.log(`   Company: ${request.companyId || "N/A"}`);
+    log.info({ period: request.periodEnd, comparativePeriod: request.comparativePeriodEnd, consolidationGroupId: request.consolidationGroupId, companyId: request.companyId }, 'Notes to Income Statement generation started');
 
     // Get entity name and currency
     let entityName = "";
@@ -227,7 +233,7 @@ export class NotesToPLService {
     }
 
     // Generate the full Dimensional P&L report
-    console.log(`\n   📊 Generating Dimensional P&L report...`);
+    log.debug('Generating Dimensional P&L report for notes');
     const dimensionalPL = await this.dimensionalPLService.generateDimensionalPL({
       consolidationGroupId: request.consolidationGroupId,
       companyId: request.companyId,
@@ -236,7 +242,7 @@ export class NotesToPLService {
     });
 
     // Fetch exchange rates for FX translation
-    console.log(`\n   💱 Fetching exchange rates for FX translation...`);
+    log.debug('Fetching exchange rates for FX translation');
     const currentRates = await this.getExchangeRates(request.periodEnd, currency);
     const comparativeRates = request.comparativePeriodEnd
       ? await this.getExchangeRates(request.comparativePeriodEnd, currency)
@@ -246,7 +252,7 @@ export class NotesToPLService {
     let noteNumber = 1;
 
     // Process REVENUE notes
-    console.log(`\n   📋 Processing Revenue notes...`);
+    log.debug('Processing Revenue notes');
     for (const lineItem of dimensionalPL.revenue.lineItems) {
       if (!request.includeZeroBalances && Math.abs(lineItem.currentAmount) < 0.01) {
         continue;
@@ -277,7 +283,7 @@ export class NotesToPLService {
         variancePercent: lineItem.variancePercent,
       });
 
-      console.log(`      ✅ Note ${noteNumber - 1}: ${lineItem.dimensionValue} (${accounts.length} accounts)`);
+      log.debug({ noteNumber: noteNumber - 1, dimensionValue: lineItem.dimensionValue, accountCount: accounts.length }, 'Revenue note generated');
     }
 
     // Handle unclassified revenue
@@ -306,12 +312,12 @@ export class NotesToPLService {
           comparativeTotal: dimensionalPL.revenue.unclassified.comparativeAmount,
           variance: dimensionalPL.revenue.unclassified.variance,
         });
-        console.log(`      ⚠️  Note ${noteNumber - 1}: Unclassified Revenue (${unclassifiedAccounts.length} accounts)`);
+        log.warn({ noteNumber: noteNumber - 1, accountCount: unclassifiedAccounts.length }, 'Unclassified Revenue note generated');
       }
     }
 
     // Process COST OF REVENUE (COGS) notes
-    console.log(`\n   📋 Processing Cost of Revenue notes...`);
+    log.debug('Processing Cost of Revenue notes');
     for (const lineItem of dimensionalPL.costOfRevenue.lineItems) {
       if (!request.includeZeroBalances && Math.abs(lineItem.currentAmount) < 0.01) {
         continue;
@@ -342,11 +348,11 @@ export class NotesToPLService {
         variancePercent: lineItem.variancePercent,
       });
 
-      console.log(`      ✅ Note ${noteNumber - 1}: ${this.getExpenseFunctionTitle(lineItem.dimensionValue)} (${accounts.length} accounts)`);
+      log.debug({ noteNumber: noteNumber - 1, title: this.getExpenseFunctionTitle(lineItem.dimensionValue), accountCount: accounts.length }, 'COGS note generated');
     }
 
     // Process OPERATING EXPENSES notes
-    console.log(`\n   📋 Processing Operating Expenses notes...`);
+    log.debug('Processing Operating Expenses notes');
     // Expense functions that should have sub-category breakdown
     const subCategoryEnabledFunctions = ["GA", "SM", "RD"];
 
@@ -378,7 +384,7 @@ export class NotesToPLService {
           request.comparativePeriodEnd,
           comparativeRates
         );
-        console.log(`      📊 Sub-category breakdown for ${lineItem.dimensionValue}: ${subCategoryBreakdown.length} sub-categories`);
+        log.debug({ dimensionValue: lineItem.dimensionValue, subCategoryCount: subCategoryBreakdown.length }, 'Sub-category breakdown generated');
       }
 
       notes.push({
@@ -396,7 +402,7 @@ export class NotesToPLService {
         variancePercent: lineItem.variancePercent,
       });
 
-      console.log(`      ✅ Note ${noteNumber - 1}: ${this.getExpenseFunctionTitle(lineItem.dimensionValue)} (${accounts.length} accounts)`);
+      log.debug({ noteNumber: noteNumber - 1, title: this.getExpenseFunctionTitle(lineItem.dimensionValue), accountCount: accounts.length }, 'Operating Expenses note generated');
     }
 
     // Handle unclassified operating expenses
@@ -425,12 +431,12 @@ export class NotesToPLService {
           comparativeTotal: dimensionalPL.operatingExpenses.unclassified.comparativeAmount,
           variance: dimensionalPL.operatingExpenses.unclassified.variance,
         });
-        console.log(`      ⚠️  Note ${noteNumber - 1}: Unclassified Operating Expenses (${unclassifiedAccounts.length} accounts)`);
+        log.warn({ noteNumber: noteNumber - 1, accountCount: unclassifiedAccounts.length }, 'Unclassified Operating Expenses note generated');
       }
     }
 
     // Process NON-OPERATING notes
-    console.log(`\n   📋 Processing Non-Operating notes...`);
+    log.debug('Processing Non-Operating notes');
     for (const lineItem of dimensionalPL.nonOperatingItems.lineItems) {
       if (!request.includeZeroBalances && Math.abs(lineItem.currentAmount) < 0.01) {
         continue;
@@ -461,12 +467,12 @@ export class NotesToPLService {
         variancePercent: lineItem.variancePercent,
       });
 
-      console.log(`      ✅ Note ${noteNumber - 1}: ${this.getExpenseFunctionTitle(lineItem.dimensionValue)} (${accounts.length} accounts)`);
+      log.debug({ noteNumber: noteNumber - 1, title: this.getExpenseFunctionTitle(lineItem.dimensionValue), accountCount: accounts.length }, 'Non-Operating note generated');
     }
 
     // Process TAX note
     if (dimensionalPL.incomeTax && (Math.abs(dimensionalPL.incomeTax.currentAmount) > 0.01 || request.includeZeroBalances)) {
-      console.log(`\n   📋 Processing Tax note...`);
+      log.debug('Processing Tax note');
       const taxAccounts = await this.getAccountsByDimension(
         companies,
         "expenseFunction",
@@ -492,11 +498,11 @@ export class NotesToPLService {
         variancePercent: dimensionalPL.incomeTax.variancePercent,
       });
 
-      console.log(`      ✅ Note ${noteNumber - 1}: Income Tax Expense (${taxAccounts.length} accounts)`);
+      log.debug({ noteNumber: noteNumber - 1, accountCount: taxAccounts.length }, 'Income Tax Expense note generated');
     }
 
     // Generate Company Summary
-    console.log(`\n   🏢 Generating Company Summary...`);
+    log.debug('Generating Company Summary');
     const companySummary = this.generateCompanySummaryFromPL(dimensionalPL, companies);
 
     // Format period descriptions
@@ -517,10 +523,7 @@ export class NotesToPLService {
       generatedAt: new Date().toISOString(),
     };
 
-    console.log("\n");
-    console.log("=".repeat(80));
-    console.log(`✅ NOTES TO P&L GENERATION COMPLETE: ${notes.length} notes generated`);
-    console.log("=".repeat(80));
+    log.info({ noteCount: notes.length }, 'Notes to P&L generation complete');
 
     return report;
   }
@@ -1424,9 +1427,7 @@ export class NotesToPLService {
   ): Promise<GlobalExchangeRate[]> {
     const ytdPeriods = getYTDPeriods(period);
 
-    console.log(
-      `      💱 Fetching exchange rates for YTD periods: ${ytdPeriods.join(", ")}`
-    );
+    log.debug({ ytdPeriods }, 'Fetching exchange rates for YTD periods');
 
     const rates = await prisma.globalExchangeRate.findMany({
       where: {
@@ -1438,7 +1439,7 @@ export class NotesToPLService {
       },
     });
 
-    console.log(`      ✅ Found ${rates.length} exchange rates`);
+    log.debug({ rateCount: rates.length }, 'Exchange rates loaded');
 
     return rates;
   }

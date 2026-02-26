@@ -1,6 +1,23 @@
-// FILE: packages/backend/src/services/CashFlowAdjustmentService.ts
-// Service for managing cash flow statement manual adjustments
-
+/**
+ * CashFlowAdjustmentService
+ *
+ * Responsible for: CRUD operations and approval workflow for manual cash flow statement adjustments
+ *                  (overrides, additions, and reclassifications across Operating/Investing/Financing sections).
+ * NOT responsible for: Generating the cash flow statement itself (handled by CashFlowStatementService)
+ *                      or automatic working capital movement calculations.
+ *
+ * Key functions:
+ *   - createAdjustment: Creates a new manual CFS adjustment with input validation.
+ *   - getAdjustments: Retrieves all adjustments for an entity (company or group) and period.
+ *   - approveAdjustment: Marks an adjustment as approved, preventing further edits.
+ *   - copyAdjustments: Copies adjustments from one period to another (copied entries require re-approval).
+ *   - deleteAdjustment: Deletes an unapproved adjustment.
+ *
+ * Dependencies: config/database (Prisma)
+ *
+ * Notes: Approved adjustments cannot be updated or deleted -- they must be unapproved first.
+ *        Reclassification-type adjustments require a sourceLineItem to be specified.
+ */
 import prisma from "../config/database";
 import { CashFlowAdjustment, Prisma } from "@prisma/client";
 

@@ -1,16 +1,21 @@
-// services/payroll/PAYECalculator.ts
 /**
- * PAYE (Pay As You Earn) Tax Calculator - Configuration-Driven
+ * PAYECalculator
  *
- * Implements progressive tax calculations based on configurable tax rules
- * Supports any progressive tax system by accepting tax brackets as parameters
+ * Responsible for: Computing progressive PAYE (Pay As You Earn) income tax from configurable tax brackets
+ * NOT responsible for: Loading tax configurations from the database (delegated to TaxConfigurationService)
  *
- * Example Tax Brackets (Uganda - UGX per month):
- * - 0 – 235,000: 0%
- * - 235,001 – 335,000: 10% of amount above 235,000
- * - 335,001 – 410,000: 10,000 + 20% of amount above 335,000
- * - 410,001 – 10,000,000: 25,000 + 30% of amount above 410,000
- * - Above 10,000,000: 2,902,000 + 40% of amount above 10,000,000
+ * Key functions:
+ *   - calculatePAYE: Computes tax on chargeable income using progressive bracket lookup
+ *   - calculatePAYEFromGrossSalary: Calculates PAYE from gross salary with optional NSSF inclusion
+ *   - calculateBatchPAYE: Batch-computes PAYE for multiple employees
+ *   - calculateEffectiveTaxRate: Returns the effective tax rate as a percentage of gross salary
+ *   - getDefaultTaxBrackets: Returns hardcoded Uganda PAYE brackets as a fallback
+ *
+ * Dependencies: None (pure calculation module with no external imports)
+ *
+ * Notes: PAYE is calculated on FULL gross salary (not after NSSF deduction) per Uganda tax law.
+ *        Default Uganda brackets are kept for backward compatibility but production should use DB-configured brackets.
+ *        All monetary amounts are rounded to the nearest whole number (UGX).
  */
 
 export interface PAYETaxBracket {

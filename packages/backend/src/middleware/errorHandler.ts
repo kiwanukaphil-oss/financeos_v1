@@ -1,6 +1,20 @@
-// FILE: packages/backend/src/middleware/errorHandler.ts
-// Global error handler middleware for Express
-
+/**
+ * Error Handling Middleware
+ *
+ * Responsible for: Catching all unhandled errors and returning structured JSON responses.
+ * NOT responsible for: Business-logic validation — services throw AppError, this formats the response.
+ *
+ * Key functions:
+ *   - errorHandler: Global Express error handler (registered last in middleware chain).
+ *   - asyncHandler: Wraps async route handlers so rejected promises reach errorHandler.
+ *   - notFoundHandler: Returns 404 for undefined routes.
+ *   - AppError: Custom error class with statusCode, code, and optional details.
+ *
+ * Dependencies: utils/logger
+ *
+ * Notes: Handles ZodError, Prisma errors, MulterError, and AppError with specific formatting.
+ *        In production, generic 500 errors suppress stack traces (ADR-001).
+ */
 import type { NextFunction } from "express";
 import { ZodError } from "zod";
 import { Prisma } from "@prisma/client";

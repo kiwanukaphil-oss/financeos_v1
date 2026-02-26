@@ -1,10 +1,20 @@
-// FILE: packages/backend/src/services/payroll/BankConfigurationService.ts
 /**
- * BankConfigurationService - Manages bank master data and company payment configuration
+ * BankConfigurationService
  *
- * This service handles:
- * - Bank CRUD operations (with sort codes)
- * - Company payment configuration (primary bank, investment account, narration prefixes)
+ * Responsible for: Managing bank master data (sort codes, names) and company payment configuration (primary bank, investment accounts)
+ * NOT responsible for: Bank file generation or payroll processing (delegated to BankFileGenerationService and PayrollService)
+ *
+ * Key functions:
+ *   - getAllBanks: Lists all active banks, optionally filtered by country
+ *   - createBank: Creates a new bank record with unique sort code and name validation
+ *   - upsertCompanyPaymentConfig: Creates or updates company payment settings (primary bank, narration prefixes)
+ *   - validateCompanyPaymentConfig: Checks if all required payment settings are configured and valid
+ *   - deleteBank: Soft-deletes a bank (blocked if employees are assigned to it)
+ *
+ * Dependencies: config/database (Prisma client)
+ *
+ * Notes: Bank deletion is soft (sets isActive=false) and is blocked if any employees reference the bank.
+ *        Company payment config includes investment account details needed for savings file generation.
  */
 
 import prisma from '../../config/database';

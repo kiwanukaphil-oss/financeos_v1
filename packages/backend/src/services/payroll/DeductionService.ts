@@ -1,13 +1,24 @@
-// services/payroll/DeductionService.ts
 /**
- * Deduction Management Service
+ * DeductionService
  *
- * Handles deduction templates and employee-specific deductions
- * Provides "Other Deductions" management for payroll
+ * Responsible for: Managing deduction templates and employee-specific recurring deductions ("Other Deductions" in payroll)
+ * NOT responsible for: Statutory deductions like PAYE, NSSF, or WHT (delegated to PayrollService and TaxConfigurationService)
+ *
+ * Key functions:
+ *   - createTemplate: Creates a company-level deduction template (fixed or percentage-based)
+ *   - assignToEmployee: Links a deduction template to a specific employee with custom amounts and date range
+ *   - calculateOtherDeductions: Computes total other deductions for an employee in a given period
+ *   - bulkAssignToEmployees: Assigns a deduction template to multiple employees at once
+ *   - getDeductionsForPeriod: Returns active deductions applicable to a specific payroll period
+ *
+ * Dependencies: config/database (Prisma client)
+ *
+ * Notes: Deduction templates support both fixed-amount and percentage-of-gross calculation types.
+ *        Deletes are soft (isActive=false) to preserve audit history.
  */
 
 import { DeductionTemplate, EmployeeDeduction } from '@prisma/client';
-import prisma from '../../config/prisma';
+import prisma from '../../config/database';
 
 export interface CreateDeductionTemplateData {
   companyId: string;

@@ -1,12 +1,27 @@
+/**
+ * PeriodCloseService
+ *
+ * Responsible for: Closing and reopening accounting periods for consolidation groups by locking/unlocking
+ *                  all RE and CTA ledger entries for the specified period.
+ * NOT responsible for: Individual ledger entry management (delegated to GroupRELedgerService and
+ *                      GroupCTALedgerService) or validating whether a period is ready to close.
+ *
+ * Key functions:
+ *   - closePeriod: Locks all RE and CTA ledger entries for a period, preventing further modifications.
+ *   - reopenPeriod: Unlocks all RE and CTA ledger entries for a period, allowing edits again.
+ *   - isPeriodClosed: Checks whether any locked entries exist for a given period.
+ *
+ * Dependencies: GroupRELedgerService, GroupCTALedgerService
+ *
+ * Notes: Period close is idempotent -- closing an already-closed period simply returns zero locked entries.
+ *        There is currently no validation (e.g., checking that all subsidiaries have posted data)
+ *        before allowing a period to be closed.
+ */
 import { GroupRELedgerService } from './GroupRELedgerService';
 import { GroupCTALedgerService } from './GroupCTALedgerService';
+import { loggers } from '../utils/logger';
 
-/**
- * Period Close Service
- *
- * Handles closing and reopening of periods for consolidation groups.
- * When a period is closed, all ledger entries (RE and CTA) for that period are locked.
- */
+const log = loggers.consolidation;
 
 export interface ClosePeriodRequest {
   consolidationGroupId: string;
@@ -53,7 +68,7 @@ export class PeriodCloseService {
   async closePeriod(request: ClosePeriodRequest): Promise<PeriodCloseResult> {
     const { consolidationGroupId, period, closedBy } = request;
 
-    console.log(`\n🔒 Closing period ${period} for group ${consolidationGroupId}...`);
+    log.info({ consolidationGroupId, period }, 'Closing period');
 
     // Lock RE ledger entries
     const reLocked = await this.reLedgerService.lockEntriesForPeriod(
@@ -69,9 +84,7 @@ export class PeriodCloseService {
       closedBy
     );
 
-    console.log(`✅ Period ${period} closed successfully`);
-    console.log(`   - RE ledger entries locked: ${reLocked}`);
-    console.log(`   - CTA ledger entries locked: ${ctaLocked}`);
+    log.info({ period, reLocked, ctaLocked }, 'Period closed successfully');
 
     return {
       success: true,
@@ -90,7 +103,7 @@ export class PeriodCloseService {
   async reopenPeriod(request: ReopenPeriodRequest): Promise<PeriodReopenResult> {
     const { consolidationGroupId, period } = request;
 
-    console.log(`\n🔓 Reopening period ${period} for group ${consolidationGroupId}...`);
+    log.info({ consolidationGroupId, period }, 'Reopening period');
 
     // Unlock RE ledger entries
     const reUnlocked = await this.reLedgerService.unlockEntriesForPeriod(
@@ -104,9 +117,7 @@ export class PeriodCloseService {
       period
     );
 
-    console.log(`✅ Period ${period} reopened successfully`);
-    console.log(`   - RE ledger entries unlocked: ${reUnlocked}`);
-    console.log(`   - CTA ledger entries unlocked: ${ctaUnlocked}`);
+    log.info({ period, reUnlocked, ctaUnlocked }, 'Period reopened successfully');
 
     return {
       success: true,

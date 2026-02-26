@@ -1,4 +1,18 @@
-// services/gl-processor/validators/ValidationEngine.ts
+/**
+ * ValidationEngine
+ *
+ * Responsible for: Validating GL transaction rows against required-field rules, date formats, amount ranges, reference constraints, business rules, cross-transaction checks, and trial balance.
+ * NOT responsible for: Parsing files (delegates to FileParser) or persisting data (delegates to UploadBatchManager/GLFileProcessor).
+ *
+ * Key functions:
+ *   - validateTransactions: Runs all validation passes on a set of transactions and returns valid/invalid splits with errors and warnings.
+ *   - validateRequiredFields: Checks that all mandatory fields (date, accountCode, accountName, description, reference) are present.
+ *   - validateTrialBalance: Ensures total debits equal total credits within the company's configured tolerance.
+ *
+ * Dependencies: types/interfaces, utils/DateUtils, utils/AmountUtils
+ *
+ * Notes: Validation rules and error message templates are driven by the active GLUploadTemplate and ValidationErrorType records in the database. The cross-transaction duplicate reference check is currently commented out (see validateCrossTransaction).
+ */
 import { PrismaClient } from "@prisma/client";
 import {
   GLTransactionRow,
@@ -8,6 +22,9 @@ import {
 import { DateUtils } from "../utils/DateUtils";
 import { AmountUtils } from "../utils/AmountUtils";
 import { Company, ValidationErrorType } from "@prisma/client";
+import { loggers } from '../../../utils/logger';
+
+const log = loggers.gl;
 
 export class ValidationEngine {
   constructor(private prisma: PrismaClient) {}
@@ -19,7 +36,7 @@ export class ValidationEngine {
     transactions: GLTransactionRow[],
     companyId: string
   ): Promise<ValidationResult> {
-    console.log(`🔍 Validating ${transactions.length} transactions...`);
+    log.info({ transactionCount: transactions.length }, 'Validating transactions');
 
     const criticalErrors: ValidationError[] = [];
     const warnings: ValidationError[] = [];
@@ -171,9 +188,10 @@ export class ValidationEngine {
       createError
     );
 
-    console.log(
-      `✅ Validation complete: ${validTransactions.length} valid, ${invalidTransactions.length} invalid`
-    );
+    log.info({
+      validCount: validTransactions.length,
+      invalidCount: invalidTransactions.length,
+    }, 'Validation complete');
 
     return {
       validTransactions,

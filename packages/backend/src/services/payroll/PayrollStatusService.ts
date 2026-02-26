@@ -1,16 +1,21 @@
-// FILE: packages/backend/src/services/payroll/PayrollStatusService.ts
 /**
- * PayrollStatusService - Manages payroll status workflow and transitions
+ * PayrollStatusService
  *
- * Status Workflow:
- * draft → processed → approved → paid → [reversed]
+ * Responsible for: Managing payroll record status transitions (draft -> processed -> approved -> paid -> reversed)
+ * NOT responsible for: Payroll calculations or bank file generation (delegated to PayrollService and BankFileService)
  *
- * Rules:
- * - draft: Can be deleted and edited
- * - processed: Can be reversed, but not deleted
- * - approved: Can be reversed with authorization
- * - paid: IMMUTABLE - locked by bank file generation
- * - reversed: Kept for audit trail, never deleted
+ * Key functions:
+ *   - processDraft: Moves a draft record to processed status (ready for review)
+ *   - approve: Approves a processed record and triggers advance repayment recording
+ *   - markAsPaid: Locks a record as paid after bank file generation (immutability point)
+ *   - reverse: Reverses a processed/approved record with audit trail and optional correction draft
+ *   - bulkApprove: Batch-approves all processed records for a period
+ *
+ * Dependencies: config/database (Prisma client), PayrollService (dynamic import for advance repayments)
+ *
+ * Notes: Paid records are IMMUTABLE -- reversal is blocked after bank file generation.
+ *        Status workflow: draft -> processed -> approved -> paid | reversed.
+ *        Advance repayments are recorded at approval time, not at draft creation.
  */
 
 import prisma from '../../config/database';

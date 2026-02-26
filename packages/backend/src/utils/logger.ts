@@ -1,16 +1,21 @@
-// FILE: packages/backend/src/utils/logger.ts
 /**
  * Structured Logging Service
  *
- * Provides consistent, structured logging throughout the application.
- * Uses Pino for high-performance JSON logging.
+ * Responsible for: Providing a single Pino logger and pre-built child loggers for each domain.
+ * NOT responsible for: Deciding *what* to log — callers choose log level and context.
  *
- * Usage:
- *   import logger from '../utils/logger';
- *   logger.info('User logged in', { userId: '123', email: 'user@example.com' });
- *   logger.error('Database connection failed', { error: err.message });
+ * Key functions:
+ *   - default export (logger): Root Pino instance used for top-level logging.
+ *   - createModuleLogger: Factory that creates a child logger tagged with a module name.
+ *   - loggers: Pre-built child loggers (route, service, database, auth, payroll, gl, consolidation).
+ *   - requestLogger: Express middleware that logs every HTTP request on response finish.
+ *   - logError: Convenience helper that formats an Error into structured log output.
+ *
+ * Dependencies: (none — this is a leaf utility)
+ *
+ * Notes: Uses pino-pretty in development; raw JSON in production (ADR-004).
+ *        LOG_LEVEL env var overrides the default (debug in dev, info in prod).
  */
-
 import pino from 'pino';
 
 // Determine log level from environment

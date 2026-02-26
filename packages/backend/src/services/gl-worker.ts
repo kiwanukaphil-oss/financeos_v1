@@ -1,4 +1,21 @@
-// services/gl-worker.ts
+/**
+ * GL Worker
+ *
+ * Responsible for: Running as a background BullMQ worker process that consumes GL file processing jobs
+ *                  from the "gl-processing" queue and delegates to GLFileProcessor.
+ * NOT responsible for: Parsing or validating GL files (delegated to GLFileProcessor) or managing the
+ *                      queue configuration (handled by queue.ts).
+ *
+ * Key functions:
+ *   - (worker callback): Routes jobs by name -- "process-new-upload" for initial processing,
+ *     "resume-after-approval" for resuming after new account approval.
+ *
+ * Dependencies: gl-processor/GLFileProcessor, utils/logger
+ *
+ * Notes: This file is intended to run as a separate Node.js process from the main API server.
+ *        Redis connection is hardcoded to localhost:6379 (should use REDIS_URL in production).
+ *        Job routing uses job.name (not job.type) after a prior bug fix.
+ */
 import { Worker, Job } from "bullmq";
 import IORedis from "ioredis";
 import { GLFileProcessor } from "./gl-processor/GLFileProcessor";

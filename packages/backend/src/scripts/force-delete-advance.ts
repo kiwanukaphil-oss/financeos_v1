@@ -4,7 +4,7 @@
  * WARNING: Use with caution - this permanently deletes the advance
  */
 
-import prisma from '../config/prisma';
+import prisma from '../config/database';
 
 async function forceDeleteAdvance(advanceId: string) {
   const advance = await prisma.salaryAdvance.findUnique({

@@ -1,6 +1,23 @@
-// services/gl-processor/account-management/AccountDetector.ts
+/**
+ * AccountDetector
+ *
+ * Responsible for: Detecting new accounts in GL uploads that do not exist in the chart of accounts, suggesting classifications, and creating approved accounts.
+ * NOT responsible for: Parsing or validating transaction data (delegates to FileParser and ValidationEngine) or managing upload batch state (delegates to UploadBatchManager).
+ *
+ * Key functions:
+ *   - detectNewAccounts: Compares transaction account codes against the existing chart of accounts and returns info about missing accounts.
+ *   - createApprovedAccounts: Bulk-creates new accounts in the database after user approval.
+ *   - suggestAccountClassification: Applies classification rules and first-digit heuristics to suggest account type and normal balance.
+ *
+ * Dependencies: types/interfaces, utils/logger
+ *
+ * Notes: Classification uses database-driven AccountClassificationRule records first (ordered by priority), then falls back to first-digit heuristics (1=Assets, 2=Liabilities, etc.). Account types are normalized to plural forms (e.g., "Asset" -> "Assets").
+ */
 import { PrismaClient } from "@prisma/client";
 import { GLTransactionRow, NewAccountInfo } from "../types/interfaces";
+import { loggers } from '../../../utils/logger';
+
+const log = loggers.gl;
 
 export class AccountDetector {
   constructor(private prisma: PrismaClient) {}
@@ -12,12 +29,11 @@ export class AccountDetector {
     transactions: GLTransactionRow[],
     companyId: string
   ): Promise<NewAccountInfo[]> {
-    console.log(`🔍 Detecting new accounts for company: ${companyId}`);
-    console.log(`📊 Total transactions to analyze: ${transactions.length}`);
+    log.info({ companyId, transactionCount: transactions.length }, 'Detecting new accounts');
 
     // Get unique account codes from transactions
     const accountCodes = [...new Set(transactions.map((t) => t.accountCode))];
-    console.log(`🔢 Unique account codes in file: ${accountCodes.length}`, accountCodes.slice(0, 5));
+    log.info({ uniqueCount: accountCodes.length, sample: accountCodes.slice(0, 5) }, 'Unique account codes in file');
 
     // Check which ones exist in database
     const existingAccounts = await this.prisma.account.findMany({
@@ -27,13 +43,13 @@ export class AccountDetector {
       },
       select: { accountCode: true },
     });
-    console.log(`💾 Existing accounts in database: ${existingAccounts.length}`);
+    log.info({ existingCount: existingAccounts.length }, 'Existing accounts found in database');
 
     const existingCodes = new Set(existingAccounts.map((a) => a.accountCode));
     const newAccountCodes = accountCodes.filter(
       (code) => !existingCodes.has(code)
     );
-    console.log(`🆕 New accounts to create: ${newAccountCodes.length}`, newAccountCodes);
+    log.info({ newCount: newAccountCodes.length, newAccountCodes }, 'New accounts to create');
 
     // Generate new account information
     const newAccountsInfo: NewAccountInfo[] = [];
@@ -72,7 +88,7 @@ export class AccountDetector {
       });
     }
 
-    console.log(`📝 Found ${newAccountsInfo.length} new accounts`);
+    log.info({ newAccountCount: newAccountsInfo.length }, 'New account detection complete');
     return newAccountsInfo;
   }
 
@@ -172,7 +188,7 @@ export class AccountDetector {
     companyId: string,
     createdFromUploadId: string
   ) {
-    console.log(`✍️ Creating ${newAccountsInfo.length} approved accounts...`);
+    log.info({ count: newAccountsInfo.length, companyId }, 'Creating approved accounts');
     const newAccountData = newAccountsInfo.map((account) => ({
       companyId,
       accountCode: account.accountCode,
@@ -188,6 +204,6 @@ export class AccountDetector {
       data: newAccountData,
       skipDuplicates: true,
     });
-    console.log(`✅ Accounts created successfully.`);
+    log.info({ count: newAccountsInfo.length, companyId }, 'Accounts created successfully');
   }
 }

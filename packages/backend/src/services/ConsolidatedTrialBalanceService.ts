@@ -1,4 +1,24 @@
+/**
+ * ConsolidatedTrialBalanceService
+ *
+ * Responsible for: Generating the consolidated trial balance for a multi-company group with FX translation.
+ * NOT responsible for: Running the full consolidation pipeline (orchestrated by consolidationEngine)
+ *                      or posting RE/CTA ledger entries (handled by GroupRELedgerService / GroupCTALedgerService).
+ *
+ * Key functions:
+ *   - generateConsolidatedTB: Builds a consolidated TB across all group companies for a period.
+ *   - getCompanyAccountBalance: Retrieves translated account balances for a single company.
+ *   - applyMonthlyFXTranslation: Applies month-by-month FX translation using closing/average rates.
+ *   - getExchangeRates: Fetches exchange rate records for a given period and base currency.
+ *
+ * Dependencies: config/database (Prisma), reporting/FinancialReportingService, reporting/MonthlyFXTranslator
+ *
+ * Notes: Intercompany accounts are eliminated (zeroed). Retained earnings uses a dedicated consolidated row
+ *        derived from the RE ledger rather than summing individual company RE accounts. Share capital is
+ *        taken from the parent company only.
+ */
 import prisma from "../config/database";
+import { loggers } from "../utils/logger";
 import { FinancialReportingService } from "./reporting/FinancialReportingService";
 import {
   translateBalanceMonthly,
@@ -6,6 +26,8 @@ import {
   type MonthlyBalance,
   type TranslatedBalance,
 } from "./reporting/MonthlyFXTranslator";
+
+const log = loggers.consolidation;
 
 export interface ConsolidatedTBEntry {
   accountCode: string;
@@ -69,9 +91,7 @@ export class ConsolidatedTrialBalanceService {
     period: string
   ): Promise<ConsolidatedTBResult> {
     try {
-      console.log(
-        `📊 Generating Consolidated TB for group ${consolidationGroupId}, period ${period}`
-      );
+      log.info({ consolidationGroupId, period }, 'Generating Consolidated TB');
 
       // 1. Get consolidation group details
       const group = await this.getConsolidationGroup(consolidationGroupId);
@@ -79,9 +99,7 @@ export class ConsolidatedTrialBalanceService {
 
       // 2. Get all active companies in group
       const companies = await this.getGroupCompanies(consolidationGroupId);
-      console.log(
-        `   Found ${companies.length} companies in group`
-      );
+      log.info({ count: companies.length }, 'Found companies in group');
 
       // 3. Identify parent company
       const parentCompany = companies.find(
@@ -95,9 +113,7 @@ export class ConsolidatedTrialBalanceService {
       const allAccountCodes = await this.getAllAccountCodes(
         companies.map((c) => c.id)
       );
-      console.log(
-        `   Found ${allAccountCodes.length} unique account codes across all companies`
-      );
+      log.info({ count: allAccountCodes.length }, 'Found unique account codes across all companies');
 
       // 5. Get exchange rates for the period
       const exchangeRates = await this.getExchangeRates(
@@ -117,17 +133,13 @@ export class ConsolidatedTrialBalanceService {
         const accountInfo = await this.getAccountInfo(accountCode, companies);
 
         if (!accountInfo) {
-          console.warn(
-            `   ⚠️  Account ${accountCode} not found in any company`
-          );
+          log.warn({ accountCode }, 'Account not found in any company');
           continue;
         }
 
         // RULE 1: Check if account is marked as intercompany
         if (accountInfo.isIntercompany) {
-          console.log(
-            `   🔸 ELIMINATED: ${accountCode} ${accountInfo.accountName} (Intercompany account)`
-          );
+          log.info({ accountCode, accountName: accountInfo.accountName }, 'Eliminated intercompany account');
           const icCategory = this.normalizeAccountCategory(
             (accountInfo as any).accountType,
             (accountInfo as any).financialStatementCategory
@@ -155,9 +167,7 @@ export class ConsolidatedTrialBalanceService {
 
         // RULE 2b: Share Capital - only parent company
         if (this.isShareCapitalAccount(accountInfo)) {
-          console.log(
-            `   💰 Share Capital: ${accountCode} - Using PARENT ONLY`
-          );
+          log.info({ accountCode }, 'Share Capital - using parent only');
 
           const parentBalance = await this.getCompanyAccountBalance(
             parentCompany.id,
@@ -276,7 +286,7 @@ export class ConsolidatedTrialBalanceService {
               translatedCredit: translated.credit,
             });
 
-            console.log(`   📊 ${accountCode} ${company.name}: Monthly P&L translation applied (${translated.monthlyDetails.length} months, effective rate: ${translated.exchangeRate.toFixed(6)})`);
+            log.debug({ accountCode, companyName: company.name, months: translated.monthlyDetails.length, effectiveRate: translated.exchangeRate.toFixed(6) }, 'Monthly P&L translation applied');
           } else {
             // For BS accounts or same-currency P&L, use existing single-rate translation
             const balance = await this.getCompanyAccountBalance(
@@ -350,7 +360,7 @@ export class ConsolidatedTrialBalanceService {
       // This prevents double-counting since Revenue/Expenses are already on the TB
 
       // STEP 8: Get Opening Retained Earnings from ledger (NOT monthly accumulated)
-      console.log(`\n   💼 STEP 8: Getting Retained Earnings from ledger...`);
+      log.info('Getting Retained Earnings from ledger');
       const reEntry = await this.getRetainedEarningsFromLedger(
         consolidationGroupId,
         period,
@@ -358,9 +368,9 @@ export class ConsolidatedTrialBalanceService {
       );
       if (reEntry) {
         consolidatedTB.push(reEntry);
-        console.log(`   ✅ RE added to TB: ${reEntry.accountCode} - ${reEntry.accountName}, Balance: ${reEntry.netBalance.toFixed(2)}`);
+        log.info({ accountCode: reEntry.accountCode, accountName: reEntry.accountName, balance: reEntry.netBalance.toFixed(2) }, 'RE added to TB');
       } else {
-        console.log(`   ⚠️  RE entry is NULL - this should never happen!`);
+        log.warn('RE entry is NULL - this should never happen');
       }
 
       // Add calculated Deferred Revenue from credit balance on A/R (10050)
@@ -368,7 +378,7 @@ export class ConsolidatedTrialBalanceService {
       const deferredRevenueEntry = this.computeDeferredRevenueFromAR(consolidatedTB);
       if (deferredRevenueEntry) {
         consolidatedTB.push(deferredRevenueEntry);
-        console.log(`   💰 Added Deferred Revenue: ${deferredRevenueEntry.creditBalance.toFixed(2)}, A/R adjusted to reflect only debit balance`);
+        log.info({ creditBalance: deferredRevenueEntry.creditBalance.toFixed(2) }, 'Added Deferred Revenue, A/R adjusted to reflect only debit balance');
       }
 
       // 7. Filter out zero balance accounts (optional - keep for now but filter in frontend)
@@ -386,14 +396,14 @@ export class ConsolidatedTrialBalanceService {
 
       const zeroBalanceCount = allAccounts.length - nonZeroAccounts.length;
 
-      console.log(`   📊 Total accounts: ${allAccounts.length}, Zero balance: ${zeroBalanceCount}, Non-zero: ${nonZeroAccounts.length}`);
+      log.info({ totalAccounts: allAccounts.length, zeroBalance: zeroBalanceCount, nonZero: nonZeroAccounts.length }, 'Account summary');
 
       // 8. Calculate totals and validate BEFORE adding CTA
       const summary = this.calculateSummary(consolidatedTB, companies.length, eliminatedCount);
       const validation = this.validateTrialBalance(consolidatedTB);
       const imbalance = summary.totalDebits - summary.totalCredits;
 
-      console.log(`   ⚖️  Pre-CTA imbalance: ${imbalance.toFixed(2)} ${consolidationCurrency}`);
+      log.info({ imbalance: imbalance.toFixed(2), consolidationCurrency }, 'Pre-CTA imbalance');
 
       // 9. Get CTA as 2 entries: opening (equity) + movement (OCI)
       const ctaEntries = await this.getCTAFromLedger(
@@ -406,7 +416,7 @@ export class ConsolidatedTrialBalanceService {
       // ALWAYS add both CTA entries (opening + movement, keeps TB balanced)
       consolidatedTB.push(...ctaEntries);
       const totalCTA = ctaEntries.reduce((sum, e) => sum + e.netBalance, 0);
-      console.log(`   💱 Added CTA: Opening ${ctaEntries[0].netBalance.toFixed(2)}, Movement ${ctaEntries[1].netBalance.toFixed(2)}, Total ${totalCTA.toFixed(2)} ${consolidationCurrency}`);
+      log.info({ opening: ctaEntries[0].netBalance.toFixed(2), movement: ctaEntries[1].netBalance.toFixed(2), total: totalCTA.toFixed(2), consolidationCurrency }, 'Added CTA entries');
 
       // 10. Recalculate summary and validation after adding CTA (should now be balanced)
       const finalSummary = this.calculateSummary(consolidatedTB, companies.length, eliminatedCount);
@@ -424,7 +434,7 @@ export class ConsolidatedTrialBalanceService {
         validation: finalValidation,
       };
     } catch (error) {
-      console.error("❌ Consolidated TB generation failed:", error);
+      log.error({ error }, 'Consolidated TB generation failed');
       throw error;
     }
   }
@@ -447,7 +457,7 @@ export class ConsolidatedTrialBalanceService {
     );
 
     if (!arAccount) {
-      console.log(`   ℹ️  Account 10050 (A/R) not found, skipping Deferred Revenue calculation`);
+      log.debug('Account 10050 (A/R) not found, skipping Deferred Revenue calculation');
       return null;
     }
 
@@ -456,12 +466,12 @@ export class ConsolidatedTrialBalanceService {
     const arCreditBalance = arAccount.netBalance < 0 ? Math.abs(arAccount.netBalance) : 0;
 
     if (arCreditBalance < 0.01) {
-      console.log(`   ℹ️  No credit balance on A/R (10050), no Deferred Revenue to recognize`);
+      log.debug('No credit balance on A/R (10050), no Deferred Revenue to recognize');
       return null;
     }
 
-    console.log(`   💰 Found credit balance on A/R (10050): ${arCreditBalance.toFixed(2)}`);
-    console.log(`   💰 Original A/R: Debit ${arAccount.debitBalance.toFixed(2)}, Credit ${arAccount.creditBalance.toFixed(2)}, Net ${arAccount.netBalance.toFixed(2)}`);
+    log.info({ arCreditBalance: arCreditBalance.toFixed(2) }, 'Found credit balance on A/R (10050)');
+    log.debug({ debit: arAccount.debitBalance.toFixed(2), credit: arAccount.creditBalance.toFixed(2), net: arAccount.netBalance.toFixed(2) }, 'Original A/R balances');
 
     // STEP 1: Adjust A/R to remove the credit balance (zero it out)
     // The original A/R has creditBalance > debitBalance (resulting in negative net)
@@ -480,7 +490,7 @@ export class ConsolidatedTrialBalanceService {
     arAccount.creditBalance = adjustedArCredit;
     arAccount.netBalance = adjustedArNet;
 
-    console.log(`   💰 Adjusted A/R: Debit ${adjustedArDebit.toFixed(2)}, Credit ${adjustedArCredit.toFixed(2)}, Net ${adjustedArNet.toFixed(2)}`);
+    log.debug({ debit: adjustedArDebit.toFixed(2), credit: adjustedArCredit.toFixed(2), net: adjustedArNet.toFixed(2) }, 'Adjusted A/R balances');
 
     // STEP 2: Create Deferred Revenue liability entry
     // Deferred Revenue is a liability with credit normal balance
@@ -946,7 +956,7 @@ export class ConsolidatedTrialBalanceService {
         isEliminated: false,
       };
     } catch (e) {
-      console.warn('Failed to compute consolidated retained earnings', e);
+      log.warn({ error: e }, 'Failed to compute consolidated retained earnings');
       return null;
     }
   }
@@ -975,14 +985,11 @@ export class ConsolidatedTrialBalanceService {
   ): ConsolidatedTBEntry | null {
     // If variance is negligible (< 1 cent), no FX reserve needed
     if (Math.abs(variance) < 0.01) {
-      console.log(`   💱 No FX Translation Reserve needed (variance < 0.01)`);
+      log.debug('No FX Translation Reserve needed (variance < 0.01)');
       return null;
     }
 
-    console.log(`\n   💱 Computing FX Translation Reserve:`);
-    console.log(`      Pre-FX Variance: ${variance.toFixed(2)} ${currency}`);
-    console.log(`      Method: Simple plug (Phase 1)`);
-    console.log(`      Future Enhancement: Track opening balances for proper CTA calculation`);
+    log.info({ variance: variance.toFixed(2), currency, method: 'Simple plug (Phase 1)' }, 'Computing FX Translation Reserve');
 
     // The FX Reserve should offset the variance
     // If variance is positive (more debits), we need a credit (negative net balance)
@@ -1025,7 +1032,7 @@ export class ConsolidatedTrialBalanceService {
     // Get all YTD periods (months from Jan to selected period)
     const ytdPeriods = getYTDPeriods(period);
 
-    console.log(`   💱 Fetching exchange rates for YTD periods: ${ytdPeriods.join(', ')}`);
+    log.debug({ ytdPeriods }, 'Fetching exchange rates for YTD periods');
 
     const rates = await prisma.globalExchangeRate.findMany({
       where: {
@@ -1037,7 +1044,7 @@ export class ConsolidatedTrialBalanceService {
       },
     });
 
-    console.log(`   💱 Found ${rates.length} exchange rates for ${ytdPeriods.length} periods`);
+    log.info({ ratesFound: rates.length, periodsCount: ytdPeriods.length }, 'Exchange rates loaded');
 
     return rates;
   }
@@ -1086,9 +1093,7 @@ export class ConsolidatedTrialBalanceService {
     );
 
     if (!rate) {
-      console.warn(
-        `   ⚠️  Missing ${rateType} rate for ${fromCurrency}→${toCurrency} in ${period}, using 1.0`
-      );
+      log.warn({ rateType, fromCurrency, toCurrency, period }, 'Missing exchange rate, using 1.0');
       return {
         debit: balance.debit,
         credit: balance.credit,
@@ -1104,10 +1109,7 @@ export class ConsolidatedTrialBalanceService {
       ? Number(rate.exchangeRate)
       : 1 / Number(rate.exchangeRate);
 
-    // Log the rate being used for transparency
-    console.log(
-      `   📊 Using ${rate.period} ${rateType} rate: ${rate.fromCurrency}→${rate.toCurrency} = ${Number(rate.exchangeRate).toFixed(4)} (effective: ${exchangeRate.toFixed(6)})`
-    );
+    log.debug({ ratePeriod: rate.period, rateType, fromCurrency: rate.fromCurrency, toCurrency: rate.toCurrency, rate: Number(rate.exchangeRate).toFixed(4), effectiveRate: exchangeRate.toFixed(6) }, 'Using exchange rate');
 
     return {
       debit: balance.debit * exchangeRate,
@@ -1331,7 +1333,7 @@ export class ConsolidatedTrialBalanceService {
     }
 
     const netIncome = totalRevenue - totalExpenses;
-    console.log(`   💰 P&L calculated from TB: Revenue ${totalRevenue.toFixed(2)} - Expenses ${totalExpenses.toFixed(2)} = Net Income ${netIncome.toFixed(2)}`);
+    log.info({ revenue: totalRevenue.toFixed(2), expenses: totalExpenses.toFixed(2), netIncome: netIncome.toFixed(2) }, 'P&L calculated from TB');
 
     return netIncome;
   }
@@ -1346,7 +1348,7 @@ export class ConsolidatedTrialBalanceService {
     consolidationCurrency: string,
     plAmount: number
   ): Promise<void> {
-    console.log(`\n   📝 Auto-posting to ledgers for period ${period}...`);
+    log.info({ period }, 'Auto-posting to ledgers');
 
     try {
       // Import services (dynamic to avoid circular dependencies)
@@ -1356,7 +1358,7 @@ export class ConsolidatedTrialBalanceService {
       const reLedger = new GroupRELedgerService();
       const ctaLedger = new GroupCTALedgerService();
 
-      console.log(`      P&L for period: ${plAmount.toFixed(2)} ${consolidationCurrency}`);
+      log.info({ plAmount: plAmount.toFixed(2), consolidationCurrency }, 'P&L for period');
 
       // Auto-post P&L to RE ledger (idempotent)
       await reLedger.postMonthlyPL({
@@ -1381,9 +1383,9 @@ export class ConsolidatedTrialBalanceService {
         createdBy: 'SYSTEM'
       });
 
-      console.log(`   ✅ Auto-posting complete`);
+      log.info('Auto-posting complete');
     } catch (error) {
-      console.error(`   ❌ Auto-posting failed:`, error);
+      log.error({ error }, 'Auto-posting failed');
       // Don't throw - TB can still work without ledgers in transition period
     }
   }
@@ -1442,7 +1444,7 @@ export class ConsolidatedTrialBalanceService {
 
       // Get the fiscal year start period
       const fiscalYearStart = this.getFiscalYearStart(period);
-      console.log(`   📅 Period: ${period}, Fiscal Year Start: ${fiscalYearStart}`);
+      log.debug({ period, fiscalYearStart }, 'RE fiscal year context');
 
       // Get prior period (end of previous fiscal year) for opening balance
       const [year, month] = fiscalYearStart.split('-').map(Number);
@@ -1450,13 +1452,13 @@ export class ConsolidatedTrialBalanceService {
         ? `${year - 1}-12`
         : `${year}-${String(month - 1).padStart(2, '0')}`;
 
-      console.log(`   📅 Looking for RE balance as of: ${priorPeriod} (end of prior fiscal year)`);
+      log.debug({ priorPeriod }, 'Looking for RE balance as of end of prior fiscal year');
 
       // Get debit and credit totals from ledger = totals at end of prior fiscal year
       const { totalDebit, totalCredit } = await reLedger.getDebitCreditTotals(consolidationGroupId, priorPeriod);
       const balance = totalDebit - totalCredit; // Consistent with TB convention: positive=debit, negative=credit
 
-      console.log(`   📒 Opening RE from ledger (as of ${priorPeriod}): Debit ${totalDebit.toFixed(2)}, Credit ${totalCredit.toFixed(2)}, Net ${balance.toFixed(2)} ${consolidationCurrency}`);
+      log.info({ priorPeriod, debit: totalDebit.toFixed(2), credit: totalCredit.toFixed(2), net: balance.toFixed(2), consolidationCurrency }, 'Opening RE from ledger');
 
       return {
         accountCode: '30400',
@@ -1481,8 +1483,8 @@ export class ConsolidatedTrialBalanceService {
         isEliminated: false,
       };
     } catch (error) {
-      console.error(`   ❌ Failed to get RE from ledger:`, error);
-      console.log(`   ⚠️  Returning RE with 0 balance to keep TB balanced`);
+      log.error({ error }, 'Failed to get RE from ledger');
+      log.warn('Returning RE with 0 balance to keep TB balanced');
 
       // Return RE with 0 balance to keep TB balanced
       return {
@@ -1533,7 +1535,7 @@ export class ConsolidatedTrialBalanceService {
         ? `${year - 1}-12`
         : `${year}-${String(month - 1).padStart(2, '0')}`;
 
-      console.log(`   📅 CTA: Period ${period}, Fiscal Year Start ${fiscalYearStart}, Prior Period ${priorPeriod}`);
+      log.debug({ period, fiscalYearStart, priorPeriod }, 'CTA fiscal year context');
 
       // Get opening CTA from end of prior fiscal year
       const { totalDebit, totalCredit } = await ctaLedger.getDebitCreditTotals(consolidationGroupId, priorPeriod);
@@ -1545,7 +1547,7 @@ export class ConsolidatedTrialBalanceService {
       // Calculate period movement
       const ctaMovement = ctaNetBalance - openingCTA;
 
-      console.log(`   📒 CTA: Opening ${openingCTA.toFixed(2)}, Movement ${ctaMovement.toFixed(2)}, Net ${ctaNetBalance.toFixed(2)} ${consolidationCurrency}`);
+      log.info({ opening: openingCTA.toFixed(2), movement: ctaMovement.toFixed(2), net: ctaNetBalance.toFixed(2), consolidationCurrency }, 'CTA breakdown');
 
       // Entry 1: Accumulated Translation Adjustment (Equity) - opening from ledger
       const openingPresented = this.presentBalance('credit', openingCTA);
@@ -1600,8 +1602,8 @@ export class ConsolidatedTrialBalanceService {
       return [openingEntry, movementEntry];
     } catch (error) {
       // NEVER return null - return 2 entries with 0 opening
-      console.error(`   ❌ Failed to get CTA from ledger:`, error);
-      console.log(`   ⚠️  Using 0 opening CTA - movement = ${(-tbImbalance).toFixed(2)}`);
+      log.error({ error }, 'Failed to get CTA from ledger');
+      log.warn({ movement: (-tbImbalance).toFixed(2) }, 'Using 0 opening CTA');
 
       const openingCTA = 0;
       const ctaMovement = -tbImbalance;
@@ -1671,7 +1673,7 @@ export class ConsolidatedTrialBalanceService {
     closedBy: string = 'SYSTEM'
   ): Promise<{success: boolean; message: string; plAmount?: number}> {
     try {
-      console.log(`\n🔒 Year-End Close: Closing P&L to RE for period ${fiscalYearEndPeriod}...`);
+      log.info({ fiscalYearEndPeriod }, 'Year-End Close: Closing P&L to RE');
 
       // Generate TB for the year-end period to get Revenue/Expense accounts
       const tbResult = await this.generateConsolidatedTB(
@@ -1682,7 +1684,7 @@ export class ConsolidatedTrialBalanceService {
       // Calculate annual P&L from TB
       const plAmount = this.calculatePLFromTB(tbResult.trialBalance);
 
-      console.log(`   💰 Annual P&L for fiscal year: ${plAmount.toFixed(2)}`);
+      log.info({ plAmount: plAmount.toFixed(2) }, 'Annual P&L for fiscal year');
 
       // Import RE Ledger Service
       const { GroupRELedgerService } = await import('./GroupRELedgerService');
@@ -1697,7 +1699,7 @@ export class ConsolidatedTrialBalanceService {
         createdBy: closedBy
       });
 
-      console.log(`   ✅ Year-end P&L posted to RE ledger`);
+      log.info('Year-end P&L posted to RE ledger');
 
       return {
         success: true,
@@ -1705,7 +1707,7 @@ export class ConsolidatedTrialBalanceService {
         plAmount
       };
     } catch (error: any) {
-      console.error(`   ❌ Year-end close failed:`, error);
+      log.error({ error }, 'Year-end close failed');
       return {
         success: false,
         message: error.message || 'Year-end close failed'
@@ -1726,7 +1728,7 @@ export class ConsolidatedTrialBalanceService {
     closedBy: string = 'SYSTEM'
   ): Promise<{success: boolean; message: string; ctaAmount?: number}> {
     try {
-      console.log(`\n🔒 Year-End Close: Closing CTA to Ledger for period ${fiscalYearEndPeriod}...`);
+      log.info({ fiscalYearEndPeriod }, 'Year-End Close: Closing CTA to Ledger');
 
       // Generate TB for year-end period
       const tbResult = await this.generateConsolidatedTB(
@@ -1746,7 +1748,7 @@ export class ConsolidatedTrialBalanceService {
       // The movement amount matches "Translation Adjustment - Current Period" in the TB
       const ctaAmount = movementEntry.netBalance;
 
-      console.log(`   💱 CTA Opening: ${openingEntry?.netBalance.toFixed(2) || '0.00'}, Movement (posting): ${ctaAmount.toFixed(2)}`);
+      log.info({ opening: openingEntry?.netBalance.toFixed(2) || '0.00', movement: ctaAmount.toFixed(2) }, 'CTA year-end close amounts');
 
       // Import CTA Ledger Service
       const { GroupCTALedgerService } = await import('./GroupCTALedgerService');
@@ -1767,7 +1769,7 @@ export class ConsolidatedTrialBalanceService {
         createdBy: closedBy
       });
 
-      console.log(`   ✅ Year-end CTA movement posted to ledger`);
+      log.info('Year-end CTA movement posted to ledger');
 
       return {
         success: true,
@@ -1775,7 +1777,7 @@ export class ConsolidatedTrialBalanceService {
         ctaAmount
       };
     } catch (error: any) {
-      console.error(`   ❌ Year-end CTA close failed:`, error);
+      log.error({ error }, 'Year-end CTA close failed');
       return {
         success: false,
         message: error.message || 'Year-end CTA close failed'

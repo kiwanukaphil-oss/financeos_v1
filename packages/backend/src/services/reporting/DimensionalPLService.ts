@@ -1,9 +1,22 @@
-// FILE: packages/backend/src/services/reporting/DimensionalPLService.ts
-// Service for generating Consolidated Dimensional P&L reports
-// Aggregates P&L accounts by dimension tags (expenseFunction and revenueType)
-// with multi-currency consolidation using month-by-month FX translation
-
+/**
+ * DimensionalPLService
+ *
+ * Responsible for: Generating consolidated P&L reports aggregated by dimension tags (expenseFunction, revenueType) with multi-currency FX translation
+ * NOT responsible for: Balance sheet items or retained earnings — those belong to DimensionalBSService and FinancialReportingService
+ *
+ * Key functions:
+ *   - generateDimensionalPL: Produces a full P&L with revenue, COGS, opex, and net income with company breakdowns
+ *   - getUnclassifiedTransactions: Returns P&L transactions missing dimension tags for data quality review
+ *
+ * Dependencies: MonthlyFXTranslator (translateBalanceMonthly, getYTDPeriods), config/database (Prisma client)
+ *
+ * Notes: Uses month-by-month average exchange rates for P&L translation per IAS 21. Supports single month,
+ *        quarter, annual, and custom range period formats. Revenue uses credit-normal; expenses use debit-normal.
+ */
 import prisma from "../../config/database";
+import { loggers } from '../../utils/logger';
+
+const log = loggers.service;
 import { GlobalExchangeRate } from "@prisma/client";
 import {
   translateBalanceMonthly,
@@ -185,11 +198,7 @@ export class DimensionalPLService {
   async generateDimensionalPL(
     request: DimensionalPLRequest
   ): Promise<DimensionalPLResult> {
-    console.log("\n🎯 Generating Dimensional P&L...");
-    console.log(`   Period: ${request.periodEnd}`);
-    if (request.comparativePeriodEnd) {
-      console.log(`   Comparative: ${request.comparativePeriodEnd}`);
-    }
+    log.info({ period: request.periodEnd, comparativePeriod: request.comparativePeriodEnd, consolidationGroupId: request.consolidationGroupId, companyId: request.companyId }, 'Generating Dimensional P&L');
 
     const validation = { errors: [] as string[], warnings: [] as string[] };
 
@@ -240,9 +249,7 @@ export class DimensionalPLService {
         companies.push(member.company);
       }
 
-      console.log(
-        `   📊 Consolidating ${companies.length} companies → ${consolidationCurrency}`
-      );
+      log.info({ companyCount: companies.length, consolidationCurrency }, 'Consolidating companies for P&L');
     } else {
       // Single company report
       const company = await prisma.company.findUnique({
@@ -256,7 +263,7 @@ export class DimensionalPLService {
 
       companies = [company];
       consolidationCurrency = company.functionalCurrency;
-      console.log(`   📊 Company: ${company.name} (${consolidationCurrency})`);
+      log.info({ companyName: company.name, currency: consolidationCurrency }, 'Single company P&L');
     }
 
     // Get exchange rates for both periods
@@ -272,7 +279,7 @@ export class DimensionalPLService {
       : [];
 
     // Generate dimensional P&L for current period
-    console.log("\n   📅 Processing current period...");
+    log.debug('Processing current period for P&L');
     const currentData = await this.aggregateDimensionalData(
       companies,
       request.periodEnd,
@@ -289,7 +296,7 @@ export class DimensionalPLService {
       | undefined;
 
     if (request.comparativePeriodEnd) {
-      console.log("\n   📅 Processing comparative period...");
+      log.debug('Processing comparative period for P&L');
       comparativeData = await this.aggregateDimensionalData(
         companies,
         request.comparativePeriodEnd,
@@ -495,7 +502,7 @@ export class DimensionalPLService {
       : undefined;
 
     // Reconcile with trial balance
-    console.log("\n   🔍 Reconciling with trial balance...");
+    log.debug('Reconciling P&L with trial balance');
     const reconciliation = await this.reconcileWithTrialBalance(
       request.consolidationGroupId || request.companyId!,
       request.periodEnd,
@@ -520,7 +527,7 @@ export class DimensionalPLService {
       );
     }
 
-    console.log("   ✅ Dimensional P&L generation complete\n");
+    log.info('Dimensional P&L generation complete');
 
     return {
       consolidationGroupId: request.consolidationGroupId,
@@ -658,7 +665,7 @@ export class DimensionalPLService {
     const expenseByFunction = new Map<string | null, DimensionalPLLineItem>();
 
     for (const company of companies) {
-      console.log(`      📌 Processing ${company.name}...`);
+      log.debug({ companyName: company.name }, 'Processing company for P&L');
 
       // Get revenue data grouped by revenueType
       const revenueData = await this.getDimensionalBalancesForPeriod(
@@ -858,9 +865,7 @@ export class DimensionalPLService {
     const periodStart = formatDateForQuery(startDate);
     const periodEndDate = formatDateForQuery(endDate);
 
-    console.log(
-      `         🔍 Querying ${dimensionType} for ${accountCategory} accounts...`
-    );
+    log.debug({ dimensionType, accountCategory }, 'Querying dimensional balances');
 
     // Use raw SQL for performance - group by dimension AND month
     const dimensionField =
@@ -917,9 +922,7 @@ export class DimensionalPLService {
       });
     }
 
-    console.log(
-      `         ✅ Found ${dimensionMap.size} distinct ${dimensionType} values`
-    );
+    log.debug({ distinctValues: dimensionMap.size, dimensionType }, 'Dimensional balances loaded');
 
     return dimensionMap;
   }
@@ -934,7 +937,7 @@ export class DimensionalPLService {
     dimensionalExpenses: number,
     isGroup: boolean
   ): Promise<ReconciliationResult> {
-    console.log("      🔍 Fetching trial balance for reconciliation...");
+    log.debug('Fetching trial balance for reconciliation');
 
     let trialBalanceRevenue = 0;
     let trialBalanceExpenses = 0;
@@ -1073,19 +1076,7 @@ export class DimensionalPLService {
     // Consider reconciled if variance < 0.01 (1 cent)
     const isReconciled = revenueVariance < 0.01 && expenseVariance < 0.01;
 
-    console.log(
-      `         TB Revenue: ${trialBalanceRevenue.toFixed(
-        2
-      )} vs Dimensional: ${dimensionalRevenue.toFixed(2)} (variance: ${revenueVariance.toFixed(2)})`
-    );
-    console.log(
-      `         TB Expenses: ${trialBalanceExpenses.toFixed(
-        2
-      )} vs Dimensional: ${dimensionalExpenses.toFixed(2)} (variance: ${expenseVariance.toFixed(2)})`
-    );
-    console.log(
-      `         ${isReconciled ? "✅ Reconciled" : "⚠️ Variance detected"}`
-    );
+    log.info({ trialBalanceRevenue, dimensionalRevenue, revenueVariance, trialBalanceExpenses, dimensionalExpenses, expenseVariance, isReconciled }, 'P&L reconciliation result');
 
     return {
       trialBalanceRevenue,
@@ -1105,9 +1096,7 @@ export class DimensionalPLService {
     request: DimensionalPLRequest,
     category: "Revenue" | "Expense"
   ): Promise<UnclassifiedTransaction[]> {
-    console.log(
-      `\n   🔍 Fetching unclassified ${category.toLowerCase()} transactions...`
-    );
+    log.debug({ category }, 'Fetching unclassified transactions');
 
     let companies: any[] = [];
 
@@ -1182,13 +1171,7 @@ export class DimensionalPLService {
         totalCredit: string;
       }> = await prisma.$queryRawUnsafe(debugQuery);
 
-      console.log(`         🔍 Debug: Dimension values for ${company.name} (${category}):`);
-      for (const row of debugResults) {
-        const debit = parseFloat(row.totalDebit);
-        const credit = parseFloat(row.totalCredit);
-        const net = category === "Expense" ? debit - credit : credit - debit;
-        console.log(`            - ${row.dimension || 'NULL'}: ${row.count} lines, Net: ${net.toFixed(2)}`);
-      }
+      log.debug({ companyName: company.name, category, dimensionValues: debugResults.map(row => ({ dimension: row.dimension || 'NULL', count: row.count, net: (category === "Expense" ? parseFloat(row.totalDebit) - parseFloat(row.totalCredit) : parseFloat(row.totalCredit) - parseFloat(row.totalDebit)) })) }, 'Dimension values debug');
 
       const query = `
         SELECT
@@ -1216,7 +1199,7 @@ export class DimensionalPLService {
         ORDER BY ft."transactionDate", ft.id
       `;
 
-      console.log(`         📝 Query for ${company.name}:`, query);
+      log.debug({ companyName: company.name, query }, 'Unclassified transactions query');
 
       const results: Array<{
         transactionId: string;
@@ -1231,7 +1214,7 @@ export class DimensionalPLService {
         dimensionCheck: string | null;
       }> = await prisma.$queryRawUnsafe(query);
 
-      console.log(`         📊 Found ${results.length} rows for ${company.name}`);
+      log.debug({ rowCount: results.length, companyName: company.name }, 'Unclassified transaction rows found');
 
       for (const row of results) {
         const debit = parseFloat(row.debit);
@@ -1254,9 +1237,7 @@ export class DimensionalPLService {
       }
     }
 
-    console.log(
-      `      ✅ Found ${unclassifiedTransactions.length} unclassified ${category.toLowerCase()} transaction lines`
-    );
+    log.debug({ count: unclassifiedTransactions.length, category }, 'Unclassified transaction lines found');
 
     return unclassifiedTransactions;
   }
@@ -1270,9 +1251,7 @@ export class DimensionalPLService {
   ): Promise<GlobalExchangeRate[]> {
     const ytdPeriods = getYTDPeriods(period);
 
-    console.log(
-      `      💱 Fetching exchange rates for YTD periods: ${ytdPeriods.join(", ")}`
-    );
+    log.debug({ ytdPeriods }, 'Fetching exchange rates for YTD periods');
 
     const rates = await prisma.globalExchangeRate.findMany({
       where: {
@@ -1284,7 +1263,7 @@ export class DimensionalPLService {
       },
     });
 
-    console.log(`      ✅ Found ${rates.length} exchange rates`);
+    log.debug({ rateCount: rates.length }, 'Exchange rates loaded');
 
     return rates;
   }

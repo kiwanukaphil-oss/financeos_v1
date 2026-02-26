@@ -1,4 +1,18 @@
-// src/services/queue.ts
+/**
+ * Queue
+ *
+ * Responsible for: Configuring and exporting the BullMQ queue instance used for asynchronous GL file processing.
+ * NOT responsible for: Processing jobs (handled by gl-worker.ts) or adding jobs to the queue
+ *                      (handled by glUploadRoutes).
+ *
+ * Key functions:
+ *   - glProcessingQueue: The shared BullMQ Queue instance for the "gl-processing" queue.
+ *
+ * Dependencies: (none -- infrastructure module using bullmq and ioredis)
+ *
+ * Notes: Redis connection is hardcoded to localhost:6379. In production, this should be
+ *        configured via environment variables (REDIS_URL).
+ */
 import { Queue } from "bullmq";
 import IORedis from "ioredis";
 import { loggers } from "../utils/logger";

@@ -1,13 +1,27 @@
-// services/payroll/TaxConfigurationService.ts
 /**
- * Tax Configuration Service
+ * TaxConfigurationService
  *
- * Manages tax and social security configurations from the database
- * Provides caching and fallback to defaults when configurations are not available
+ * Responsible for: Loading, caching, and applying tax/NSSF/WHT configurations from the database
+ * NOT responsible for: Running full payroll calculations (delegated to PayrollService which orchestrates this service)
+ *
+ * Key functions:
+ *   - getIncomeTaxConfig: Fetches active PAYE tax brackets for a jurisdiction, with company-specific override support
+ *   - getSocialSecurityConfig: Fetches NSSF/social security rates with min/max contribution caps
+ *   - getWithholdingTaxConfig: Fetches WHT rates for contractor payments with exemption thresholds
+ *   - calculateNSSF: Computes NSSF contribution applying salary cap and min/max rules
+ *   - calculateWHT: Computes withholding tax with exemption threshold logic
+ *
+ * Dependencies: config/database (Prisma client), PAYECalculator, utils/logger
+ *
+ * Notes: All configs are cached for 1 hour (clearCache resets). Falls back to null when no DB config exists,
+ *        allowing callers to apply hardcoded defaults. Company-specific tax overrides take precedence over jurisdiction defaults.
  */
 
-import prisma from '../../config/prisma';
+import prisma from '../../config/database';
 import { PAYETaxBracket } from './PAYECalculator';
+import { loggers } from '../../utils/logger';
+
+const log = loggers.payroll;
 
 // Runtime validator/guard to safely coerce JSON into PAYETaxBracket[]
 function isPAYEBracketArray(val: unknown): val is PAYETaxBracket[] {
@@ -177,7 +191,7 @@ export class TaxConfigurationService {
 
       return configData;
     } catch (error) {
-      console.error('Error loading tax configuration:', error);
+      log.error({ error }, 'Error loading tax configuration');
       return null;
     }
   }
@@ -239,7 +253,7 @@ export class TaxConfigurationService {
 
       return configData;
     } catch (error) {
-      console.error('Error loading social security configuration:', error);
+      log.error({ error }, 'Error loading social security configuration');
       return null;
     }
   }
@@ -294,7 +308,7 @@ export class TaxConfigurationService {
 
       return configData;
     } catch (error) {
-      console.error('Error loading withholding tax configuration:', error);
+      log.error({ error }, 'Error loading withholding tax configuration');
       return null;
     }
   }
@@ -363,7 +377,7 @@ export class TaxConfigurationService {
 
       return jurisdictions.map((j) => j.jurisdiction);
     } catch (error) {
-      console.error('Error loading jurisdictions:', error);
+      log.error({ error }, 'Error loading jurisdictions');
       return [];
     }
   }

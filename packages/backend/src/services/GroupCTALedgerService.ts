@@ -1,12 +1,29 @@
+/**
+ * GroupCTALedgerService
+ *
+ * Responsible for: Managing the Group Cumulative Translation Adjustment (CTA) ledger as a true
+ *                  general ledger with posted debit/credit entries and running balances.
+ * NOT responsible for: Calculating CTA amounts (provided by consolidation pipeline) or period close
+ *                      orchestration (handled by PeriodCloseService).
+ *
+ * Key functions:
+ *   - postMonthlyCTA: Idempotently posts (or updates) a monthly CTA entry, splitting opening retranslation vs. current period CTA.
+ *   - getLedgerEntries: Retrieves all CTA ledger entries for a group, with optional period/type filters.
+ *   - getRunningBalance: Returns the cumulative CTA balance as of a given period.
+ *   - lockEntriesForPeriod: Locks all entries for a period to prevent modification (period close).
+ *   - postManualAdjustment: Posts manual CTA adjustments or corrections.
+ *
+ * Dependencies: config/database (Prisma)
+ *
+ * Notes: CTA balance is the sum of ledger postings, NOT calculated as a BS plug.
+ *        Locked entries cannot be updated or deleted -- the period must be reopened first.
+ *        Running balances are recalculated from the affected period onward when entries are modified.
+ */
 import prisma from '../config/database';
+import { loggers } from '../utils/logger';
 import { Prisma } from '@prisma/client';
 
-/**
- * Group CTA (Cumulative Translation Adjustment) Ledger Service
- *
- * Manages the Group CTA Ledger as a true general ledger with posted entries.
- * CTA = sum of ledger postings (NOT calculated as plug)
- */
+const log = loggers.consolidation;
 
 export interface CTALedgerEntry {
   id: string;
@@ -170,7 +187,7 @@ export class GroupCTALedgerService {
       createdBy
     } = request;
 
-    console.log(`[GroupCTALedger] Posting monthly CTA for ${consolidationGroupId}, period ${period}, amount ${ctaAmount}`);
+    log.info({ consolidationGroupId, period, ctaAmount }, 'Posting monthly CTA');
 
     // Check if entry already exists
     const existing = await prisma.groupCTALedger.findFirst({
@@ -187,7 +204,7 @@ export class GroupCTALedgerService {
         throw new Error(`Period ${period} is closed. Cannot update locked entry.`);
       }
 
-      console.log(`[GroupCTALedger] Updating existing CTA entry for period ${period}`);
+      log.info({ period }, 'Updating existing CTA entry');
 
       // UPDATE existing entry with new CTA amount
       const credit = ctaAmount >= 0 ? ctaAmount : 0;
@@ -220,7 +237,7 @@ export class GroupCTALedgerService {
       };
     } else {
       // CREATE new entry
-      console.log(`[GroupCTALedger] Creating new CTA entry for period ${period}`);
+      log.info({ period }, 'Creating new CTA entry');
 
       const credit = ctaAmount >= 0 ? ctaAmount : 0;
       const debit = ctaAmount < 0 ? Math.abs(ctaAmount) : 0;
@@ -264,7 +281,7 @@ export class GroupCTALedgerService {
   async postOpeningBalance(request: PostOpeningBalanceRequest): Promise<CTALedgerEntry> {
     const { consolidationGroupId, period, amount, createdBy, notes } = request;
 
-    console.log(`[GroupCTALedger] Posting opening balance for ${consolidationGroupId}, period ${period}, amount ${amount}`);
+    log.info({ consolidationGroupId, period, amount }, 'Posting CTA opening balance');
 
     // Check if opening balance already exists
     const existing = await prisma.groupCTALedger.findFirst({
@@ -315,7 +332,7 @@ export class GroupCTALedgerService {
   async postManualAdjustment(request: PostManualAdjustmentRequest): Promise<CTALedgerEntry> {
     const { consolidationGroupId, period, amount, description, createdBy, notes } = request;
 
-    console.log(`[GroupCTALedger] Posting manual adjustment for ${consolidationGroupId}, period ${period}, amount ${amount}`);
+    log.info({ consolidationGroupId, period, amount }, 'Posting CTA manual adjustment');
 
     // Check if period is locked
     const lockedEntries = await prisma.groupCTALedger.findFirst({
@@ -372,7 +389,7 @@ export class GroupCTALedgerService {
     period: string,
     lockedBy: string
   ): Promise<number> {
-    console.log(`[GroupCTALedger] Locking entries for ${consolidationGroupId}, period ${period}`);
+    log.info({ consolidationGroupId, period }, 'Locking CTA ledger entries');
 
     const result = await prisma.groupCTALedger.updateMany({
       where: {
@@ -387,7 +404,7 @@ export class GroupCTALedgerService {
       }
     });
 
-    console.log(`[GroupCTALedger] Locked ${result.count} entries`);
+    log.info({ count: result.count }, 'Locked CTA ledger entries');
     return result.count;
   }
 
@@ -398,7 +415,7 @@ export class GroupCTALedgerService {
     consolidationGroupId: string,
     period: string
   ): Promise<number> {
-    console.log(`[GroupCTALedger] Unlocking entries for ${consolidationGroupId}, period ${period}`);
+    log.info({ consolidationGroupId, period }, 'Unlocking CTA ledger entries');
 
     const result = await prisma.groupCTALedger.updateMany({
       where: {
@@ -413,7 +430,7 @@ export class GroupCTALedgerService {
       }
     });
 
-    console.log(`[GroupCTALedger] Unlocked ${result.count} entries`);
+    log.info({ count: result.count }, 'Unlocked CTA ledger entries');
     return result.count;
   }
 
@@ -435,7 +452,7 @@ export class GroupCTALedgerService {
     consolidationGroupId: string,
     period: string
   ): Promise<number> {
-    console.log(`[GroupCTALedger] DELETING all entries for ${consolidationGroupId}, period ${period}`);
+    log.warn({ consolidationGroupId, period }, 'Deleting all CTA ledger entries for period');
 
     const result = await prisma.groupCTALedger.deleteMany({
       where: {
@@ -445,7 +462,7 @@ export class GroupCTALedgerService {
       }
     });
 
-    console.log(`[GroupCTALedger] Deleted ${result.count} entries`);
+    log.info({ count: result.count }, 'Deleted CTA ledger entries');
     return result.count;
   }
 
@@ -513,7 +530,7 @@ export class GroupCTALedgerService {
       );
     }
 
-    console.log(`[GroupCTALedger] Updated entry ${entryId}`);
+    log.info({ entryId }, 'Updated CTA ledger entry');
 
     return {
       ...updatedEntry,
@@ -553,7 +570,7 @@ export class GroupCTALedgerService {
       existingEntry.period
     );
 
-    console.log(`[GroupCTALedger] Deleted entry ${entryId}`);
+    log.info({ entryId }, 'Deleted CTA ledger entry');
   }
 
   /**
@@ -598,6 +615,6 @@ export class GroupCTALedgerService {
       });
     }
 
-    console.log(`[GroupCTALedger] Recalculated running balances from ${fromPeriod}`);
+    log.info({ fromPeriod }, 'Recalculated CTA running balances');
   }
 }

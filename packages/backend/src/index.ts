@@ -1,16 +1,22 @@
-import app from "./app"; // Import the Express app configuration
-import http from "http";
-import { initializeCleanupService } from "./services/cleanup-service";
-import { testDatabaseConnection } from "./config/database"; // Assuming this is the correct path
-import logger from "./utils/logger";
-
 /**
- * This is the main entry point for the backend application.
- * It orchestrates the startup sequence:
- * 1. Test the database connection.
- * 2. Start the HTTP server.
- * 3. Initialize any background services.
+ * Server Entry Point
+ *
+ * Responsible for: Starting the HTTP server, verifying the DB connection, and launching background services.
+ * NOT responsible for: Route definitions or middleware — see app.ts.
+ *
+ * Key functions:
+ *   - startServer: Async bootstrap that connects DB, listens on PORT, and starts the cleanup cron.
+ *
+ * Dependencies: app, config/database, services/CleanupService, utils/logger
+ *
+ * Notes: Exits with code 1 if the database is unreachable. SIGTERM triggers graceful shutdown.
+ *        The GL Worker runs as a separate process (npm run start:worker).
  */
+import app from "./app";
+import http from "http";
+import { initializeCleanupService } from "./services/CleanupService";
+import { testDatabaseConnection } from "./config/database";
+import logger from "./utils/logger";
 async function startServer() {
   const PORT = process.env.BACKEND_PORT || 3001;
   const server = http.createServer(app);

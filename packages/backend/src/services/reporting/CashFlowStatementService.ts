@@ -1,9 +1,22 @@
-// FILE: packages/backend/src/services/reporting/CashFlowStatementService.ts
-// Cash Flow Statement Service - Indirect Method
-// Generates cash flow statements using the balance movement approach
-// with multi-currency consolidation support
-
+/**
+ * CashFlowStatementService
+ *
+ * Responsible for: Generating cash flow statements using the indirect method with balance movement approach
+ * NOT responsible for: P&L calculation — delegates net income to DimensionalPLService
+ *
+ * Key functions:
+ *   - generateCashFlowStatement: Produces a full CFS with operating, investing, and financing sections
+ *
+ * Dependencies: DimensionalPLService, config/database (Prisma client)
+ *
+ * Notes: Uses balance-movement approach (closing minus opening) rather than transaction tagging for
+ *        most line items. Supports multi-currency consolidation with FX translation. Transaction-level
+ *        CashFlowTag overrides are applied when present to reclassify items between sections.
+ */
 import prisma from "../../config/database";
+import { loggers } from '../../utils/logger';
+
+const log = loggers.service;
 import { GlobalExchangeRate, Company, CashFlowCategory, CashFlowTag } from "@prisma/client";
 import { DimensionalPLService } from "./DimensionalPLService";
 
@@ -149,14 +162,7 @@ export class CashFlowStatementService {
   async generateCashFlowStatement(
     request: CashFlowStatementRequest
   ): Promise<CashFlowStatementResult> {
-    console.log("\n");
-    console.log("=".repeat(80));
-    console.log("💰 CASH FLOW STATEMENT GENERATION STARTED");
-    console.log("=".repeat(80));
-    console.log(`   Period: ${request.periodEnd}`);
-    if (request.comparativePeriodEnd) {
-      console.log(`   Comparative: ${request.comparativePeriodEnd}`);
-    }
+    log.info({ period: request.periodEnd, comparativePeriod: request.comparativePeriodEnd, consolidationGroupId: request.consolidationGroupId, companyId: request.companyId }, 'Cash Flow Statement generation started');
 
     const validation = { errors: [] as string[], warnings: [] as string[] };
 
@@ -203,7 +209,7 @@ export class CashFlowStatementService {
         companies.push(member.company);
       }
 
-      console.log(`   📊 Consolidating ${companies.length} companies → ${consolidationCurrency}`);
+      log.info({ companyCount: companies.length, consolidationCurrency }, 'Consolidating companies for cash flow');
     } else {
       const company = await prisma.company.findUnique({
         where: { id: request.companyId },
@@ -215,23 +221,23 @@ export class CashFlowStatementService {
 
       companies = [company];
       consolidationCurrency = company.functionalCurrency;
-      console.log(`   📊 Company: ${company.name} (${consolidationCurrency})`);
+      log.info({ companyName: company.name, currency: consolidationCurrency }, 'Single company cash flow');
     }
 
     // Calculate period range for P&L and tagged flows (matches selected period)
     const periodRange = this.getPeriodRange(request.periodEnd);
-    console.log(`   📅 Period range for P&L: ${periodRange}`);
+    log.debug({ periodRange }, 'Period range for P&L');
 
     // Determine the prior period for balance movements (month before period starts)
     const priorPeriod = this.getBalancePriorPeriod(request.periodEnd);
-    console.log(`   📅 Prior period for balance movements: ${priorPeriod}`);
+    log.debug({ priorPeriod }, 'Prior period for balance movements');
 
     // Get exchange rates (closing rates for balance sheet items)
     const currentRates = await this.getExchangeRates(resolvedPeriodEnd, consolidationCurrency);
     const priorRates = await this.getExchangeRates(priorPeriod, consolidationCurrency);
 
     // Calculate each section
-    console.log("\n   📈 Calculating Operating Activities...");
+    log.debug('Calculating Operating Activities');
     const operatingActivities = await this.calculateOperatingActivities(
       request,
       companies,
@@ -243,7 +249,7 @@ export class CashFlowStatementService {
       priorRates
     );
 
-    console.log("\n   📉 Calculating Investing Activities...");
+    log.debug('Calculating Investing Activities');
     const investingActivities = await this.calculateInvestingActivities(
       companies,
       priorPeriod,
@@ -254,7 +260,7 @@ export class CashFlowStatementService {
       priorRates
     );
 
-    console.log("\n   🏦 Calculating Financing Activities...");
+    log.debug('Calculating Financing Activities');
     const financingActivities = await this.calculateFinancingActivities(
       companies,
       priorPeriod,
@@ -273,7 +279,7 @@ export class CashFlowStatementService {
     );
 
     if (adjustments.length > 0) {
-      console.log(`\n   📝 Applying ${adjustments.length} manual adjustments...`);
+      log.debug({ adjustmentCount: adjustments.length }, 'Applying manual adjustments');
       this.applyManualAdjustments(
         operatingActivities,
         investingActivities,
@@ -283,7 +289,7 @@ export class CashFlowStatementService {
     }
 
     // Calculate cash reconciliation
-    console.log("\n   💵 Reconciling cash balance...");
+    log.debug('Reconciling cash balance');
     const reconciliation = await this.reconcileCashBalance(
       companies,
       priorPeriod,
@@ -303,7 +309,7 @@ export class CashFlowStatementService {
 
     // Calculate comparative period if provided
     if (request.comparativePeriodEnd) {
-      console.log("\n   📊 Calculating Comparative Period...");
+      log.debug('Calculating Comparative Period');
       await this.calculateComparativePeriod(
         request,
         companies,
@@ -315,8 +321,7 @@ export class CashFlowStatementService {
       );
     }
 
-    console.log("\n   ✅ Cash Flow Statement generation complete");
-    console.log("=".repeat(80));
+    log.info('Cash Flow Statement generation complete');
 
     return {
       consolidationGroupId: request.consolidationGroupId,
@@ -491,8 +496,7 @@ export class CashFlowStatementService {
     const lineItems: CFSLineItem[] = [];
 
     // 1. Get Net Income from P&L using selected period range
-    console.log(`      📊 Getting Net Income for period: ${periodRange}`);
-    console.log(`      📊 Request: consolidationGroupId=${request.consolidationGroupId}, companyId=${request.companyId}`);
+    log.debug({ periodRange, consolidationGroupId: request.consolidationGroupId, companyId: request.companyId }, 'Getting Net Income for period');
     const plResult = await this.plService.generateDimensionalPL({
       consolidationGroupId: request.consolidationGroupId,
       companyId: request.companyId,
@@ -500,9 +504,7 @@ export class CashFlowStatementService {
     });
 
     const netIncome = plResult.netIncome.currentAmount;
-    console.log(`      📊 Net Income from P&L: ${netIncome}`);
-    console.log(`      📊 Total Revenue: ${plResult.revenue.sectionTotal}`);
-    console.log(`      📊 Total Expenses: ${plResult.operatingExpenses.sectionTotal + plResult.costOfRevenue.sectionTotal + plResult.nonOperatingItems.sectionTotal}`);
+    log.debug({ netIncome, totalRevenue: plResult.revenue.sectionTotal, totalExpenses: plResult.operatingExpenses.sectionTotal + plResult.costOfRevenue.sectionTotal + plResult.nonOperatingItems.sectionTotal }, 'P&L figures for cash flow');
     lineItems.push({
       lineItemCode: "CFS_OP_NI",
       lineItemName: "Net Income (Loss)",
@@ -1298,11 +1300,7 @@ export class CashFlowStatementService {
     const variance = finalCalculatedEnding - endingCash;
     const isReconciled = Math.abs(variance) < 0.01;
 
-    console.log(`      Beginning Cash: ${beginningCash.toFixed(2)}`);
-    console.log(`      Net Cash Flow: ${netCashFlow.toFixed(2)}`);
-    console.log(`      FX Effects: ${fxEffectsOnCash.toFixed(2)}`);
-    console.log(`      Ending Cash: ${endingCash.toFixed(2)}`);
-    console.log(`      ${isReconciled ? "✅ Reconciled" : `⚠️ Variance: ${variance.toFixed(2)}`}`);
+    log.info({ beginningCash, netCashFlow, fxEffectsOnCash, endingCash, isReconciled, variance }, 'Cash balance reconciliation');
 
     return {
       netChangeInCash: netCashFlow,
@@ -1413,7 +1411,7 @@ export class CashFlowStatementService {
     }
 
     // No rate found, return unconverted
-    console.warn(`      ⚠️ No exchange rate found for ${fromCurrency}→${toCurrency}`);
+    log.warn({ fromCurrency, toCurrency }, 'No exchange rate found, returning unconverted amount');
     return amount;
   }
 

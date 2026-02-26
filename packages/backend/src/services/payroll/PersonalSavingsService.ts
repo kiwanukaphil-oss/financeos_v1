@@ -1,7 +1,23 @@
-// FILE: packages/backend/src/services/payroll/PersonalSavingsService.ts
-import { PrismaClient } from '@prisma/client';
+/**
+ * PersonalSavingsService
+ *
+ * Responsible for: Managing period-specific personal savings/investment deductions (SACCO, unit trust, etc.)
+ * NOT responsible for: Applying savings as payroll deductions (delegated to PayrollService during record creation)
+ *
+ * Key functions:
+ *   - getDeductionForPeriod: Returns the savings deduction amount for one employee in a specific period
+ *   - bulkUpload: Batch-uploads savings deductions from an external schedule for a given period
+ *   - setDeduction: Creates or updates a single employee's savings deduction for a period
+ *   - clearPeriod: Deletes all deductions for a period to allow re-upload
+ *   - getPeriodSummary: Returns aggregate statistics (count, total, average) for a period
+ *
+ * Dependencies: config/database (Prisma client)
+ *
+ * Notes: Deductions are per-period and per-employee (unique constraint on employeeId+period).
+ *        bulkUpload maps external employeeId codes to internal system IDs.
+ */
 
-const prisma = new PrismaClient();
+import prisma from '../../config/database';
 
 export interface PersonalSavingsDeductionInput {
   employeeId: string;

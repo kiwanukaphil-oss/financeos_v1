@@ -1,11 +1,20 @@
-// services/TemplateService.ts
-import * as XLSX from "xlsx";
-
 /**
- * A service responsible for generating downloadable file templates.
- * Used for GL Upload feature to provide users with an Excel template
- * for uploading general ledger transactions.
+ * TemplateService
+ *
+ * Responsible for: Generating downloadable Excel file templates for data import features.
+ * NOT responsible for: Parsing uploaded files (handled by gl-processor parsers) or validating
+ *                      imported data (handled by ValidationEngine).
+ *
+ * Key functions:
+ *   - generateGLTemplateBuffer: Creates a multi-sheet XLSX workbook with instructions and example GL data.
+ *
+ * Dependencies: (none -- standalone utility using xlsx library)
+ *
+ * Notes: The template includes 14 columns (7 required, 7 optional) with realistic example data.
+ *        Currently only supports GL Upload templates; additional template types can be added as
+ *        static methods on this class.
  */
+import * as XLSX from "xlsx";
 export class TemplateService {
   /**
    * Generates the standard GL Upload Excel template as a buffer.

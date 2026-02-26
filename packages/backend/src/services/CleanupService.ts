@@ -1,10 +1,22 @@
-// services/cleanup-service.ts
+/**
+ * CleanupService
+ *
+ * Responsible for: Scheduled background cleanup of old temporary files from completed or failed GL upload batches.
+ * NOT responsible for: Deleting upload batch database records or managing active uploads (handled by UploadBatchManager).
+ *
+ * Key functions:
+ *   - initializeCleanupService: Starts a daily cron job to delete stale temp files.
+ *   - cleanupOldTempFiles: Finds and removes files older than the retention period.
+ *
+ * Dependencies: config/database (Prisma), utils/logger
+ *
+ * Notes: Runs daily at 03:00 Africa/Kampala. Only deletes files within the uploads/temp/ directory
+ *        as a safety measure. Retention period is 7 days.
+ */
 import cron from "node-cron";
 import fs from "fs";
-import { PrismaClient } from "@prisma/client";
+import prisma from '../config/database';
 import { loggers } from "../utils/logger";
-
-const prisma = new PrismaClient();
 const cleanupLogger = loggers.service.child({ service: 'cleanup' });
 
 const TEMP_FILE_RETENTION_DAYS = 7;

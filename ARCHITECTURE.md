@@ -65,13 +65,13 @@ FinanceOS is a multi-company financial management and consolidation platform bui
 
 | Module | File Path | Responsibility | Dependencies |
 |--------|-----------|----------------|--------------|
-| Server Startup | `packages/backend/src/index.ts` | HTTP server creation, DB connection test, graceful shutdown | app.ts, database.ts, cleanup-service.ts |
+| Server Startup | `packages/backend/src/index.ts` | HTTP server creation, DB connection test, graceful shutdown | app.ts, database.ts, CleanupService.ts |
 | App Configuration | `packages/backend/src/app.ts` | Express middleware chain, route mounting, error handling | All route files, auth middleware, logger |
 | Auth Middleware | `packages/backend/src/middleware/auth.ts` | JWT token validation, role-based authorization, dev bypass | jsonwebtoken |
 | Error Handler | `packages/backend/src/middleware/errorHandler.ts` | Global error catching, structured error responses, 404 handling | logger |
 | Validation Middleware | `packages/backend/src/middleware/validate.ts` | Zod schema validation for request bodies | zod |
 | Auth Routes | `packages/backend/src/routes/authRoutes.ts` | User registration, login, password change, profile retrieval | auth middleware, Prisma, bcryptjs |
-| Company Routes | `packages/backend/src/routes/company.ts` | Company CRUD, consolidation groups, subsidiaries, exchange rates, accounts, report generation | ConsolidatedTrialBalanceService, GroupCOAService, consolidationEngine, reporting services |
+| Company Routes | `packages/backend/src/routes/companyRoutes.ts` | Company CRUD, consolidation groups, subsidiaries, exchange rates, accounts, report generation | ConsolidatedTrialBalanceService, GroupCOAService, consolidationEngine, reporting services |
 | GL Upload Routes | `packages/backend/src/routes/glUploadRoutes.ts` | File upload processing, validation, new account approval, batch management | GLFileProcessor, multer |
 | Journal Entry Routes | `packages/backend/src/routes/journalEntryRoutes.ts` | Manual journal entries, approval workflows, reversals, attachments | DocumentNumberingService, Prisma |
 | Payroll Routes | `packages/backend/src/routes/payrollRoutes.ts` | Employee management, payroll processing, bank files, advances, savings | PayrollService, EmployeeService, BankFileGenerationService, all payroll services |
@@ -93,7 +93,7 @@ FinanceOS is a multi-company financial management and consolidation platform bui
 | Cash Flow Adjustment Service | `packages/backend/src/services/CashFlowAdjustmentService.ts` | Calculate cash flow statement adjustments from working capital movements | Prisma |
 | Period Close Service | `packages/backend/src/services/PeriodCloseService.ts` | Close accounting periods with validation checks | Prisma |
 | Template Service | `packages/backend/src/services/TemplateService.ts` | Financial statement template management utilities | Prisma |
-| Cleanup Service | `packages/backend/src/services/cleanup-service.ts` | Background cleanup of orphaned records and temp files | node-cron, Prisma |
+| Cleanup Service | `packages/backend/src/services/CleanupService.ts` | Background cleanup of orphaned records and temp files | node-cron, Prisma |
 | GL Worker | `packages/backend/src/services/gl-worker.ts` | BullMQ worker for async GL file processing | bullmq, GLFileProcessor |
 | Queue | `packages/backend/src/services/queue.ts` | BullMQ queue configuration and connection | bullmq, ioredis |
 | GL File Processor | `packages/backend/src/services/gl-processor/GLFileProcessor.ts` | Orchestrate GL import: parse → validate → detect accounts → post | Parsers, ValidationEngine, AccountDetector, UploadBatchManager |
@@ -206,6 +206,7 @@ FinanceOS is a multi-company financial management and consolidation platform bui
 | `typescript` (dev) | TypeScript compiler | Active (dev tool) |
 | `ts-node` (dev) | TypeScript execution for development | Active (dev tool) |
 | `nodemon` (dev) | File watcher for hot reload during development | Active (dev tool) |
+| `vitest` (dev) | Test runner for characterization tests | Active (dev tool) |
 
 ### Frontend Dependencies
 

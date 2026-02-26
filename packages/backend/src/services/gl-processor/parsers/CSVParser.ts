@@ -1,4 +1,16 @@
-// services/gl-processor/parsers/CSVParser.ts
+/**
+ * CSVParser
+ *
+ * Responsible for: Parsing CSV files into raw row arrays using header-based extraction.
+ * NOT responsible for: Mapping raw rows to GL transaction structures (delegates to FileParser) or validating data (delegates to ValidationEngine).
+ *
+ * Key functions:
+ *   - parseCSV: Reads a CSV file from disk and returns an array of header-keyed row objects.
+ *
+ * Dependencies: None (internal project)
+ *
+ * Notes: Supports multiple delimiters (comma, tab, pipe, semicolon) via auto-detection. Dynamic typing is enabled, so numeric strings are automatically converted to numbers.
+ */
 import * as Papa from "papaparse";
 import fs from "fs";
 

@@ -1,5 +1,29 @@
+/**
+ * GroupCOAService
+ *
+ * Responsible for: Managing the consolidated Chart of Accounts for a consolidation group, including
+ *                  syncing accounts from member companies and propagating classification tags back to them.
+ * NOT responsible for: Individual company COA management (handled by company routes) or financial reporting
+ *                      (handled by reporting services).
+ *
+ * Key functions:
+ *   - getGroupCOA: Retrieves all active accounts in a group's consolidated COA.
+ *   - syncGroupCOAFromMembers: Discovers and imports new accounts from subsidiary COAs into the group COA.
+ *   - propagateTagsToMembers: Pushes BS/CFS/expense classification tags from group COA to member company accounts.
+ *   - createGroupCOAAccount: Manually adds a new account to the group COA.
+ *   - updateGroupCOAAccount: Updates classification or metadata on a group COA account.
+ *
+ * Dependencies: config/database (Prisma)
+ *
+ * Notes: Account types are normalized to canonical plural forms (e.g., "Asset" -> "Assets").
+ *        The eliminateIntercompany flag is aggregated across all companies -- if any company marks
+ *        an account as intercompany, the group COA inherits that flag.
+ */
 import prisma from "../config/database";
+import { loggers } from "../utils/logger";
 import { CashFlowCategory, ExpenseSubCategory } from "@prisma/client";
+
+const log = loggers.consolidation;
 
 export interface GroupCOAAccount {
   id: string;
@@ -104,7 +128,7 @@ export class GroupCOAService {
         createdBy: account.createdBy || undefined,
       }));
     } catch (error) {
-      console.error("❌ Error fetching Group COA:", error);
+      log.error({ error }, 'Error fetching Group COA');
       throw error;
     }
   }
@@ -117,7 +141,7 @@ export class GroupCOAService {
     consolidationGroupId: string
   ): Promise<SyncCOAResult> {
     try {
-      console.log(`📊 Syncing Group COA for group ${consolidationGroupId}`);
+      log.info({ consolidationGroupId }, 'Syncing Group COA');
 
       // Get the consolidation group to access parent company
       const group = await prisma.consolidationGroup.findUnique({
@@ -149,7 +173,7 @@ export class GroupCOAService {
       // Remove duplicates (in case parent is also explicitly a member)
       const uniqueCompanyIds = [...new Set(companyIds)];
 
-      console.log(`   Found ${members.length} explicit members + 1 parent = ${uniqueCompanyIds.length} total companies`);
+      log.info({ explicitMembers: members.length, totalCompanies: uniqueCompanyIds.length }, 'Found member companies');
 
       // Get ALL accounts across member companies (not distinct - we need to aggregate isIntercompany)
       const allCompanyAccounts = await prisma.account.findMany({
@@ -184,14 +208,12 @@ export class GroupCOAService {
 
       const companyAccounts = Array.from(accountCodeMap.values());
 
-      console.log(
-        `   Found ${companyAccounts.length} unique account codes across companies (from ${allCompanyAccounts.length} total accounts)`
-      );
+      log.info({ uniqueAccountCodes: companyAccounts.length, totalAccounts: allCompanyAccounts.length }, 'Found account codes across companies');
 
       // Log intercompany accounts found
       const icAccounts = companyAccounts.filter(a => a.isIntercompanyAny);
       if (icAccounts.length > 0) {
-        console.log(`   📌 Found ${icAccounts.length} accounts marked as intercompany: ${icAccounts.map(a => a.account.accountCode).join(', ')}`);
+        log.info({ count: icAccounts.length, accountCodes: icAccounts.map(a => a.account.accountCode) }, 'Found intercompany accounts');
       }
 
       // Get existing Group COA accounts
@@ -239,9 +261,7 @@ export class GroupCOAService {
               },
             });
             newAccounts++;
-            console.log(
-              `   ✅ Added new account: ${companyAccount.accountCode} - ${companyAccount.accountName}${isIntercompanyAny ? ' [INTERCOMPANY]' : ''}`
-            );
+            log.info({ accountCode: companyAccount.accountCode, accountName: companyAccount.accountName, isIntercompany: isIntercompanyAny }, 'Added new account');
           } else {
             // Existing account - update if name or intercompany status changed
             const existingAccount = existingGroupAccounts.find(
@@ -264,9 +284,7 @@ export class GroupCOAService {
                   },
                 });
                 updatedAccounts++;
-                console.log(
-                  `   🔄 Updated account: ${companyAccount.accountCode}${intercompanyChanged ? ' [INTERCOMPANY STATUS CHANGED]' : ''}`
-                );
+                log.info({ accountCode: companyAccount.accountCode, intercompanyChanged }, 'Updated account');
               }
             }
           }
@@ -275,11 +293,11 @@ export class GroupCOAService {
             error instanceof Error ? error.message : "Unknown error"
           }`;
           errors.push(errorMsg);
-          console.error(`   ❌ ${errorMsg}`);
+          log.error({ errorMsg }, 'Failed to sync account');
         }
       }
 
-      console.log(`   ✅ Sync complete: ${newAccounts} new, ${updatedAccounts} updated`);
+      log.info({ newAccounts, updatedAccounts }, 'Sync complete');
 
       return {
         success: errors.length === 0,
@@ -289,7 +307,7 @@ export class GroupCOAService {
         errors,
       };
     } catch (error) {
-      console.error("❌ Group COA sync failed:", error);
+      log.error({ error }, 'Group COA sync failed');
       throw error;
     }
   }
@@ -334,7 +352,7 @@ export class GroupCOAService {
 
       return this.mapToGroupCOAAccount(account);
     } catch (error) {
-      console.error("❌ Error creating Group COA account:", error);
+      log.error({ error }, 'Error creating Group COA account');
       throw error;
     }
   }
@@ -385,7 +403,7 @@ export class GroupCOAService {
 
       return this.mapToGroupCOAAccount(account);
     } catch (error) {
-      console.error("❌ Error updating Group COA account:", error);
+      log.error({ error }, 'Error updating Group COA account');
       throw error;
     }
   }
@@ -400,7 +418,7 @@ export class GroupCOAService {
         data: { isActive: false },
       });
     } catch (error) {
-      console.error("❌ Error deleting Group COA account:", error);
+      log.error({ error }, 'Error deleting Group COA account');
       throw error;
     }
   }
@@ -466,7 +484,7 @@ export class GroupCOAService {
         parentOnlyAccounts,
       };
     } catch (error) {
-      console.error("❌ Error getting Group COA stats:", error);
+      log.error({ error }, 'Error getting Group COA stats');
       throw error;
     }
   }
@@ -520,7 +538,7 @@ export class GroupCOAService {
    * Matches accounts by accountCode and overwrites tags
    */
   async propagateTagsToMembers(consolidationGroupId: string): Promise<PropagationResult> {
-    console.log(`🔄 Propagating tags from Group COA ${consolidationGroupId} to member companies...`);
+    log.info({ consolidationGroupId }, 'Propagating tags from Group COA to member companies');
 
     try {
       // 1. Get the consolidation group with members
@@ -541,7 +559,7 @@ export class GroupCOAService {
 
       // 2. Build list of all companies (parent + members)
       const companies = [group.parentCompany, ...group.members.map(m => m.company)];
-      console.log(`   📋 Found ${companies.length} companies (1 parent + ${group.members.length} members)`);
+      log.info({ totalCompanies: companies.length, members: group.members.length }, 'Found companies for tag propagation');
 
       // 3. Get all Group COA accounts
       const groupAccounts = await prisma.consolidatedChartOfAccounts.findMany({
@@ -550,7 +568,7 @@ export class GroupCOAService {
           isActive: true
         }
       });
-      console.log(`   📋 Found ${groupAccounts.length} Group COA accounts to propagate`);
+      log.info({ count: groupAccounts.length }, 'Found Group COA accounts to propagate');
 
       const results: PropagationResult = {
         totalAccounts: groupAccounts.length,
@@ -601,11 +619,11 @@ export class GroupCOAService {
         }
       }
 
-      console.log(`   ✅ Propagation complete: ${results.accountsUpdated} accounts updated, ${results.accountsSkipped} skipped, ${results.errors.length} errors`);
+      log.info({ accountsUpdated: results.accountsUpdated, accountsSkipped: results.accountsSkipped, errors: results.errors.length }, 'Propagation complete');
 
       return results;
     } catch (error) {
-      console.error("❌ Error propagating tags:", error);
+      log.error({ error }, 'Error propagating tags');
       throw error;
     }
   }

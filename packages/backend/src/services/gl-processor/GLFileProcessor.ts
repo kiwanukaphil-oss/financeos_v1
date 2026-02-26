@@ -1,5 +1,19 @@
-// services/gl-processor/GLFileProcessor.ts
-import { PrismaClient } from "@prisma/client";
+/**
+ * GLFileProcessor
+ *
+ * Responsible for: Orchestrating the end-to-end GL file upload pipeline — parsing, validation, account detection, and database persistence.
+ * NOT responsible for: Parsing file formats (delegates to FileParser), validating individual rows (delegates to ValidationEngine), or managing batch records (delegates to UploadBatchManager).
+ *
+ * Key functions:
+ *   - processGLFile: Main entry point — parses, validates, detects new accounts, and finalizes a GL upload.
+ *   - resumeGLFileProcessing: Resumes processing after new accounts have been approved by the user.
+ *   - finalizeProcessing: Saves validated transactions to the database and updates the batch record with results.
+ *
+ * Dependencies: FileParser, ValidationEngine, AccountDetector, UploadBatchManager, DateUtils, config/database
+ *
+ * Notes: Processing pauses automatically when new accounts are detected, requiring user approval before resuming. Batched DB writes (500 journal entries per batch) prevent memory issues on large files.
+ */
+import prisma from '../../config/database';
 import { FileParser } from "./parsers/FileParser";
 import { ValidationEngine } from "./validators/ValidationEngine";
 import { AccountDetector } from "./account-management/AccountDetector";
@@ -14,7 +28,6 @@ import { InputJsonValue } from "@prisma/client/runtime/library"; // Needed for J
 import { DateUtils } from "./utils/DateUtils";
 import { loggers } from "../../utils/logger";
 
-const prisma = new PrismaClient();
 const glLogger = loggers.gl.child({ component: 'processor' });
 
 export class GLFileProcessor {

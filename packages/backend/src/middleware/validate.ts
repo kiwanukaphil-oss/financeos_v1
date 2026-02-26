@@ -1,6 +1,19 @@
-// FILE: packages/backend/src/middleware/validate.ts
-// Zod validation middleware for Express routes
-
+/**
+ * Zod Validation Middleware
+ *
+ * Responsible for: Validating request body, query, and params against Zod schemas.
+ * NOT responsible for: Business-rule validation — that belongs in services.
+ *
+ * Key functions:
+ *   - validateBody: Middleware factory that parses req.body with a Zod schema.
+ *   - validateQuery: Middleware factory that parses req.query with a Zod schema.
+ *   - validateParams: Middleware factory that parses req.params with a Zod schema.
+ *   - validate: Standalone utility for manual schema validation outside middleware.
+ *
+ * Dependencies: (none — pure Zod utilities)
+ *
+ * Notes: Returns ADR-005 compliant { success: false, error: { code, message, details } }.
+ */
 import type { NextFunction } from "express";
 import { ZodSchema, ZodError } from "zod";
 
