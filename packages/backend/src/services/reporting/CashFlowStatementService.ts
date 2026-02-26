@@ -9,15 +9,15 @@
  *
  * Dependencies: DimensionalPLService, config/database (Prisma client)
  *
- * Notes: Uses balance-movement approach (closing minus opening) rather than transaction tagging for
- *        most line items. Supports multi-currency consolidation with FX translation. Transaction-level
- *        CashFlowTag overrides are applied when present to reclassify items between sections.
+ * Notes: Operating activities use balance-movement approach (closing minus opening) for working capital.
+ *        Investing and financing activities rely strictly on transaction-level CashFlowTag tagging —
+ *        no balance movement fallbacks. Supports multi-currency consolidation with FX translation.
  */
 import prisma from "../../config/database";
 import { loggers } from '../../utils/logger';
 
 const log = loggers.service;
-import { GlobalExchangeRate, Company, CashFlowCategory, CashFlowTag } from "@prisma/client";
+import { GlobalExchangeRate, Company, CashFlowTag } from "@prisma/client";
 import { DimensionalPLService } from "./DimensionalPLService";
 
 /**
@@ -126,21 +126,6 @@ const WORKING_CAPITAL_CATEGORIES: Record<string, { lineItem: string; signConvent
   "Tax Payable": { lineItem: "Increase/(Decrease) in Tax Payable", signConvention: "normal" },
   "Other Current Liabilities": { lineItem: "Increase/(Decrease) in Other Current Liabilities", signConvention: "normal" },
   "Other Current Assets": { lineItem: "(Increase)/Decrease in Other Current Assets", signConvention: "inverse" },
-};
-
-const INVESTING_CATEGORIES: Record<string, string> = {
-  "Property, Plant and Equipment": "Purchases of Property, Plant and Equipment",
-  "Long-term Investments": "Investment in Associates/Subsidiaries",
-  "Goodwill": "Acquisition of Subsidiaries",
-  "Other Non-Current Assets": "Other Investing Activities",
-};
-
-const FINANCING_CATEGORIES: Record<string, string> = {
-  "Short-term Borrowings": "Proceeds/(Repayment) of Short-term Debt",
-  "Long-term Debt": "Proceeds/(Repayment) of Long-term Debt",
-  "Current Portion of Long-term Debt": "Repayment of Current Portion of Long-term Debt",
-  "Share Capital": "Proceeds from Issuance of Equity",
-  "Long-term Provisions": "Movement in Long-term Provisions",
 };
 
 const CASH_CATEGORIES = ["Cash and Cash Equivalents"];
@@ -304,6 +289,18 @@ export class CashFlowStatementService {
     if (!reconciliation.isReconciled) {
       validation.warnings.push(
         `Cash balance variance of ${Math.abs(reconciliation.variance).toFixed(2)} ${consolidationCurrency} detected`
+      );
+    }
+
+    // Warn if no transactions have been tagged in this period, since investing and
+    // financing activities are strictly tag-driven
+    const { periodStart: pStart, periodEnd: pEnd } = this.parsePeriodToDates(periodRange);
+    const hasAnyTags = await this.hasTaggedTransactions(companies, pStart, pEnd);
+    if (!hasAnyTags) {
+      validation.warnings.push(
+        "No cash flow tags found for this period. Investing and financing activities rely on " +
+        "transaction-level tags (e.g., LOAN_DRAWDOWN, PPE_PURCHASE). Use the bulk editor to " +
+        "tag relevant transactions."
       );
     }
 
@@ -612,22 +609,23 @@ export class CashFlowStatementService {
 
   /**
    * Calculate Investing Activities
-   * Priority 1: Explicitly tagged transactions (cashFlowTag)
-   * Priority 2: Balance movements by balanceSheetCategory (fallback)
+   * Uses only explicitly tagged transactions (cashFlowTag). No balance movement fallbacks.
+   * Users must tag relevant transactions (PPE_PURCHASE, PPE_DISPOSAL, etc.) for these
+   * to appear on the statement.
    */
   private async calculateInvestingActivities(
     companies: Company[],
-    priorPeriod: string,
-    currentPeriod: string,
+    _priorPeriod: string,
+    _currentPeriod: string,
     periodRange: string,
     consolidationCurrency: string,
     currentRates: GlobalExchangeRate[],
-    priorRates: GlobalExchangeRate[]
+    _priorRates: GlobalExchangeRate[]
   ): Promise<CFSSection> {
     const lineItems: CFSLineItem[] = [];
     const { periodStart, periodEnd } = this.parsePeriodToDates(periodRange);
 
-    // PRIORITY 1: Get explicitly tagged investing cash flows
+    // Get explicitly tagged investing cash flows
     const taggedFlows = await this.getTaggedCashFlows(
       companies,
       ["PPE_PURCHASE", "PPE_DISPOSAL", "INVESTMENT_IN_ASSOCIATE", "OTHER_INVESTING"] as CashFlowTag[],
@@ -637,19 +635,12 @@ export class CashFlowStatementService {
       currentRates
     );
 
-    // Track if we have PPE-related tags
-    const hasPPETags = (taggedFlows.PPE_PURCHASE && taggedFlows.PPE_PURCHASE !== 0) ||
-                       (taggedFlows.PPE_DISPOSAL && taggedFlows.PPE_DISPOSAL !== 0);
-
-    // Track if we have investment-related tags
-    const hasInvestmentTags = taggedFlows.INVESTMENT_IN_ASSOCIATE && taggedFlows.INVESTMENT_IN_ASSOCIATE !== 0;
-
     // Add tagged PPE purchases (cash outflow = negative)
     if (taggedFlows.PPE_PURCHASE && taggedFlows.PPE_PURCHASE !== 0) {
       lineItems.push({
         lineItemCode: "CFS_INV_PPE_PURCHASE",
         lineItemName: "Purchases of Property, Plant & Equipment",
-        currentAmount: -Math.abs(taggedFlows.PPE_PURCHASE), // Outflow
+        currentAmount: -Math.abs(taggedFlows.PPE_PURCHASE),
         companyBreakdown: [],
         isExplicitlyTagged: true,
       });
@@ -660,7 +651,7 @@ export class CashFlowStatementService {
       lineItems.push({
         lineItemCode: "CFS_INV_PPE_DISPOSAL",
         lineItemName: "Proceeds from Disposal of PPE",
-        currentAmount: Math.abs(taggedFlows.PPE_DISPOSAL), // Inflow
+        currentAmount: Math.abs(taggedFlows.PPE_DISPOSAL),
         companyBreakdown: [],
         isExplicitlyTagged: true,
       });
@@ -671,48 +662,10 @@ export class CashFlowStatementService {
       lineItems.push({
         lineItemCode: "CFS_INV_ASSOCIATE",
         lineItemName: "Investment in Associates",
-        currentAmount: -Math.abs(taggedFlows.INVESTMENT_IN_ASSOCIATE), // Outflow
+        currentAmount: -Math.abs(taggedFlows.INVESTMENT_IN_ASSOCIATE),
         companyBreakdown: [],
         isExplicitlyTagged: true,
       });
-    }
-
-    // PRIORITY 2 (FALLBACK): Use balance movements for categories without tags
-    for (const [category, lineItemName] of Object.entries(INVESTING_CATEGORIES)) {
-      // Skip PPE category if we have explicit PPE tags
-      if (hasPPETags && category === "Property, Plant and Equipment") {
-        continue;
-      }
-
-      // Skip Long-term Investments category if we have explicit investment tags
-      if (hasInvestmentTags && category === "Long-term Investments") {
-        continue;
-      }
-
-      const movement = await this.getBalanceMovementByCategory(
-        companies,
-        category,
-        priorPeriod,
-        currentPeriod,
-        consolidationCurrency,
-        currentRates,
-        priorRates
-      );
-
-      if (movement.totalMovement !== 0) {
-        // For investing assets, increase = cash outflow (negative)
-        const cashImpact = -movement.totalMovement;
-
-        // Mark as estimated if no explicit tags exist for investing activities
-        const hasAnyInvestingTags = hasPPETags || hasInvestmentTags;
-        lineItems.push({
-          lineItemCode: `CFS_INV_${category.replace(/\s+/g, "_").toUpperCase()}`,
-          lineItemName: hasAnyInvestingTags ? lineItemName : `${lineItemName} (est.)`,
-          currentAmount: cashImpact,
-          companyBreakdown: movement.breakdown,
-          isExplicitlyTagged: false,
-        });
-      }
     }
 
     // Add other investing if tagged
@@ -738,23 +691,23 @@ export class CashFlowStatementService {
 
   /**
    * Calculate Financing Activities
-   * Priority 1: Explicitly tagged transactions (cashFlowTag)
-   * Priority 2: Accrual fallback for interest paid (Interest Expense - Δ(Accrued Interest))
-   * Priority 3: Balance movements by balanceSheetCategory (fallback)
+   * Uses only explicitly tagged transactions (cashFlowTag). No balance movement fallbacks.
+   * Users must tag relevant transactions (LOAN_DRAWDOWN, LOAN_REPAYMENT, INTEREST_PAID, etc.)
+   * for these to appear on the statement.
    */
   private async calculateFinancingActivities(
     companies: Company[],
-    priorPeriod: string,
-    currentPeriod: string,
-    periodRange: string, // Selected period range for interest paid calculation
+    _priorPeriod: string,
+    _currentPeriod: string,
+    periodRange: string,
     consolidationCurrency: string,
     currentRates: GlobalExchangeRate[],
-    priorRates: GlobalExchangeRate[]
+    _priorRates: GlobalExchangeRate[]
   ): Promise<CFSSection> {
     const lineItems: CFSLineItem[] = [];
     const { periodStart, periodEnd } = this.parsePeriodToDates(periodRange);
 
-    // PRIORITY 1: Get explicitly tagged financing cash flows
+    // Get explicitly tagged financing cash flows
     const taggedFlows = await this.getTaggedCashFlows(
       companies,
       [
@@ -771,13 +724,6 @@ export class CashFlowStatementService {
       consolidationCurrency,
       currentRates
     );
-
-    // Track which categories have tags
-    const hasLoanTags = (taggedFlows.LOAN_DRAWDOWN && taggedFlows.LOAN_DRAWDOWN !== 0) ||
-                        (taggedFlows.LOAN_REPAYMENT && taggedFlows.LOAN_REPAYMENT !== 0);
-    const hasEquityTags = (taggedFlows.EQUITY_ISSUANCE && taggedFlows.EQUITY_ISSUANCE !== 0) ||
-                          (taggedFlows.EQUITY_BUYBACK && taggedFlows.EQUITY_BUYBACK !== 0);
-    const hasInterestTag = taggedFlows.INTEREST_PAID && taggedFlows.INTEREST_PAID !== 0;
 
     // Loan Drawdowns (inflow)
     if (taggedFlows.LOAN_DRAWDOWN && taggedFlows.LOAN_DRAWDOWN !== 0) {
@@ -801,65 +747,15 @@ export class CashFlowStatementService {
       });
     }
 
-    // Interest Paid (explicitly tagged or fallback)
-    if (hasInterestTag) {
-      // PRIORITY 1: Use explicitly tagged interest payments
+    // Interest Paid (tagged only — no fallback)
+    if (taggedFlows.INTEREST_PAID && taggedFlows.INTEREST_PAID !== 0) {
       lineItems.push({
         lineItemCode: "CFS_FIN_INTEREST_PAID",
         lineItemName: "Interest Paid",
-        currentAmount: -Math.abs(taggedFlows.INTEREST_PAID!),
+        currentAmount: -Math.abs(taggedFlows.INTEREST_PAID),
         companyBreakdown: [],
         isExplicitlyTagged: true,
       });
-    } else {
-      // PRIORITY 2 (FALLBACK): Calculate Interest Paid = Interest Expense - Δ(Accrued Interest)
-      const interestPaid = await this.calculateInterestPaidFallback(
-        companies,
-        periodRange,
-        priorPeriod,
-        currentPeriod,
-        consolidationCurrency,
-        currentRates,
-        priorRates
-      );
-
-      if (interestPaid !== 0) {
-        lineItems.push({
-          lineItemCode: "CFS_FIN_INTEREST_PAID",
-          lineItemName: "Interest Paid (est.)", // Mark as estimated
-          currentAmount: interestPaid,
-          companyBreakdown: [],
-          isExplicitlyTagged: false,
-        });
-      }
-    }
-
-    // PRIORITY 3 (FALLBACK): Debt balance movements for untagged loan accounts
-    if (!hasLoanTags) {
-      for (const [category, lineItemName] of Object.entries(FINANCING_CATEGORIES)) {
-        // Skip Share Capital here - handled separately below
-        if (category === "Share Capital") continue;
-
-        const movement = await this.getBalanceMovementByCategory(
-          companies,
-          category,
-          priorPeriod,
-          currentPeriod,
-          consolidationCurrency,
-          currentRates,
-          priorRates
-        );
-
-        if (movement.totalMovement !== 0) {
-          lineItems.push({
-            lineItemCode: `CFS_FIN_${category.replace(/\s+/g, "_").toUpperCase()}`,
-            lineItemName: `${lineItemName} (est.)`, // Mark as estimated
-            currentAmount: movement.totalMovement,
-            companyBreakdown: movement.breakdown,
-            isExplicitlyTagged: false,
-          });
-        }
-      }
     }
 
     // Equity Issuance
@@ -882,34 +778,6 @@ export class CashFlowStatementService {
         companyBreakdown: [],
         isExplicitlyTagged: true,
       });
-    }
-
-    // FALLBACK: Use balanceSheetCategory = "Share Capital" balance movement if no equity tags
-    if (!hasEquityTags) {
-      const shareCapitalMovement = await this.getBalanceMovementByCategory(
-        companies,
-        "Share Capital",
-        priorPeriod,
-        currentPeriod,
-        consolidationCurrency,
-        currentRates,
-        priorRates
-      );
-
-      if (shareCapitalMovement.totalMovement !== 0) {
-        // Positive movement = issuance (inflow), Negative movement = buyback (outflow)
-        const lineItemName = shareCapitalMovement.totalMovement > 0
-          ? "Proceeds from Issuance of Equity (est.)"
-          : "Share Buyback (est.)";
-
-        lineItems.push({
-          lineItemCode: "CFS_FIN_SHARE_CAPITAL",
-          lineItemName,
-          currentAmount: shareCapitalMovement.totalMovement,
-          companyBreakdown: shareCapitalMovement.breakdown,
-          isExplicitlyTagged: false,
-        });
-      }
     }
 
     // Dividends Paid
@@ -945,7 +813,9 @@ export class CashFlowStatementService {
   }
 
   /**
-   * Get balance movement for a specific balanceSheetCategory
+   * Get balance movement for a specific balanceSheetCategory.
+   * Computes (closing balance - opening balance) for each company and translates to
+   * consolidation currency. Used by operating activities for working capital changes.
    */
   private async getBalanceMovementByCategory(
     companies: Company[],
@@ -1100,32 +970,8 @@ export class CashFlowStatementService {
   }
 
   /**
-   * Get expense movement for interest paid (cash basis approximation)
-   */
-  private async getExpenseByFunctionMovement(
-    companies: Company[],
-    period: string,
-    expenseFunction: string,
-    consolidationCurrency: string,
-    exchangeRates: GlobalExchangeRate[]
-  ): Promise<number> {
-    // For simplicity, assume interest paid ≈ interest expense
-    // In practice, this might need adjustment for accrued interest changes
-    const expense = await this.getExpenseByFunction(
-      companies,
-      period,
-      expenseFunction,
-      consolidationCurrency,
-      exchangeRates
-    );
-
-    // Interest paid is a cash outflow (negative)
-    return -Math.abs(expense);
-  }
-
-  /**
    * Get cash flow amounts from explicitly tagged transactions (cashFlowTag field)
-   * This takes priority over balance movement calculations for investing/financing activities
+   * Used by investing and financing activities to retrieve tagged cash flows
    */
   private async getTaggedCashFlows(
     companies: Company[],
@@ -1179,67 +1025,34 @@ export class CashFlowStatementService {
   }
 
   /**
-   * Calculate Interest Paid using fallback logic:
-   * Interest Paid = Interest Expense - Δ(Accrued Interest Liabilities)
+   * Check if any transactions in the period have a cashFlowTag set.
+   * Used to warn users when no tagging has been done, since investing and
+   * financing activities depend entirely on explicit tags.
    */
-  private async calculateInterestPaidFallback(
+  private async hasTaggedTransactions(
     companies: Company[],
-    periodRange: string,
-    priorPeriod: string,
-    currentPeriod: string,
-    consolidationCurrency: string,
-    currentRates: GlobalExchangeRate[],
-    priorRates: GlobalExchangeRate[]
-  ): Promise<number> {
-    // Get interest expense from P&L
-    const interestExpense = await this.getExpenseByFunction(
-      companies,
-      periodRange,
-      "INT",
-      consolidationCurrency,
-      currentRates
-    );
-
-    // Get change in accrued interest (accounts with "interest" in name under Accrued Liabilities)
-    let accruedInterestChange = 0;
+    periodStart: string,
+    periodEnd: string
+  ): Promise<boolean> {
     for (const company of companies) {
-      const result: Array<{ priorBalance: string; currentBalance: string }> = await prisma.$queryRaw`
-        SELECT
-          COALESCE(SUM(
-            CASE WHEN ft."transactionDate" <= ${this.getLastDayOfMonth(priorPeriod)} THEN
-              COALESCE(tl."creditAmountFunctional", 0) - COALESCE(tl."debitAmountFunctional", 0)
-            ELSE 0 END
-          ), 0)::TEXT as "priorBalance",
-          COALESCE(SUM(
-            CASE WHEN ft."transactionDate" <= ${this.getLastDayOfMonth(currentPeriod)} THEN
-              COALESCE(tl."creditAmountFunctional", 0) - COALESCE(tl."debitAmountFunctional", 0)
-            ELSE 0 END
-          ), 0)::TEXT as "currentBalance"
-        FROM accounts a
-        LEFT JOIN transaction_lines tl ON tl."accountId" = a.id
-        LEFT JOIN financial_transactions ft ON tl."transactionId" = ft.id
-          AND ft."isPosted" = true
-          AND ft."status" = 'POSTED'
-        WHERE a."companyId" = ${company.id}
-          AND a."balanceSheetCategory" = 'Accrued Liabilities'
-          AND a."accountName" ILIKE '%interest%'
-          AND a."isIntercompany" = false
+      const result: Array<{ exists: boolean }> = await prisma.$queryRaw`
+        SELECT EXISTS (
+          SELECT 1
+          FROM transaction_lines tl
+          JOIN financial_transactions ft ON tl."transactionId" = ft.id
+          WHERE ft."companyId" = ${company.id}
+            AND ft."transactionDate" >= ${periodStart}
+            AND ft."transactionDate" <= ${periodEnd}
+            AND ft."isPosted" = true
+            AND ft."status" = 'POSTED'
+            AND tl."cashFlowTag" IS NOT NULL
+        ) AS exists
       `;
-
-      if (result[0]) {
-        const change = parseFloat(result[0].currentBalance || "0") - parseFloat(result[0].priorBalance || "0");
-        accruedInterestChange += this.translateAmount(
-          change,
-          company.functionalCurrency,
-          consolidationCurrency,
-          currentRates
-        );
+      if (result[0]?.exists) {
+        return true;
       }
     }
-
-    // Interest Paid = Interest Expense - Δ(Accrued Interest)
-    const interestPaid = Math.abs(interestExpense) - accruedInterestChange;
-    return -interestPaid; // Negative = cash outflow
+    return false;
   }
 
   /**

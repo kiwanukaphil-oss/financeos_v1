@@ -1,7 +1,7 @@
 // FILE: packages/frontend/src/components/financial-statements/tabs/CashFlowTab.tsx
 // Cash Flow Statement Tab - Indirect Method
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   TrendingUp,
   TrendingDown,
@@ -14,6 +14,7 @@ import {
   Plus,
   DollarSign,
   FileText,
+  X,
 } from "lucide-react";
 import { API_URL, getAuthHeaders } from "../../../services/api";
 import { formatCurrency } from "../../../utils/currencyUtils";
@@ -115,6 +116,10 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
 }) => {
   const [expandedLineItems, setExpandedLineItems] = useState<Set<string>>(new Set());
   const [showPDFPreview, setShowPDFPreview] = useState(false);
+  const [warningsDismissed, setWarningsDismissed] = useState(false);
+
+  // Reset dismissed state when a new report is generated
+  useEffect(() => setWarningsDismissed(false), [cashFlowState.report]);
 
   const getPriorYearPeriod = (period: string): string => {
     // Month: 2025-03 → 2024-03
@@ -771,12 +776,12 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
         </div>
       )}
 
-      {/* Validation Warnings */}
-      {cashFlowState.report?.validation.warnings.length > 0 && (
+      {/* Validation Warnings (dismissible) */}
+      {!warningsDismissed && cashFlowState.report?.validation.warnings.length > 0 && (
         <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
           <div className="flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 text-yellow-600 flex-shrink-0 mt-0.5" />
-            <div>
+            <div className="flex-1">
               <p className="text-yellow-800 font-medium">Warnings</p>
               <ul className="text-yellow-700 text-sm mt-1 list-disc list-inside">
                 {cashFlowState.report.validation.warnings.map((warning, i) => (
@@ -784,6 +789,13 @@ const CashFlowTab: React.FC<CashFlowTabProps> = ({
                 ))}
               </ul>
             </div>
+            <button
+              onClick={() => setWarningsDismissed(true)}
+              className="text-yellow-600 hover:text-yellow-800 flex-shrink-0"
+              title="Dismiss warnings"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
       )}
