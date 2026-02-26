@@ -262,6 +262,9 @@ enum ExpenseFunction {
   DEPR // Depreciation & Amortization
   TAX // Income Tax
   OTHER // Other / Miscellaneous
+  SBC // Stock-Based Compensation (non-cash equity expense)
+  IMPAIR // Impairment charges (goodwill, PPE, intangibles)
+  DISPOSAL // Loss/Gain on disposal of assets
 }
 
 enum CashFlowCategory {

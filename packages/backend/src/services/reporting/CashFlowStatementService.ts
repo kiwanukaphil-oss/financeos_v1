@@ -128,6 +128,28 @@ const WORKING_CAPITAL_CATEGORIES: Record<string, { lineItem: string; signConvent
   "Other Current Assets": { lineItem: "(Increase)/Decrease in Other Current Assets", signConvention: "inverse" },
 };
 
+/**
+ * Non-cash expense functions to add back in operating activities.
+ * Each entry maps an ExpenseFunction to its CFS line item name.
+ * Only functions with non-zero totals in the period will appear.
+ *
+ * signConvention:
+ *   "always_positive" — always show as positive add-back (expenses like DEPR, SBC)
+ *   "preserve_sign"   — keep the raw sign (DISPOSAL: loss=positive add-back, gain=negative subtraction)
+ */
+const NON_CASH_ADDBACKS: Array<{
+  expenseFunction: string;
+  lineItemCode: string;
+  lineItemName: string;
+  signConvention: "always_positive" | "preserve_sign";
+}> = [
+  { expenseFunction: "DEPR",     lineItemCode: "CFS_OP_DEPR",     lineItemName: "Depreciation and Amortization",     signConvention: "always_positive" },
+  { expenseFunction: "INT",      lineItemCode: "CFS_OP_INT",      lineItemName: "Interest Expense",                  signConvention: "always_positive" },
+  { expenseFunction: "SBC",      lineItemCode: "CFS_OP_SBC",      lineItemName: "Stock-Based Compensation",          signConvention: "always_positive" },
+  { expenseFunction: "IMPAIR",   lineItemCode: "CFS_OP_IMPAIR",   lineItemName: "Impairment Charges",                signConvention: "always_positive" },
+  { expenseFunction: "DISPOSAL", lineItemCode: "CFS_OP_DISPOSAL", lineItemName: "Loss/(Gain) on Disposal of Assets", signConvention: "preserve_sign" },
+];
+
 const CASH_CATEGORIES = ["Cash and Cash Equivalents"];
 
 /**
@@ -518,43 +540,34 @@ export class CashFlowStatementService {
       isHeader: true,
     });
 
-    // 3. Add back Depreciation & Amortization
-    const depreciation = await this.getExpenseByFunction(
-      companies,
-      periodRange, // Use selected period range
-      "DEPR",
-      consolidationCurrency,
-      currentRates
-    );
-    if (depreciation !== 0) {
-      lineItems.push({
-        lineItemCode: "CFS_OP_DEPR",
-        lineItemName: "Depreciation and Amortization",
-        currentAmount: Math.abs(depreciation), // Show as positive (add-back)
-        companyBreakdown: [],
-        indent: 1,
-      });
+    // 3. Add back non-cash expenses (items that reduced net income but had no cash impact,
+    // or whose cash impact belongs in investing/financing activities)
+    for (const addback of NON_CASH_ADDBACKS) {
+      const amount = await this.getExpenseByFunction(
+        companies,
+        periodRange,
+        addback.expenseFunction,
+        consolidationCurrency,
+        currentRates
+      );
+      if (amount !== 0) {
+        // "always_positive": expense is always an add-back (DEPR, SBC, IMPAIR, INT)
+        // "preserve_sign": loss (positive) is added back, gain (negative) is subtracted (DISPOSAL)
+        const cashImpact = addback.signConvention === "always_positive"
+          ? Math.abs(amount)
+          : amount;
+
+        lineItems.push({
+          lineItemCode: addback.lineItemCode,
+          lineItemName: addback.lineItemName,
+          currentAmount: cashImpact,
+          companyBreakdown: [],
+          indent: 1,
+        });
+      }
     }
 
-    // 4. Add back Interest Expense (if it will be shown in financing as interest paid)
-    const interestExpense = await this.getExpenseByFunction(
-      companies,
-      periodRange, // Use selected period range
-      "INT",
-      consolidationCurrency,
-      currentRates
-    );
-    if (interestExpense !== 0) {
-      lineItems.push({
-        lineItemCode: "CFS_OP_INT",
-        lineItemName: "Interest Expense",
-        currentAmount: Math.abs(interestExpense), // Show as positive (add-back)
-        companyBreakdown: [],
-        indent: 1,
-      });
-    }
-
-    // 5. Working Capital Changes header
+    // 4. Working Capital Changes header
     lineItems.push({
       lineItemCode: "CFS_OP_WC_HEADER",
       lineItemName: "Changes in operating assets and liabilities:",
@@ -563,7 +576,7 @@ export class CashFlowStatementService {
       isHeader: true,
     });
 
-    // 6. Calculate working capital changes
+    // 5. Calculate working capital changes
     for (const [category, config] of Object.entries(WORKING_CAPITAL_CATEGORIES)) {
       const movement = await this.getBalanceMovementByCategory(
         companies,
