@@ -29,6 +29,7 @@ import bulkEditorRoutes from "./routes/bulkEditorRoutes";
 import fsTemplateRoutes from "./routes/fsTemplateRoutes";
 import dimensionRoutes from "./routes/dimensionRoutes";
 import groupLedgerRoutes from "./routes/groupLedgerRoutes";
+import companyLedgerRoutes from "./routes/companyLedgerRoutes";
 import { authenticateToken } from "./middleware/auth";
 import logger, { requestLogger } from "./utils/logger";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
@@ -145,6 +146,9 @@ app.use("/api/fs-templates", devAuthBypass, fsTemplateRoutes);
 
 // Group Ledger routes (RE and CTA ledgers)
 app.use("/api/group-ledger", devAuthBypass, groupLedgerRoutes);
+
+// Company Ledger routes (RE ledger for individual companies)
+app.use("/api/company-ledger", devAuthBypass, companyLedgerRoutes);
 
 // ============================================================================
 // ERROR HANDLING (Must be registered last)

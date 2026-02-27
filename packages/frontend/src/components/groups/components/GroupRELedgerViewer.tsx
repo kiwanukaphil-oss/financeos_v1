@@ -44,6 +44,9 @@ interface GroupRELedgerViewerProps {
   consolidationCurrency: string;
   onOpeningBalanceClick?: () => void;
   onManualEntryClick?: () => void;
+  /** Scope: 'group' uses group-ledger API, 'company' uses company-ledger API */
+  entityType?: 'group' | 'company';
+  entityId?: string;
 }
 
 export const GroupRELedgerViewer: React.FC<GroupRELedgerViewerProps> = ({
@@ -52,7 +55,12 @@ export const GroupRELedgerViewer: React.FC<GroupRELedgerViewerProps> = ({
   consolidationCurrency,
   onOpeningBalanceClick,
   onManualEntryClick,
+  entityType = 'group',
+  entityId,
 }) => {
+  const apiBase = entityType === 'company' ? 'company-ledger' : 'group-ledger';
+  const resolvedEntityId = entityId || groupId;
+
   const [entries, setEntries] = useState<RELedgerEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +74,7 @@ export const GroupRELedgerViewer: React.FC<GroupRELedgerViewerProps> = ({
 
   useEffect(() => {
     fetchLedgerEntries();
-  }, [groupId, periodStart, periodEnd, postingTypeFilter]);
+  }, [resolvedEntityId, periodStart, periodEnd, postingTypeFilter]);
 
   const fetchLedgerEntries = async () => {
     setLoading(true);
@@ -80,7 +88,7 @@ export const GroupRELedgerViewer: React.FC<GroupRELedgerViewerProps> = ({
         params.append("postingType", postingTypeFilter);
 
       const response = await fetch(
-        `${API_URL}/api/group-ledger/re/${groupId}?${params.toString()}`,
+        `${API_URL}/api/${apiBase}/re/${resolvedEntityId}?${params.toString()}`,
         { headers: getAuthHeaders() }
       );
 
@@ -464,6 +472,7 @@ export const GroupRELedgerViewer: React.FC<GroupRELedgerViewerProps> = ({
           entry={editingEntry}
           consolidationCurrency={consolidationCurrency}
           onSuccess={handleEditSuccess}
+          apiBase={apiBase}
         />
       )}
 
@@ -475,6 +484,7 @@ export const GroupRELedgerViewer: React.FC<GroupRELedgerViewerProps> = ({
           entry={deletingEntry}
           consolidationCurrency={consolidationCurrency}
           onSuccess={handleDeleteSuccess}
+          apiBase={apiBase}
         />
       )}
 
@@ -482,13 +492,15 @@ export const GroupRELedgerViewer: React.FC<GroupRELedgerViewerProps> = ({
       <YearEndCloseREModal
         isOpen={isYearEndCloseModalOpen}
         onClose={() => setIsYearEndCloseModalOpen(false)}
-        groupId={groupId}
+        groupId={resolvedEntityId}
         groupName={groupName}
         consolidationCurrency={consolidationCurrency}
         onSuccess={() => {
           setIsYearEndCloseModalOpen(false);
-          fetchLedgerEntries(); // Refresh the ledger after closing
+          fetchLedgerEntries();
         }}
+        entityType={entityType}
+        entityId={resolvedEntityId}
       />
     </div>
   );

@@ -16,6 +16,7 @@ interface EditREEntryModalProps {
   };
   consolidationCurrency: string;
   onSuccess: () => void;
+  apiBase?: string;
 }
 
 export const EditREEntryModal: React.FC<EditREEntryModalProps> = ({
@@ -24,6 +25,7 @@ export const EditREEntryModal: React.FC<EditREEntryModalProps> = ({
   entry,
   consolidationCurrency,
   onSuccess,
+  apiBase = 'group-ledger',
 }) => {
   const [entryType, setEntryType] = useState<"credit" | "debit">("credit");
   const [amount, setAmount] = useState("");
@@ -60,7 +62,7 @@ export const EditREEntryModal: React.FC<EditREEntryModalProps> = ({
       const signedAmount = entryType === "credit" ? numericAmount : -numericAmount;
 
       const response = await fetch(
-        `${API_URL}/api/group-ledger/re/entry/${entry.id}`,
+        `${API_URL}/api/${apiBase}/re/entry/${entry.id}`,
         {
           method: "PUT",
           headers: {

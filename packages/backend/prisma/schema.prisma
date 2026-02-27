@@ -74,6 +74,7 @@ model Company {
   users                        User[]
   dimensionValues              DimensionValue[]
   cashFlowAdjustments          CashFlowAdjustment[]
+  companyRELedgers              CompanyRELedger[]
 
   @@map("companies")
 }
@@ -915,6 +916,34 @@ model GroupCTALedger {
   @@index([consolidationGroupId, postingType])
   @@index([period])
   @@map("group_cta_ledger")
+}
+
+model CompanyRELedger {
+  id              String    @id @default(cuid())
+  companyId       String
+  period          String // "2024-12"
+  postingDate     DateTime
+  description     String
+  debit           Decimal   @default(0) @db.Decimal(15, 2)
+  credit          Decimal   @default(0) @db.Decimal(15, 2)
+  runningBalance  Decimal   @db.Decimal(15, 2)
+  postingType     String // "monthly_pl", "opening_balance", "manual_adjustment", "dividend", "year_end_close"
+  sourceReference String?
+  isLocked        Boolean   @default(false)
+  lockedAt        DateTime?
+  lockedBy        String?
+  createdAt       DateTime  @default(now())
+  createdBy       String
+  updatedAt       DateTime  @updatedAt
+  updatedBy       String?
+  notes           String?   @db.Text
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, period])
+  @@index([companyId, postingType])
+  @@index([period])
+  @@map("company_re_ledger")
 }
 
 model Jurisdiction {

@@ -15,6 +15,7 @@ interface DeleteREEntryModalProps {
   };
   consolidationCurrency: string;
   onSuccess: () => void;
+  apiBase?: string;
 }
 
 export const DeleteREEntryModal: React.FC<DeleteREEntryModalProps> = ({
@@ -23,6 +24,7 @@ export const DeleteREEntryModal: React.FC<DeleteREEntryModalProps> = ({
   entry,
   consolidationCurrency,
   onSuccess,
+  apiBase = 'group-ledger',
 }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +35,7 @@ export const DeleteREEntryModal: React.FC<DeleteREEntryModalProps> = ({
 
     try {
       const response = await fetch(
-        `${API_URL}/api/group-ledger/re/entry/${entry.id}`,
+        `${API_URL}/api/${apiBase}/re/entry/${entry.id}`,
         {
           method: "DELETE",
           headers: getAuthHeaders(),

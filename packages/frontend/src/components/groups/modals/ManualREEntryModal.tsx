@@ -9,6 +9,7 @@ interface ManualREEntryModalProps {
   groupName: string;
   consolidationCurrency: string;
   onSuccess: () => void;
+  apiBase?: string;
 }
 
 export const ManualREEntryModal: React.FC<ManualREEntryModalProps> = ({
@@ -18,6 +19,7 @@ export const ManualREEntryModal: React.FC<ManualREEntryModalProps> = ({
   groupName,
   consolidationCurrency,
   onSuccess,
+  apiBase = 'group-ledger',
 }) => {
   const [period, setPeriod] = useState("");
   const [entryType, setEntryType] = useState<"credit" | "debit">("credit");
@@ -38,7 +40,7 @@ export const ManualREEntryModal: React.FC<ManualREEntryModalProps> = ({
   const fetchCurrentBalance = async () => {
     try {
       const response = await fetch(
-        `${API_URL}/api/group-ledger/re/${groupId}/balance?period=${period}`,
+        `${API_URL}/api/${apiBase}/re/${groupId}/balance?period=${period}`,
         { headers: getAuthHeaders() }
       );
 
@@ -62,7 +64,7 @@ export const ManualREEntryModal: React.FC<ManualREEntryModalProps> = ({
       const signedAmount = entryType === "credit" ? numericAmount : -numericAmount;
 
       const response = await fetch(
-        `${API_URL}/api/group-ledger/re/${groupId}/manual-entry`,
+        `${API_URL}/api/${apiBase}/re/${groupId}/manual-entry`,
         {
           method: "POST",
           headers: {

@@ -10,6 +10,7 @@ interface OpeningBalanceModalProps {
   consolidationCurrency: string;
   ledgerType: "re" | "cta";
   onSuccess: () => void;
+  apiBase?: string;
 }
 
 export const OpeningBalanceModal: React.FC<OpeningBalanceModalProps> = ({
@@ -20,6 +21,7 @@ export const OpeningBalanceModal: React.FC<OpeningBalanceModalProps> = ({
   consolidationCurrency,
   ledgerType,
   onSuccess,
+  apiBase = 'group-ledger',
 }) => {
   const [period, setPeriod] = useState("");
   const [amount, setAmount] = useState("");
@@ -39,7 +41,7 @@ export const OpeningBalanceModal: React.FC<OpeningBalanceModalProps> = ({
       const numericAmount = parseFloat(amount);
 
       const response = await fetch(
-        `${API_URL}/api/group-ledger/${apiPath}/${groupId}/opening-balance`,
+        `${API_URL}/api/${apiBase}/${apiPath}/${groupId}/opening-balance`,
         {
           method: "POST",
           headers: {

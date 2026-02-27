@@ -303,7 +303,6 @@ const FinancialStatementsPage: React.FC = () => {
       name: "RE Ledger",
       icon: BookOpen,
       description: "Retained Earnings ledger",
-      groupOnly: true,
     },
     {
       id: "cta-ledger" as FSTab,
@@ -504,19 +503,33 @@ const FinancialStatementsPage: React.FC = () => {
           />
         );
       case "re-ledger":
-        if (entityType !== "group" || !selectedGroupId) {
-          return <div className="text-center text-gray-500">RE Ledger is only available for consolidation groups</div>;
+        if (entityType === "group" && selectedGroupId) {
+          return (
+            <GroupRELedgerViewer
+              key={reLedgerRefreshTrigger}
+              groupId={selectedGroupId}
+              groupName={selectedGroup?.groupName || ""}
+              consolidationCurrency={selectedGroup?.consolidationCurrency || "USD"}
+              onOpeningBalanceClick={() => setIsOpeningBalanceModalOpen(true)}
+              onManualEntryClick={() => setIsManualEntryModalOpen(true)}
+            />
+          );
         }
-        return (
-          <GroupRELedgerViewer
-            key={reLedgerRefreshTrigger}
-            groupId={selectedGroupId}
-            groupName={selectedGroup?.groupName || ""}
-            consolidationCurrency={selectedGroup?.consolidationCurrency || "USD"}
-            onOpeningBalanceClick={() => setIsOpeningBalanceModalOpen(true)}
-            onManualEntryClick={() => setIsManualEntryModalOpen(true)}
-          />
-        );
+        if (entityType === "company" && selectedCompanyId) {
+          return (
+            <GroupRELedgerViewer
+              key={reLedgerRefreshTrigger}
+              groupId=""
+              entityType="company"
+              entityId={selectedCompanyId}
+              groupName={selectedCompany?.name || ""}
+              consolidationCurrency={selectedCompany?.functionalCurrency || "USD"}
+              onOpeningBalanceClick={() => setIsOpeningBalanceModalOpen(true)}
+              onManualEntryClick={() => setIsManualEntryModalOpen(true)}
+            />
+          );
+        }
+        return <div className="text-center text-gray-500">Select a group or company to view the RE Ledger</div>;
       case "cta-ledger":
         if (entityType !== "group" || !selectedGroupId) {
           return <div className="text-center text-gray-500">CTA Ledger is only available for consolidation groups</div>;
@@ -967,8 +980,8 @@ const FinancialStatementsPage: React.FC = () => {
         <div className="p-6">{renderTabContent()}</div>
       </div>
 
-      {/* RE Ledger Modals */}
-      {activeTab === "re-ledger" && selectedGroupId && (
+      {/* RE Ledger Modals — group scope */}
+      {activeTab === "re-ledger" && entityType === "group" && selectedGroupId && (
         <>
           <OpeningBalanceModal
             isOpen={isOpeningBalanceModalOpen}
@@ -988,6 +1001,37 @@ const FinancialStatementsPage: React.FC = () => {
             groupId={selectedGroupId}
             groupName={selectedGroup?.groupName || ""}
             consolidationCurrency={selectedGroup?.consolidationCurrency || "USD"}
+            onSuccess={() => {
+              setIsManualEntryModalOpen(false);
+              setReLedgerRefreshTrigger(prev => prev + 1);
+            }}
+          />
+        </>
+      )}
+
+      {/* RE Ledger Modals — company scope */}
+      {activeTab === "re-ledger" && entityType === "company" && selectedCompanyId && (
+        <>
+          <OpeningBalanceModal
+            isOpen={isOpeningBalanceModalOpen}
+            onClose={() => setIsOpeningBalanceModalOpen(false)}
+            groupId={selectedCompanyId}
+            groupName={selectedCompany?.name || ""}
+            consolidationCurrency={selectedCompany?.functionalCurrency || "USD"}
+            ledgerType="re"
+            apiBase="company-ledger"
+            onSuccess={() => {
+              setIsOpeningBalanceModalOpen(false);
+              setReLedgerRefreshTrigger(prev => prev + 1);
+            }}
+          />
+          <ManualREEntryModal
+            isOpen={isManualEntryModalOpen}
+            onClose={() => setIsManualEntryModalOpen(false)}
+            groupId={selectedCompanyId}
+            groupName={selectedCompany?.name || ""}
+            consolidationCurrency={selectedCompany?.functionalCurrency || "USD"}
+            apiBase="company-ledger"
             onSuccess={() => {
               setIsManualEntryModalOpen(false);
               setReLedgerRefreshTrigger(prev => prev + 1);

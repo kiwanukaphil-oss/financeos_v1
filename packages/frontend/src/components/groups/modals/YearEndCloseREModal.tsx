@@ -9,6 +9,8 @@ interface YearEndCloseREModalProps {
   groupName: string;
   consolidationCurrency: string;
   onSuccess: () => void;
+  entityType?: 'group' | 'company';
+  entityId?: string;
 }
 
 interface ExistingEntry {
@@ -26,7 +28,11 @@ export const YearEndCloseREModal: React.FC<YearEndCloseREModalProps> = ({
   groupName,
   consolidationCurrency,
   onSuccess,
+  entityType = 'group',
+  entityId,
 }) => {
+  const apiBase = entityType === 'company' ? 'company-ledger' : 'group-ledger';
+  const resolvedEntityId = entityId || groupId;
   const [fiscalYearEndPeriod, setFiscalYearEndPeriod] = useState("");
   const [netIncome, setNetIncome] = useState<number | null>(null);
   const [currentBalance, setCurrentBalance] = useState<number | null>(null);
@@ -86,7 +92,9 @@ export const YearEndCloseREModal: React.FC<YearEndCloseREModalProps> = ({
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            consolidationGroupId: groupId,
+            ...(entityType === 'company'
+              ? { companyId: resolvedEntityId }
+              : { consolidationGroupId: resolvedEntityId }),
             periodEnd: fiscalYearPeriodRange, // Range format: 2024-01:2024-12
           }),
         }
@@ -120,7 +128,7 @@ export const YearEndCloseREModal: React.FC<YearEndCloseREModalProps> = ({
         : `${year}-${String(month - 1).padStart(2, "0")}`;
 
       const response = await fetch(
-        `${API_URL}/api/group-ledger/re/${groupId}/balance?period=${priorPeriod}`,
+        `${API_URL}/api/${apiBase}/re/${resolvedEntityId}/balance?period=${priorPeriod}`,
         { headers: getAuthHeaders() }
       );
 
@@ -138,7 +146,7 @@ export const YearEndCloseREModal: React.FC<YearEndCloseREModalProps> = ({
 
     try {
       const response = await fetch(
-        `${API_URL}/api/group-ledger/re/${groupId}`,
+        `${API_URL}/api/${apiBase}/re/${resolvedEntityId}`,
         { headers: getAuthHeaders() }
       );
 
@@ -191,7 +199,7 @@ export const YearEndCloseREModal: React.FC<YearEndCloseREModalProps> = ({
       const fiscalYear = fiscalYearEndPeriod.split("-")[0];
 
       const response = await fetch(
-        `${API_URL}/api/group-ledger/re/${groupId}/manual-entry`,
+        `${API_URL}/api/${apiBase}/re/${resolvedEntityId}/manual-entry`,
         {
           method: "POST",
           headers: {

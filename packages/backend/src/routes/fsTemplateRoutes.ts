@@ -983,7 +983,126 @@ router.post("/soce/generate", authenticateUser, asyncHandler(async (req: Request
 // =============================================================================
 
 /**
- * Helper function to generate single-company trial balance
+ * Check if an account is a Retained Earnings account by its accountType.
+ * Mirrors ConsolidatedTrialBalanceService.isRetainedEarningsAccount().
+ */
+function isRetainedEarningsAccount(accountType: string | null | undefined): boolean {
+  if (!accountType) return false;
+  return accountType.toLowerCase() === "retained earnings";
+}
+
+/**
+ * Get the fiscal year start period for a given period.
+ * Assumes calendar year (Jan-Dec) fiscal year by default.
+ * Mirrors ConsolidatedTrialBalanceService.getFiscalYearStart().
+ */
+function getFiscalYearStart(period: string, fiscalYearEndMonth: number = 12): string {
+  const [year, month] = period.split('-').map(Number);
+
+  let fiscalYear: number;
+  let startMonth: number;
+
+  if (fiscalYearEndMonth === 12) {
+    fiscalYear = year;
+    startMonth = 1;
+  } else {
+    startMonth = fiscalYearEndMonth + 1;
+    if (month >= startMonth) {
+      fiscalYear = year;
+    } else {
+      fiscalYear = year - 1;
+    }
+  }
+
+  return `${fiscalYear}-${String(startMonth).padStart(2, '0')}`;
+}
+
+/**
+ * Calculate Retained Earnings from actual P&L transactions through prior fiscal year-end.
+ * RE = cumulative (Revenue - Expenses) for all periods before the current fiscal year.
+ * This mirrors FinancialReportingService.calculateRetainedEarnings() so both TB reports
+ * produce identical RE values. The Company RE Ledger is a separate manual tracking
+ * workflow — the TB always derives RE from the underlying transaction data.
+ */
+async function calculateCompanyRetainedEarnings(
+  companyId: string,
+  period: string
+): Promise<{ accountCode: string; accountName: string; accountType: string; balance: number }> {
+  try {
+    // Derive the prior fiscal year-end date as an ISO string (e.g. "2025-12-31")
+    // transactionDate is stored as TEXT in YYYY-MM-DD format, so we compare as strings
+    const fiscalYearStart = getFiscalYearStart(period);
+    const [fyStartYear] = fiscalYearStart.split('-').map(Number);
+    const priorYearEndStr = `${fyStartYear - 1}-12-31`;
+
+    // Query net revenue through prior year-end: SUM(credits - debits) for revenue accounts
+    const revenueResult = await prisma.$queryRaw<Array<{ netAmount: string }>>`
+      SELECT COALESCE(SUM(COALESCE(tl."creditAmountFunctional", 0) - COALESCE(tl."debitAmountFunctional", 0)), 0) AS "netAmount"
+      FROM "transaction_lines" tl
+      JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
+      JOIN "accounts" a ON tl."accountId" = a.id
+      WHERE ft."companyId" = ${companyId}
+        AND ft."transactionDate" <= ${priorYearEndStr}
+        AND a."isActive" = true
+        AND a."accountType" != 'Retained Earnings'
+        AND (
+          LOWER(a."accountType") LIKE '%revenue%'
+          OR LOWER(a."accountType") LIKE '%income%'
+          OR LOWER(a."financialStatementCategory") = 'revenue'
+          OR a."accountCode" LIKE '4%'
+        )
+    `;
+
+    // Query net expenses through prior year-end: SUM(debits - credits) for expense accounts
+    const expenseResult = await prisma.$queryRaw<Array<{ netAmount: string }>>`
+      SELECT COALESCE(SUM(COALESCE(tl."debitAmountFunctional", 0) - COALESCE(tl."creditAmountFunctional", 0)), 0) AS "netAmount"
+      FROM "transaction_lines" tl
+      JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
+      JOIN "accounts" a ON tl."accountId" = a.id
+      WHERE ft."companyId" = ${companyId}
+        AND ft."transactionDate" <= ${priorYearEndStr}
+        AND a."isActive" = true
+        AND a."accountType" != 'Retained Earnings'
+        AND (
+          LOWER(a."accountType") LIKE '%expense%'
+          OR LOWER(a."accountType") LIKE '%cost%'
+          OR LOWER(a."accountType") LIKE '%cogs%'
+          OR LOWER(a."financialStatementCategory") = 'expenses'
+          OR a."accountCode" LIKE '5%'
+          OR a."accountCode" LIKE '6%'
+          OR a."accountCode" LIKE '7%'
+        )
+    `;
+
+    const netRevenue = parseFloat(revenueResult[0]?.netAmount || '0');
+    const netExpenses = parseFloat(expenseResult[0]?.netAmount || '0');
+    // RE = cumulative prior-year net income (revenue minus expenses)
+    // Negative balance = accumulated losses (debit), positive = accumulated profits (credit)
+    const reBalance = -(netRevenue - netExpenses); // TB convention: positive=debit, negative=credit
+
+    return {
+      accountCode: '30400',
+      accountName: 'Retained Earnings',
+      accountType: 'Equity',
+      balance: reBalance,
+    };
+  } catch {
+    // Return zero-balance RE row so the line always appears on the TB
+    return {
+      accountCode: '30400',
+      accountName: 'Retained Earnings',
+      accountType: 'Equity',
+      balance: 0,
+    };
+  }
+}
+
+/**
+ * Helper function to generate single-company trial balance.
+ * Skips Retained Earnings accounts in the main loop and injects a synthetic
+ * RE line calculated from prior-year P&L transactions, matching the approach
+ * used by FinancialReportingService in the Reports section.
+ * This avoids double-counting since current-year P&L is already on the TB.
  */
 async function generateCompanyTrialBalance(companyId: string, period: string) {
   // Parse period to date range
@@ -1014,6 +1133,12 @@ async function generateCompanyTrialBalance(companyId: string, period: string) {
   }> = [];
 
   for (const account of accounts) {
+    // Skip Retained Earnings accounts — we inject a calculated RE line
+    // after the loop to avoid double-counting with P&L already on the TB
+    if (isRetainedEarningsAccount(account.accountType)) {
+      continue;
+    }
+
     // Determine if balance sheet or P&L account
     const category = normalizeAccountCategory(account.accountType, account.financialStatementCategory);
     const isBalanceSheet = ['assets', 'liabilities', 'equity'].includes(category);
@@ -1054,6 +1179,11 @@ async function generateCompanyTrialBalance(companyId: string, period: string) {
       });
     }
   }
+
+  // Inject synthetic Retained Earnings line calculated from prior-year P&L
+  // transactions — same approach as FinancialReportingService in Reports section
+  const reEntry = await calculateCompanyRetainedEarnings(companyId, period);
+  rows.push(reEntry);
 
   return rows;
 }
