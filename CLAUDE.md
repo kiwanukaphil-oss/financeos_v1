@@ -69,3 +69,18 @@ npm run test          # Single run (vitest run)
 npm run test:watch    # Watch mode (vitest)
 npx tsc --noEmit      # Type-check without emitting
 ```
+
+## Slash Commands
+
+| Command | Purpose |
+|---------|---------|
+| `/review` | Senior code review against ADRs and naming rules |
+| `/audit` | Detect drift between code and documentation |
+| `/check` | End-of-task consistency check |
+
+## Output Protocol
+
+After completing any task, update `REVIEW_BRIEF.md` with:
+- Files changed
+- ADR numbers applied
+- Any decisions not covered by existing ADRs

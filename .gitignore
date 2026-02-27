@@ -25,7 +25,9 @@ logs/
 # IDE
 .vscode/
 .idea/
-.claude/
+
+# Claude Code — exclude personal files, keep shared config
+.claude/settings.local.json
 
 # OS
 .DS_Store
