@@ -243,6 +243,10 @@ export class CashFlowStatementService {
     const currentRates = await this.getExchangeRates(resolvedPeriodEnd, consolidationCurrency);
     const priorRates = await this.getExchangeRates(priorPeriod, consolidationCurrency);
 
+    // Intercompany accounts are excluded only for consolidated reports (elimination).
+    // Single-entity reports include them because they are real balances on that entity's books.
+    const isConsolidated = !!request.consolidationGroupId;
+
     // Calculate each section
     log.debug('Calculating Operating Activities');
     const operatingActivities = await this.calculateOperatingActivities(
@@ -253,7 +257,8 @@ export class CashFlowStatementService {
       periodRange, // Actual selected period range for P&L (Net Income, Depreciation, Interest)
       consolidationCurrency,
       currentRates,
-      priorRates
+      priorRates,
+      isConsolidated
     );
 
     log.debug('Calculating Investing Activities');
@@ -264,7 +269,8 @@ export class CashFlowStatementService {
       periodRange, // Actual selected period range for tagged cash flows
       consolidationCurrency,
       currentRates,
-      priorRates
+      priorRates,
+      isConsolidated
     );
 
     log.debug('Calculating Financing Activities');
@@ -275,7 +281,8 @@ export class CashFlowStatementService {
       periodRange, // Actual selected period range for interest paid
       consolidationCurrency,
       currentRates,
-      priorRates
+      priorRates,
+      isConsolidated
     );
 
     // Get manual adjustments and apply them
@@ -304,7 +311,8 @@ export class CashFlowStatementService {
       operatingActivities.sectionTotal + investingActivities.sectionTotal + financingActivities.sectionTotal,
       consolidationCurrency,
       currentRates,
-      priorRates
+      priorRates,
+      isConsolidated
     );
 
     // Add warnings
@@ -336,7 +344,8 @@ export class CashFlowStatementService {
         operatingActivities,
         investingActivities,
         financingActivities,
-        reconciliation
+        reconciliation,
+        isConsolidated
       );
     }
 
@@ -367,7 +376,8 @@ export class CashFlowStatementService {
     operatingActivities: CFSSection,
     investingActivities: CFSSection,
     financingActivities: CFSSection,
-    reconciliation: CashReconciliation
+    reconciliation: CashReconciliation,
+    isConsolidated: boolean = true
   ): Promise<void> {
     // Resolve comparative period to YYYY-MM for internal calculations
     const resolvedComparative = this.resolveToEndMonth(request.comparativePeriodEnd!);
@@ -389,7 +399,8 @@ export class CashFlowStatementService {
       comparativePeriodRange,
       consolidationCurrency,
       comparativeRates,
-      comparativePriorRates
+      comparativePriorRates,
+      isConsolidated
     );
 
     // Calculate comparative Investing Activities
@@ -400,7 +411,8 @@ export class CashFlowStatementService {
       comparativePeriodRange,
       consolidationCurrency,
       comparativeRates,
-      comparativePriorRates
+      comparativePriorRates,
+      isConsolidated
     );
 
     // Calculate comparative Financing Activities
@@ -411,7 +423,8 @@ export class CashFlowStatementService {
       comparativePeriodRange,
       consolidationCurrency,
       comparativeRates,
-      comparativePriorRates
+      comparativePriorRates,
+      isConsolidated
     );
 
     // Merge comparative amounts into current period line items
@@ -432,7 +445,8 @@ export class CashFlowStatementService {
       comparativeNetCashFlow,
       consolidationCurrency,
       comparativeRates,
-      comparativePriorRates
+      comparativePriorRates,
+      isConsolidated
     );
 
     // Add comparative values to reconciliation
@@ -510,7 +524,8 @@ export class CashFlowStatementService {
     periodRange: string, // Selected period range for P&L calculations (e.g., "2025-04:2025-06" for Q2)
     consolidationCurrency: string,
     currentRates: GlobalExchangeRate[],
-    priorRates: GlobalExchangeRate[]
+    priorRates: GlobalExchangeRate[],
+    isConsolidated: boolean = true
   ): Promise<CFSSection> {
     const lineItems: CFSLineItem[] = [];
 
@@ -548,7 +563,8 @@ export class CashFlowStatementService {
         periodRange,
         addback.expenseFunction,
         consolidationCurrency,
-        currentRates
+        currentRates,
+        isConsolidated
       );
       if (amount !== 0) {
         // "always_positive": expense is always an add-back (DEPR, SBC, IMPAIR, INT)
@@ -585,7 +601,8 @@ export class CashFlowStatementService {
         currentPeriod,
         consolidationCurrency,
         currentRates,
-        priorRates
+        priorRates,
+        isConsolidated
       );
 
       if (movement.totalMovement !== 0) {
@@ -633,7 +650,8 @@ export class CashFlowStatementService {
     periodRange: string,
     consolidationCurrency: string,
     currentRates: GlobalExchangeRate[],
-    _priorRates: GlobalExchangeRate[]
+    _priorRates: GlobalExchangeRate[],
+    isConsolidated: boolean = true
   ): Promise<CFSSection> {
     const lineItems: CFSLineItem[] = [];
     const { periodStart, periodEnd } = this.parsePeriodToDates(periodRange);
@@ -645,7 +663,8 @@ export class CashFlowStatementService {
       periodStart,
       periodEnd,
       consolidationCurrency,
-      currentRates
+      currentRates,
+      isConsolidated
     );
 
     // Add tagged PPE purchases (cash outflow = negative)
@@ -715,7 +734,8 @@ export class CashFlowStatementService {
     periodRange: string,
     consolidationCurrency: string,
     currentRates: GlobalExchangeRate[],
-    _priorRates: GlobalExchangeRate[]
+    _priorRates: GlobalExchangeRate[],
+    isConsolidated: boolean = true
   ): Promise<CFSSection> {
     const lineItems: CFSLineItem[] = [];
     const { periodStart, periodEnd } = this.parsePeriodToDates(periodRange);
@@ -735,7 +755,8 @@ export class CashFlowStatementService {
       periodStart,
       periodEnd,
       consolidationCurrency,
-      currentRates
+      currentRates,
+      isConsolidated
     );
 
     // Loan Drawdowns (inflow)
@@ -837,7 +858,8 @@ export class CashFlowStatementService {
     currentPeriod: string,
     consolidationCurrency: string,
     currentRates: GlobalExchangeRate[],
-    priorRates: GlobalExchangeRate[]
+    priorRates: GlobalExchangeRate[],
+    isConsolidated: boolean = true
   ): Promise<{ totalMovement: number; breakdown: CFSCompanyBreakdown[] }> {
     let totalMovement = 0;
     const breakdown: CFSCompanyBreakdown[] = [];
@@ -847,14 +869,16 @@ export class CashFlowStatementService {
       const priorBalance = await this.getAccountCategoryBalance(
         company.id,
         balanceSheetCategory,
-        priorPeriod
+        priorPeriod,
+        isConsolidated
       );
 
       // Get current period balance
       const currentBalance = await this.getAccountCategoryBalance(
         company.id,
         balanceSheetCategory,
-        currentPeriod
+        currentPeriod,
+        isConsolidated
       );
 
       const movement = currentBalance - priorBalance;
@@ -905,12 +929,14 @@ export class CashFlowStatementService {
   private async getAccountCategoryBalance(
     companyId: string,
     balanceSheetCategory: string,
-    periodEnd: string
+    periodEnd: string,
+    isConsolidated: boolean = true
   ): Promise<number> {
     // Calculate cumulative balance up to and including the period
     const periodEndDate = this.getLastDayOfMonth(periodEnd);
 
-    const result: Array<{ balance: string }> = await prisma.$queryRaw`
+    const intercompanyFilter = isConsolidated ? `AND a."isIntercompany" = false` : '';
+    const result: Array<{ balance: string }> = await prisma.$queryRawUnsafe(`
       SELECT
         COALESCE(SUM(
           CASE
@@ -923,13 +949,13 @@ export class CashFlowStatementService {
       FROM transaction_lines tl
       JOIN financial_transactions ft ON tl."transactionId" = ft.id
       JOIN accounts a ON tl."accountId" = a.id
-      WHERE ft."companyId" = ${companyId}
-        AND ft."transactionDate" <= ${periodEndDate}
+      WHERE ft."companyId" = '${companyId}'
+        AND ft."transactionDate" <= '${periodEndDate}'
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
-        AND a."balanceSheetCategory" = ${balanceSheetCategory}
-        AND a."isIntercompany" = false
-    `;
+        AND a."balanceSheetCategory" = '${balanceSheetCategory}'
+        ${intercompanyFilter}
+    `);
 
     return parseFloat(result[0]?.balance || "0");
   }
@@ -943,7 +969,8 @@ export class CashFlowStatementService {
     period: string,
     expenseFunction: string,
     consolidationCurrency: string,
-    exchangeRates: GlobalExchangeRate[]
+    exchangeRates: GlobalExchangeRate[],
+    isConsolidated: boolean = true
   ): Promise<number> {
     let total = 0;
 
@@ -951,7 +978,8 @@ export class CashFlowStatementService {
     const { periodStart, periodEnd } = this.parsePeriodToDates(period);
 
     for (const company of companies) {
-      const result: Array<{ amount: string }> = await prisma.$queryRaw`
+      const intercompanyFilter = isConsolidated ? `AND a."isIntercompany" = false` : '';
+      const result: Array<{ amount: string }> = await prisma.$queryRawUnsafe(`
         SELECT
           COALESCE(SUM(
             COALESCE(tl."debitAmountFunctional", 0) - COALESCE(tl."creditAmountFunctional", 0)
@@ -959,14 +987,14 @@ export class CashFlowStatementService {
         FROM transaction_lines tl
         JOIN financial_transactions ft ON tl."transactionId" = ft.id
         JOIN accounts a ON tl."accountId" = a.id
-        WHERE ft."companyId" = ${company.id}
-          AND ft."transactionDate" >= ${periodStart}
-          AND ft."transactionDate" <= ${periodEnd}
+        WHERE ft."companyId" = '${company.id}'
+          AND ft."transactionDate" >= '${periodStart}'
+          AND ft."transactionDate" <= '${periodEnd}'
           AND ft."isPosted" = true
           AND ft."status" = 'POSTED'
-          AND tl."expenseFunction"::TEXT = ${expenseFunction}
-          AND a."isIntercompany" = false
-      `;
+          AND tl."expenseFunction"::TEXT = '${expenseFunction}'
+          ${intercompanyFilter}
+      `);
 
       const amountInFunctional = parseFloat(result[0]?.amount || "0");
       const translated = this.translateAmount(
@@ -992,15 +1020,17 @@ export class CashFlowStatementService {
     periodStart: string,
     periodEnd: string,
     consolidationCurrency: string,
-    exchangeRates: GlobalExchangeRate[]
+    exchangeRates: GlobalExchangeRate[],
+    isConsolidated: boolean = true
   ): Promise<Record<CashFlowTag, number>> {
     const result: Partial<Record<CashFlowTag, number>> = {};
 
     for (const company of companies) {
+      const intercompanyFilter = isConsolidated ? `AND a."isIntercompany" = false` : '';
       const queryResult: Array<{
         cashFlowTag: string;
         amount: string;
-      }> = await prisma.$queryRaw`
+      }> = await prisma.$queryRawUnsafe(`
         SELECT
           tl."cashFlowTag"::TEXT as "cashFlowTag",
           COALESCE(SUM(
@@ -1009,15 +1039,15 @@ export class CashFlowStatementService {
         FROM transaction_lines tl
         JOIN financial_transactions ft ON tl."transactionId" = ft.id
         JOIN accounts a ON tl."accountId" = a.id
-        WHERE ft."companyId" = ${company.id}
-          AND ft."transactionDate" >= ${periodStart}
-          AND ft."transactionDate" <= ${periodEnd}
+        WHERE ft."companyId" = '${company.id}'
+          AND ft."transactionDate" >= '${periodStart}'
+          AND ft."transactionDate" <= '${periodEnd}'
           AND ft."isPosted" = true
           AND ft."status" = 'POSTED'
           AND tl."cashFlowTag" IS NOT NULL
-          AND a."isIntercompany" = false
+          ${intercompanyFilter}
         GROUP BY tl."cashFlowTag"
-      `;
+      `);
 
       for (const row of queryResult) {
         const tag = row.cashFlowTag as CashFlowTag;
@@ -1078,7 +1108,8 @@ export class CashFlowStatementService {
     netCashFlow: number,
     consolidationCurrency: string,
     currentRates: GlobalExchangeRate[],
-    priorRates: GlobalExchangeRate[]
+    priorRates: GlobalExchangeRate[],
+    isConsolidated: boolean = true
   ): Promise<CashReconciliation> {
     let beginningCash = 0;
     let endingCash = 0;
@@ -1089,12 +1120,14 @@ export class CashFlowStatementService {
         const priorBalance = await this.getAccountCategoryBalance(
           company.id,
           category,
-          priorPeriod
+          priorPeriod,
+          isConsolidated
         );
         const currentBalance = await this.getAccountCategoryBalance(
           company.id,
           category,
-          currentPeriod
+          currentPeriod,
+          isConsolidated
         );
 
         // Translate to consolidation currency

@@ -188,6 +188,9 @@ export class SOCEService {
     const priorValidation = { errors: [] as string[], warnings: [] as string[] };
     const currentValidation = { errors: [] as string[], warnings: [] as string[] };
 
+    // Intercompany accounts should only be excluded for consolidated reports
+    const isConsolidated = !!request.consolidationGroupId;
+
     const [priorYearData, currentYearData] = await Promise.all([
       this.generateFiscalYearData(
         priorFiscalYear,
@@ -196,7 +199,8 @@ export class SOCEService {
         parentCompanyId,
         consolidationGroupId,
         consolidationCurrency,
-        priorValidation
+        priorValidation,
+        isConsolidated
       ),
       this.generateFiscalYearData(
         currentFiscalYear,
@@ -205,7 +209,8 @@ export class SOCEService {
         parentCompanyId,
         consolidationGroupId,
         consolidationCurrency,
-        currentValidation
+        currentValidation,
+        isConsolidated
       ),
     ]);
 
@@ -237,7 +242,8 @@ export class SOCEService {
     parentCompanyId: string,
     consolidationGroupId: string | undefined,
     consolidationCurrency: string,
-    validation: { errors: string[]; warnings: string[] }
+    validation: { errors: string[]; warnings: string[] },
+    isConsolidated: boolean = true
   ): Promise<SOCEYear> {
     log.debug({ fiscalYear }, 'Generating SOCE for fiscal year');
 
@@ -267,7 +273,8 @@ export class SOCEService {
       closingPeriod,
       consolidationCurrency,
       openingRates,
-      closingRates
+      closingRates,
+      isConsolidated
     );
     log.debug({ opening: shareCapitalData.opening, movement: shareCapitalData.movement, closing: shareCapitalData.closing }, 'Share Capital data');
 
@@ -289,7 +296,8 @@ export class SOCEService {
       openingPeriod,
       closingPeriod,
       consolidationCurrency,
-      closingRates
+      closingRates,
+      isConsolidated
     );
     log.debug({ dividendsPaid }, 'Dividends Paid');
 
@@ -412,7 +420,8 @@ export class SOCEService {
     currentPeriodEnd: string,
     consolidationCurrency: string,
     openingRates: GlobalExchangeRate[],
-    closingRates: GlobalExchangeRate[]
+    closingRates: GlobalExchangeRate[],
+    isConsolidated: boolean = true
   ): Promise<{ opening: number; movement: number; closing: number }> {
     // For Equity Instruments, only use parent company (consolidation rule)
     const parentCompany = companies.find(c => c.id === parentCompanyId);
@@ -425,7 +434,8 @@ export class SOCEService {
       await this.getEquityInstrumentsBalancePair(
         parentCompany.id,
         priorPeriodEnd,
-        currentPeriodEnd
+        currentPeriodEnd,
+        isConsolidated
       );
 
     // Build rate map for O(1) lookups
@@ -462,13 +472,18 @@ export class SOCEService {
   private async getEquityInstrumentsBalancePair(
     companyId: string,
     priorPeriodEnd: string,
-    currentPeriodEnd: string
+    currentPeriodEnd: string,
+    isConsolidated: boolean = true
   ): Promise<{ opening: number; closing: number }> {
     const priorEndDate = this.getLastDayOfMonth(priorPeriodEnd);
     const currentEndDate = this.getLastDayOfMonth(currentPeriodEnd);
 
+    // Intercompany filter only applies to consolidated reports — single-entity
+    // reports include all accounts regardless of intercompany flag
+    const intercompanyFilter = isConsolidated ? `AND a."isIntercompany" = false` : '';
+
     // Single query returning both opening and closing balances using CTE
-    const result: Array<{ period: string; balance: string }> = await prisma.$queryRaw`
+    const result: Array<{ period: string; balance: string }> = await prisma.$queryRawUnsafe(`
       WITH equity_txns AS (
         SELECT
           ft."transactionDate",
@@ -476,19 +491,19 @@ export class SOCEService {
         FROM transaction_lines tl
         JOIN financial_transactions ft ON tl."transactionId" = ft.id
         JOIN accounts a ON tl."accountId" = a.id
-        WHERE ft."companyId" = ${companyId}
+        WHERE ft."companyId" = '${companyId}'
           AND ft."isPosted" = true
           AND ft."status" = 'POSTED'
           AND a."accountType" = 'Equity'
-          AND a."isIntercompany" = false
+          ${intercompanyFilter}
           AND COALESCE(a."balanceSheetCategory", '') !~* '(retained|deficit|translation|comprehensive|oci|cta)'
       )
       SELECT 'opening' as period, COALESCE(SUM(net), 0)::TEXT as balance
-      FROM equity_txns WHERE "transactionDate" <= ${priorEndDate}
+      FROM equity_txns WHERE "transactionDate" <= '${priorEndDate}'
       UNION ALL
       SELECT 'closing' as period, COALESCE(SUM(net), 0)::TEXT as balance
-      FROM equity_txns WHERE "transactionDate" <= ${currentEndDate}
-    `;
+      FROM equity_txns WHERE "transactionDate" <= '${currentEndDate}'
+    `);
 
     const opening = parseFloat(result.find(r => r.period === 'opening')?.balance || "0");
     const closing = parseFloat(result.find(r => r.period === 'closing')?.balance || "0");
@@ -539,11 +554,13 @@ export class SOCEService {
       const company = companies[0];
 
       // Opening RE = cumulative P&L up to prior period end
+      // Pass isConsolidated=false since this is a single-entity path
       const openingBalance = await this.calculateCumulativePL(
         company.id,
         priorPeriodEnd,
         consolidationCurrency,
-        closingRates
+        closingRates,
+        false
       );
 
       // Use DimensionalPLService for standalone company too
@@ -570,17 +587,21 @@ export class SOCEService {
   private async getMonthlyPLBalances(
     companyId: string,
     periodStart: string,
-    periodEnd: string
+    periodEnd: string,
+    isConsolidated: boolean = true
   ): Promise<{ revenueByMonth: MonthlyBalance[]; expenseByMonth: MonthlyBalance[] }> {
     const startDate = `${periodStart}-01`;
     const endDate = this.getLastDayOfMonth(periodEnd);
+
+    // Intercompany filter only applies to consolidated reports
+    const intercompanyFilter = isConsolidated ? `AND a."isIntercompany" = false` : '';
 
     // Query Revenue accounts (grouped by month only)
     const revenueResults: Array<{
       month: string;
       debit: string;
       credit: string;
-    }> = await prisma.$queryRaw`
+    }> = await prisma.$queryRawUnsafe(`
       SELECT
         TO_CHAR(TO_DATE(ft."transactionDate", 'YYYY-MM-DD'), 'YYYY-MM') as month,
         SUM(COALESCE(tl."debitAmountFunctional", 0))::TEXT as debit,
@@ -588,23 +609,23 @@ export class SOCEService {
       FROM transaction_lines tl
       JOIN financial_transactions ft ON tl."transactionId" = ft.id
       JOIN accounts a ON tl."accountId" = a.id
-      WHERE ft."companyId" = ${companyId}
-        AND ft."transactionDate" >= ${startDate}
-        AND ft."transactionDate" <= ${endDate}
+      WHERE ft."companyId" = '${companyId}'
+        AND ft."transactionDate" >= '${startDate}'
+        AND ft."transactionDate" <= '${endDate}'
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
         AND a."accountType" = 'Revenue'
-        AND a."isIntercompany" = false
+        ${intercompanyFilter}
       GROUP BY month
       ORDER BY month
-    `;
+    `);
 
     // Query Expense and Cost of Revenue accounts combined (grouped by month only)
     const expenseResults: Array<{
       month: string;
       debit: string;
       credit: string;
-    }> = await prisma.$queryRaw`
+    }> = await prisma.$queryRawUnsafe(`
       SELECT
         TO_CHAR(TO_DATE(ft."transactionDate", 'YYYY-MM-DD'), 'YYYY-MM') as month,
         SUM(COALESCE(tl."debitAmountFunctional", 0))::TEXT as debit,
@@ -612,16 +633,16 @@ export class SOCEService {
       FROM transaction_lines tl
       JOIN financial_transactions ft ON tl."transactionId" = ft.id
       JOIN accounts a ON tl."accountId" = a.id
-      WHERE ft."companyId" = ${companyId}
-        AND ft."transactionDate" >= ${startDate}
-        AND ft."transactionDate" <= ${endDate}
+      WHERE ft."companyId" = '${companyId}'
+        AND ft."transactionDate" >= '${startDate}'
+        AND ft."transactionDate" <= '${endDate}'
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
         AND (a."accountType" = 'Expense' OR a."accountType" = 'Cost of Revenue')
-        AND a."isIntercompany" = false
+        ${intercompanyFilter}
       GROUP BY month
       ORDER BY month
-    `;
+    `);
 
     const revenueByMonth: MonthlyBalance[] = revenueResults.map(row => ({
       month: row.month,
@@ -697,12 +718,16 @@ export class SOCEService {
   private async calculateCompanyPL(
     companyId: string,
     periodStart: string,
-    periodEnd: string
+    periodEnd: string,
+    isConsolidated: boolean = true
   ): Promise<number> {
     const startDate = `${periodStart}-01`;
     const endDate = this.getLastDayOfMonth(periodEnd);
 
-    const result: Array<{ pl: string }> = await prisma.$queryRaw`
+    // Intercompany filter only applies to consolidated reports
+    const intercompanyFilter = isConsolidated ? `AND a."isIntercompany" = false` : '';
+
+    const result: Array<{ pl: string }> = await prisma.$queryRawUnsafe(`
       SELECT
         COALESCE(SUM(
           CASE
@@ -716,14 +741,14 @@ export class SOCEService {
       FROM transaction_lines tl
       JOIN financial_transactions ft ON tl."transactionId" = ft.id
       JOIN accounts a ON tl."accountId" = a.id
-      WHERE ft."companyId" = ${companyId}
-        AND ft."transactionDate" >= ${startDate}
-        AND ft."transactionDate" <= ${endDate}
+      WHERE ft."companyId" = '${companyId}'
+        AND ft."transactionDate" >= '${startDate}'
+        AND ft."transactionDate" <= '${endDate}'
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
         AND a."accountType" IN ('Revenue', 'Expense')
-        AND a."isIntercompany" = false
-    `;
+        ${intercompanyFilter}
+    `);
     return parseFloat(result[0]?.pl || "0");
   }
 
@@ -759,11 +784,15 @@ export class SOCEService {
     companyId: string,
     periodEnd: string,
     consolidationCurrency: string,
-    exchangeRates: GlobalExchangeRate[]
+    exchangeRates: GlobalExchangeRate[],
+    isConsolidated: boolean = true
   ): Promise<number> {
     const periodEndDate = this.getLastDayOfMonth(periodEnd);
 
-    const result: Array<{ pl: string }> = await prisma.$queryRaw`
+    // Intercompany filter only applies to consolidated reports
+    const intercompanyFilter = isConsolidated ? `AND a."isIntercompany" = false` : '';
+
+    const result: Array<{ pl: string }> = await prisma.$queryRawUnsafe(`
       SELECT
         COALESCE(SUM(
           CASE
@@ -777,13 +806,13 @@ export class SOCEService {
       FROM transaction_lines tl
       JOIN financial_transactions ft ON tl."transactionId" = ft.id
       JOIN accounts a ON tl."accountId" = a.id
-      WHERE ft."companyId" = ${companyId}
-        AND ft."transactionDate" <= ${periodEndDate}
+      WHERE ft."companyId" = '${companyId}'
+        AND ft."transactionDate" <= '${periodEndDate}'
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
         AND a."accountType" IN ('Revenue', 'Expense')
-        AND a."isIntercompany" = false
-    `;
+        ${intercompanyFilter}
+    `);
 
     // Revenue - Expense = Net Income (but query already handles signs)
     // Actually we need: Revenue (credit positive) - Expense (debit positive)
@@ -809,7 +838,8 @@ export class SOCEService {
     periodStart: string,
     periodEnd: string,
     consolidationCurrency: string,
-    exchangeRates: GlobalExchangeRate[]
+    exchangeRates: GlobalExchangeRate[],
+    isConsolidated: boolean = true
   ): Promise<number> {
     if (companies.length === 0) return 0;
 
@@ -817,8 +847,14 @@ export class SOCEService {
     const endDate = this.getLastDayOfMonth(periodEnd);
     const companyIds = companies.map(c => c.id);
 
+    // Intercompany filter only applies to consolidated reports
+    const intercompanyFilter = isConsolidated ? `AND a."isIntercompany" = false` : '';
+
+    // Format companyIds as a PostgreSQL array literal for $queryRawUnsafe
+    const companyIdsLiteral = `{${companyIds.map(id => `"${id}"`).join(',')}}`;
+
     // Single batch query with GROUP BY instead of per-company loop
-    const results: Array<{ companyId: string; amount: string }> = await prisma.$queryRaw`
+    const results: Array<{ companyId: string; amount: string }> = await prisma.$queryRawUnsafe(`
       SELECT
         ft."companyId",
         COALESCE(SUM(
@@ -827,15 +863,15 @@ export class SOCEService {
       FROM transaction_lines tl
       JOIN financial_transactions ft ON tl."transactionId" = ft.id
       JOIN accounts a ON tl."accountId" = a.id
-      WHERE ft."companyId" = ANY(${companyIds})
-        AND ft."transactionDate" >= ${startDate}
-        AND ft."transactionDate" <= ${endDate}
+      WHERE ft."companyId" = ANY('${companyIdsLiteral}')
+        AND ft."transactionDate" >= '${startDate}'
+        AND ft."transactionDate" <= '${endDate}'
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
         AND tl."cashFlowTag" = 'DIVIDEND_PAID'
-        AND a."isIntercompany" = false
+        ${intercompanyFilter}
       GROUP BY ft."companyId"
-    `;
+    `);
 
     // Build rate map for O(1) lookups
     const rateMap = this.buildExchangeRateMap(exchangeRates);

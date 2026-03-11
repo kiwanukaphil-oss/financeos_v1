@@ -232,6 +232,9 @@ export class NotesToPLService {
       }
     }
 
+    // Determine if this is a consolidated report (intercompany accounts should only be excluded for consolidated reports)
+    const isConsolidated = !!request.consolidationGroupId;
+
     // Generate the full Dimensional P&L report
     log.debug('Generating Dimensional P&L report for notes');
     const dimensionalPL = await this.dimensionalPLService.generateDimensionalPL({
@@ -266,7 +269,8 @@ export class NotesToPLService {
         currency,
         currentRates,
         request.comparativePeriodEnd,
-        comparativeRates
+        comparativeRates,
+        isConsolidated
       );
 
       notes.push({
@@ -296,7 +300,8 @@ export class NotesToPLService {
         currency,
         currentRates,
         request.comparativePeriodEnd,
-        comparativeRates
+        comparativeRates,
+        isConsolidated
       );
 
       if (unclassifiedAccounts.length > 0 || request.includeZeroBalances) {
@@ -331,7 +336,8 @@ export class NotesToPLService {
         currency,
         currentRates,
         request.comparativePeriodEnd,
-        comparativeRates
+        comparativeRates,
+        isConsolidated
       );
 
       notes.push({
@@ -369,7 +375,8 @@ export class NotesToPLService {
         currency,
         currentRates,
         request.comparativePeriodEnd,
-        comparativeRates
+        comparativeRates,
+        isConsolidated
       );
 
       // Get sub-category breakdown for GA, SM, RD expense functions
@@ -382,7 +389,8 @@ export class NotesToPLService {
           currency,
           currentRates,
           request.comparativePeriodEnd,
-          comparativeRates
+          comparativeRates,
+          isConsolidated
         );
         log.debug({ dimensionValue: lineItem.dimensionValue, subCategoryCount: subCategoryBreakdown.length }, 'Sub-category breakdown generated');
       }
@@ -415,7 +423,8 @@ export class NotesToPLService {
         currency,
         currentRates,
         request.comparativePeriodEnd,
-        comparativeRates
+        comparativeRates,
+        isConsolidated
       );
 
       if (unclassifiedAccounts.length > 0 || request.includeZeroBalances) {
@@ -450,7 +459,8 @@ export class NotesToPLService {
         currency,
         currentRates,
         request.comparativePeriodEnd,
-        comparativeRates
+        comparativeRates,
+        isConsolidated
       );
 
       notes.push({
@@ -481,7 +491,8 @@ export class NotesToPLService {
         currency,
         currentRates,
         request.comparativePeriodEnd,
-        comparativeRates
+        comparativeRates,
+        isConsolidated
       );
 
       notes.push({
@@ -540,7 +551,8 @@ export class NotesToPLService {
     consolidationCurrency: string,
     currentRates: GlobalExchangeRate[],
     comparativePeriodEnd?: string,
-    comparativeRates?: GlobalExchangeRate[]
+    comparativeRates?: GlobalExchangeRate[],
+    isConsolidated: boolean = true
   ): Promise<PLNoteAccountDetail[]> {
     if (companies.length === 0) return [];
 
@@ -585,7 +597,7 @@ export class NotesToPLService {
         AND ft."status" = 'POSTED'
         AND ${dimensionFilter}
         AND ${accountTypeFilter}
-        AND a."isIntercompany" = false
+        ${isConsolidated ? 'AND a."isIntercompany" = false' : ''}
       GROUP BY a."accountCode", a."accountName", a."accountType", ft."companyId", TO_CHAR(ft."transactionDate"::DATE, 'YYYY-MM')
       ORDER BY a."accountCode"
     `;
@@ -693,7 +705,7 @@ export class NotesToPLService {
           AND ft."status" = 'POSTED'
           AND ${dimensionFilter}
           AND ${accountTypeFilter}
-          AND a."isIntercompany" = false
+          ${isConsolidated ? 'AND a."isIntercompany" = false' : ''}
         GROUP BY a."accountCode", a."accountName", a."accountType", ft."companyId", TO_CHAR(ft."transactionDate"::DATE, 'YYYY-MM')
       `;
 
@@ -1163,7 +1175,8 @@ export class NotesToPLService {
     consolidationCurrency: string,
     currentRates: GlobalExchangeRate[],
     comparativePeriodEnd?: string,
-    comparativeRates?: GlobalExchangeRate[]
+    comparativeRates?: GlobalExchangeRate[],
+    isConsolidated: boolean = true
   ): Promise<SubCategoryBreakdown[]> {
     if (companies.length === 0) return [];
 
@@ -1196,7 +1209,7 @@ export class NotesToPLService {
         AND ft."status" = 'POSTED'
         AND tl."expenseFunction"::TEXT = '${expenseFunction}'
         AND (a."accountType" = 'Expense' OR a."accountType" = 'Cost of Revenue')
-        AND a."isIntercompany" = false
+        ${isConsolidated ? 'AND a."isIntercompany" = false' : ''}
       GROUP BY a."expenseSubCategory", a."accountCode", a."accountName", a."accountType", ft."companyId", TO_CHAR(ft."transactionDate"::DATE, 'YYYY-MM')
       ORDER BY COALESCE(a."expenseSubCategory"::TEXT, 'OTHER'), a."accountCode"
     `;
@@ -1285,7 +1298,7 @@ export class NotesToPLService {
           AND ft."status" = 'POSTED'
           AND tl."expenseFunction"::TEXT = '${expenseFunction}'
           AND (a."accountType" = 'Expense' OR a."accountType" = 'Cost of Revenue')
-          AND a."isIntercompany" = false
+          ${isConsolidated ? 'AND a."isIntercompany" = false' : ''}
         GROUP BY a."expenseSubCategory", a."accountCode", a."accountName", a."accountType", ft."companyId", TO_CHAR(ft."transactionDate"::DATE, 'YYYY-MM')
         ORDER BY COALESCE(a."expenseSubCategory"::TEXT, 'OTHER'), a."accountCode"
       `;

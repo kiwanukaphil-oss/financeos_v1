@@ -278,13 +278,18 @@ export class DimensionalPLService {
         )
       : [];
 
+    // Intercompany accounts are excluded only for consolidated reports (elimination).
+    // Single-entity reports include them because they are real balances on that entity's books.
+    const isConsolidated = !!request.consolidationGroupId;
+
     // Generate dimensional P&L for current period
     log.debug('Processing current period for P&L');
     const currentData = await this.aggregateDimensionalData(
       companies,
       request.periodEnd,
       consolidationCurrency,
-      currentRates
+      currentRates,
+      isConsolidated
     );
 
     // Generate dimensional P&L for comparative period
@@ -301,7 +306,8 @@ export class DimensionalPLService {
         companies,
         request.comparativePeriodEnd,
         consolidationCurrency,
-        comparativeRates
+        comparativeRates,
+        isConsolidated
       );
     }
 
@@ -656,7 +662,8 @@ export class DimensionalPLService {
     companies: any[],
     periodEnd: string,
     consolidationCurrency: string,
-    exchangeRates: GlobalExchangeRate[]
+    exchangeRates: GlobalExchangeRate[],
+    isConsolidated: boolean = true
   ): Promise<{
     revenueByType: Map<string | null, DimensionalPLLineItem>;
     expenseByFunction: Map<string | null, DimensionalPLLineItem>;
@@ -672,7 +679,8 @@ export class DimensionalPLService {
         company.id,
         "revenueType",
         "Revenue",
-        periodEnd
+        periodEnd,
+        isConsolidated
       );
 
       // Translate and aggregate revenue
@@ -720,7 +728,8 @@ export class DimensionalPLService {
         company.id,
         "expenseFunction",
         "Expense",
-        periodEnd
+        periodEnd,
+        isConsolidated
       );
 
       // Translate and aggregate expenses
@@ -856,7 +865,8 @@ export class DimensionalPLService {
     companyId: string,
     dimensionType: "expenseFunction" | "revenueType",
     accountCategory: "Revenue" | "Expense",
-    period: string
+    period: string,
+    isConsolidated: boolean = true
   ): Promise<Map<string | null, MonthlyBalance[]>> {
     // Parse period to get actual date range
     const { startDate, endDate } = this.parsePeriodToDateRange(period);
@@ -894,7 +904,7 @@ export class DimensionalPLService {
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
         AND ${accountTypeFilter}
-        AND a."isIntercompany" = false
+        ${isConsolidated ? `AND a."isIntercompany" = false` : ''}
       GROUP BY "dimensionValue", month
       ORDER BY month, "dimensionValue"
     `;
@@ -1159,7 +1169,7 @@ export class DimensionalPLService {
           AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
           AND ${accountTypeFilter}
-          AND a."isIntercompany" = false
+          ${request.consolidationGroupId ? `AND a."isIntercompany" = false` : ''}
         GROUP BY ${dimensionField}::TEXT
         ORDER BY "dimension" NULLS FIRST
       `;
@@ -1194,7 +1204,7 @@ export class DimensionalPLService {
           AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
           AND ${accountTypeFilter}
-          AND a."isIntercompany" = false
+          ${request.consolidationGroupId ? `AND a."isIntercompany" = false` : ''}
           AND ${dimensionField} IS NULL
         ORDER BY ft."transactionDate", ft.id
       `;

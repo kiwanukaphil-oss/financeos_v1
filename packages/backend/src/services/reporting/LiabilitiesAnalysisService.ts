@@ -38,6 +38,7 @@ export interface LiabilitiesAnalysisRequest {
   consolidationGroupId: string;
   periodEnd: string; // Format: YYYY-MM, YYYY-QN, YYYY, or YYYY-MM:YYYY-MM
   selectedAccountCodes: string[];
+  isConsolidated?: boolean; // Defaults to true; set false for single-entity reports to include intercompany accounts
 }
 
 export interface LiabilityAccountBalance {
@@ -173,6 +174,7 @@ export class LiabilitiesAnalysisService {
       throw new Error(`Consolidation group ${request.consolidationGroupId} not found`);
     }
 
+    const isConsolidated = request.isConsolidated !== false; // Default true for backward compatibility
     const consolidationCurrency = group.consolidationCurrency || group.parentCompany.functionalCurrency;
     const companies: Company[] = [group.parentCompany];
     for (const member of group.members) {
@@ -198,7 +200,7 @@ export class LiabilitiesAnalysisService {
           companyId: company.id,
           accountCode: { in: request.selectedAccountCodes },
           isActive: true,
-          isIntercompany: false,
+          ...(isConsolidated ? { isIntercompany: false } : {}),
         },
         select: { id: true, accountCode: true },
       });
@@ -229,7 +231,8 @@ export class LiabilitiesAnalysisService {
         accountNameMap,
         companyAccountsCache,
         consolidationCurrency,
-        allRates
+        allRates,
+        isConsolidated
       );
       periods.push(columnData);
     }
@@ -293,7 +296,8 @@ export class LiabilitiesAnalysisService {
     accountNameMap: Map<string, string>,
     companyAccountsCache: Map<string, Array<{ id: string; accountCode: string }>>,
     consolidationCurrency: string,
-    allRates: GlobalExchangeRate[]
+    allRates: GlobalExchangeRate[],
+    isConsolidated: boolean = true
   ): Promise<PeriodColumnData> {
     const priorMonth = this.getPriorMonth(month);
     const periodStartDate = `${month}-01`;
@@ -330,12 +334,12 @@ export class LiabilitiesAnalysisService {
 
       // Get opening balances (cumulative to prior period end)
       const openingBalances = await this.getAccountBalances(
-        company.id, companyAccountIds, priorPeriodEndDate
+        company.id, companyAccountIds, priorPeriodEndDate, isConsolidated
       );
 
       // Get closing balances (cumulative to current period end)
       const closingBalances = await this.getAccountBalances(
-        company.id, companyAccountIds, periodEndDate
+        company.id, companyAccountIds, periodEndDate, isConsolidated
       );
 
       // Get period movements
@@ -511,16 +515,20 @@ export class LiabilitiesAnalysisService {
   private async getAccountBalances(
     companyId: string,
     accountIds: string[],
-    asOfDate: string
+    asOfDate: string,
+    isConsolidated: boolean = true
   ): Promise<Array<{ accountId: string; accountCode: string; accountName: string; balance: number }>> {
     if (accountIds.length === 0) return [];
+
+    // Exclude intercompany accounts only for consolidated reports to avoid double-counting
+    const intercompanyFilter = isConsolidated ? `AND a."isIntercompany" = false` : '';
 
     const result: Array<{
       accountId: string;
       accountCode: string;
       accountName: string;
       balance: string;
-    }> = await prisma.$queryRaw`
+    }> = await prisma.$queryRawUnsafe(`
       SELECT
         a.id as "accountId",
         a."accountCode",
@@ -531,14 +539,14 @@ export class LiabilitiesAnalysisService {
       FROM accounts a
       JOIN transaction_lines tl ON tl."accountId" = a.id
       JOIN financial_transactions ft ON tl."transactionId" = ft.id
-      WHERE a.id = ANY(${accountIds})
-        AND a."companyId" = ${companyId}
-        AND a."isIntercompany" = false
+      WHERE a.id = ANY($1::text[])
+        AND a."companyId" = $2
+        ${intercompanyFilter}
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
-        AND ft."transactionDate" <= ${asOfDate}
+        AND ft."transactionDate" <= $3
       GROUP BY a.id, a."accountCode", a."accountName"
-    `;
+    `, accountIds, companyId, asOfDate);
 
     return result.map((r) => ({
       accountId: r.accountId,

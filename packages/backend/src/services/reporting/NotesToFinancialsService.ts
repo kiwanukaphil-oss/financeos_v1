@@ -667,6 +667,11 @@ export class NotesToFinancialsService {
 
     // Uses shared prisma instance from config/database (ADR-002)
 
+    // Intercompany accounts should only be excluded for consolidated reports,
+    // not for single-entity reports where they represent real external balances
+    const isConsolidated = !!request.consolidationGroupId;
+    const intercompanyFilter = isConsolidated ? `AND a."isIntercompany" = false` : '';
+
     // Helper to get period end date
       const getPeriodEndDate = (period: string): string => {
         const [year, month] = period.split("-");
@@ -809,7 +814,7 @@ export class NotesToFinancialsService {
             AND ft."isPosted" = true
             AND ft."status" = 'POSTED'
             AND a."accountType" IN ('Assets', 'Asset')
-            AND a."isIntercompany" = false
+            ${intercompanyFilter}
             AND a."balanceSheetCategory" IN ('Property, Plant and Equipment', 'Property Plant and Equipment')
           GROUP BY a."accountCode", a."accountName", a."normalBalance"
         `;
@@ -861,7 +866,7 @@ export class NotesToFinancialsService {
               AND ft."isPosted" = true
               AND ft."status" = 'POSTED'
               AND a."accountType" IN ('Assets', 'Asset')
-              AND a."isIntercompany" = false
+              ${intercompanyFilter}
               AND a."balanceSheetCategory" IN ('Property, Plant and Equipment', 'Property Plant and Equipment')
             GROUP BY a."accountCode", a."accountName", a."normalBalance"
           `;
@@ -1145,6 +1150,11 @@ export class NotesToFinancialsService {
         return [];
       }
 
+      // Intercompany accounts should only be excluded for consolidated reports,
+      // not for single-entity reports where they represent real external balances
+      const isConsolidated = !!request.consolidationGroupId;
+      const intercompanyFilter = isConsolidated ? `AND a."isIntercompany" = false` : '';
+
       // Query equity accounts with the specified category
       const companyIdsStr = companyIds.map((id) => `'${id}'`).join(",");
 
@@ -1161,7 +1171,7 @@ export class NotesToFinancialsService {
           AND ft."isPosted" = true
           AND ft."status" = 'POSTED'
           AND a."accountType" = 'Equity'
-          AND a."isIntercompany" = false
+          ${intercompanyFilter}
           AND a."balanceSheetCategory" = '${balanceSheetCategory}'
         GROUP BY a."accountCode", a."accountName"
         ORDER BY a."accountCode"
@@ -1207,7 +1217,7 @@ export class NotesToFinancialsService {
             AND ft."isPosted" = true
             AND ft."status" = 'POSTED'
             AND a."accountType" = 'Equity'
-            AND a."isIntercompany" = false
+            ${intercompanyFilter}
             AND a."balanceSheetCategory" = '${balanceSheetCategory}'
           GROUP BY a."accountCode", a."accountName"
         `;

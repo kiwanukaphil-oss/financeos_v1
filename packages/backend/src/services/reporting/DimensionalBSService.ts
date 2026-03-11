@@ -467,6 +467,10 @@ export class DimensionalBSService {
     let unclassifiedNonCurrentLiabilities = 0;
     let unclassifiedEquity = 0;
 
+    // Intercompany accounts are excluded only for consolidated reports (elimination).
+    // Single-entity reports include them because they are real balances on that entity's books.
+    const isConsolidated = !!consolidationGroupId;
+
     // Aggregate data from each company
     for (const company of companies) {
       log.debug({ companyName: company.name, companyCurrency: company.functionalCurrency, consolidationCurrency, translationNeeded: company.functionalCurrency !== consolidationCurrency }, 'Processing company for BS');
@@ -475,19 +479,22 @@ export class DimensionalBSService {
       const assetBalances = await this.getCategoryBalances(
         company.id,
         "Assets",
-        periodEnd
+        periodEnd,
+        isConsolidated
       );
 
       const liabilityBalances = await this.getCategoryBalances(
         company.id,
         "Liabilities",
-        periodEnd
+        periodEnd,
+        isConsolidated
       );
 
       const equityBalances = await this.getCategoryBalances(
         company.id,
         "Equity",
-        periodEnd
+        periodEnd,
+        isConsolidated
       );
 
       log.debug({ assetCategories: assetBalances.size, liabilityCategories: liabilityBalances.size, equityCategories: equityBalances.size }, 'Category balances loaded');
@@ -957,7 +964,8 @@ export class DimensionalBSService {
   private async getCategoryBalances(
     companyId: string,
     accountType: string,
-    periodEnd: string
+    periodEnd: string,
+    isConsolidated: boolean = true
   ): Promise<
     Map<
       string | null,
@@ -996,7 +1004,7 @@ export class DimensionalBSService {
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
         AND a."accountType" IN (${variantsList})
-        AND a."isIntercompany" = false
+        ${isConsolidated ? `AND a."isIntercompany" = false` : ''}
       GROUP BY a."balanceSheetCategory", a."financialStatementCategory"
       ORDER BY a."balanceSheetCategory" NULLS FIRST
     `;
@@ -1393,14 +1401,141 @@ export class DimensionalBSService {
     translatedAmount: number;
     companyBreakdown: CompanyBreakdown[];
   } | null> {
-    log.debug('Computing RE from Group RE Ledger (same as TB)');
+    if (consolidationGroupId) {
+      log.debug('Computing RE from Group RE Ledger (consolidation mode)');
+      return this.getRetainedEarningsFromLedger(
+        consolidationGroupId,
+        periodEnd,
+        consolidationCurrency
+      );
+    }
 
-    // Use the ledger-based approach (same as Trial Balance)
-    return this.getRetainedEarningsFromLedger(
-      consolidationGroupId,
+    // Single-entity mode: compute RE from prior-year P&L transactions
+    // This mirrors the trial balance approach in fsTemplateRoutes.calculateCompanyRetainedEarnings()
+    log.debug('Computing RE from prior-year P&L transactions (single-entity mode)');
+    return this.computeRetainedEarningsFromPL(
+      companies,
       periodEnd,
-      consolidationCurrency
+      consolidationCurrency,
+      closingRates
     );
+  }
+
+  /**
+   * Compute retained earnings for single-entity mode from prior-year P&L transactions.
+   * RE = cumulative (revenue - expenses) for all periods BEFORE the current fiscal year.
+   * This matches the trial balance approach used in fsTemplateRoutes.calculateCompanyRetainedEarnings().
+   */
+  private async computeRetainedEarningsFromPL(
+    companies: Company[],
+    periodEnd: string,
+    consolidationCurrency: string,
+    closingRates: GlobalExchangeRate[]
+  ): Promise<{
+    translatedAmount: number;
+    companyBreakdown: CompanyBreakdown[];
+  } | null> {
+    let totalTranslated = 0;
+    const companyBreakdown: CompanyBreakdown[] = [];
+
+    for (const company of companies) {
+      // Derive the prior fiscal year-end date as YYYY-MM-DD
+      const fiscalYearStart = this.getFiscalYearStart(periodEnd);
+      const [fyStartYear] = fiscalYearStart.split('-').map(Number);
+      const priorYearEndStr = `${fyStartYear - 1}-12-31`;
+
+      // Sum net revenue through prior year-end: credits - debits for revenue/income accounts
+      const revenueQuery = `
+        SELECT COALESCE(SUM(COALESCE(tl."creditAmountFunctional", 0) - COALESCE(tl."debitAmountFunctional", 0)), 0)::TEXT AS "netAmount"
+        FROM "transaction_lines" tl
+        JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
+        JOIN "accounts" a ON tl."accountId" = a.id
+        WHERE ft."companyId" = '${company.id}'
+          AND ft."transactionDate" <= '${priorYearEndStr}'
+          AND ft."isPosted" = true
+          AND ft."status" = 'POSTED'
+          AND a."isActive" = true
+          AND a."accountType" != 'Retained Earnings'
+          AND (
+            LOWER(a."accountType") LIKE '%revenue%'
+            OR LOWER(a."accountType") LIKE '%income%'
+            OR LOWER(a."financialStatementCategory") = 'revenue'
+            OR a."accountCode" LIKE '4%'
+          )
+      `;
+
+      // Sum net expenses through prior year-end: debits - credits for expense/cost accounts
+      const expenseQuery = `
+        SELECT COALESCE(SUM(COALESCE(tl."debitAmountFunctional", 0) - COALESCE(tl."creditAmountFunctional", 0)), 0)::TEXT AS "netAmount"
+        FROM "transaction_lines" tl
+        JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
+        JOIN "accounts" a ON tl."accountId" = a.id
+        WHERE ft."companyId" = '${company.id}'
+          AND ft."transactionDate" <= '${priorYearEndStr}'
+          AND ft."isPosted" = true
+          AND ft."status" = 'POSTED'
+          AND a."isActive" = true
+          AND a."accountType" != 'Retained Earnings'
+          AND (
+            LOWER(a."accountType") LIKE '%expense%'
+            OR LOWER(a."accountType") LIKE '%cost%'
+            OR LOWER(a."accountType") LIKE '%cogs%'
+            OR LOWER(a."financialStatementCategory") = 'expenses'
+            OR a."accountCode" LIKE '5%'
+            OR a."accountCode" LIKE '6%'
+            OR a."accountCode" LIKE '7%'
+          )
+      `;
+
+      const [revenueResult, expenseResult] = await Promise.all([
+        prisma.$queryRawUnsafe<Array<{ netAmount: string }>>(revenueQuery),
+        prisma.$queryRawUnsafe<Array<{ netAmount: string }>>(expenseQuery),
+      ]);
+
+      const netRevenue = parseFloat(revenueResult[0]?.netAmount || '0');
+      const netExpenses = parseFloat(expenseResult[0]?.netAmount || '0');
+      // RE = prior-year cumulative net income (revenue minus expenses)
+      // BS convention for equity: positive = credit normal balance
+      const reBalanceLocal = netRevenue - netExpenses;
+
+      log.debug({ companyName: company.name, netRevenue, netExpenses, reBalanceLocal, priorYearEndStr }, 'Single-entity RE from P&L');
+
+      if (Math.abs(reBalanceLocal) < 0.01) {
+        continue;
+      }
+
+      // Translate to consolidation currency using closing rate
+      const translated = this.translateBalanceClosingRate(
+        // RE has credit normal balance: put positive RE as credit
+        { debit: reBalanceLocal < 0 ? Math.abs(reBalanceLocal) : 0, credit: reBalanceLocal > 0 ? reBalanceLocal : 0 },
+        company.functionalCurrency,
+        consolidationCurrency,
+        closingRates,
+        periodEnd
+      );
+      const translatedNet = this.calculateNetBalance(translated.debit, translated.credit, 'credit');
+
+      totalTranslated += translatedNet;
+      companyBreakdown.push({
+        companyId: company.id,
+        companyName: company.name,
+        originalCurrency: company.functionalCurrency,
+        originalAmount: reBalanceLocal,
+        closingExchangeRate: translated.exchangeRate,
+        translatedAmount: translatedNet,
+      });
+    }
+
+    if (Math.abs(totalTranslated) < 0.01 && companyBreakdown.length === 0) {
+      return null;
+    }
+
+    log.info({ totalTranslated, companyCount: companyBreakdown.length, currency: consolidationCurrency }, 'Single-entity RE computed from prior-year P&L');
+
+    return {
+      translatedAmount: totalTranslated,
+      companyBreakdown,
+    };
   }
 
   /**
@@ -1695,7 +1830,7 @@ export class DimensionalBSService {
           AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
           AND a."accountType" = '${accountType}'
-          AND a."isIntercompany" = false
+          ${request.consolidationGroupId ? `AND a."isIntercompany" = false` : ''}
           AND a."balanceSheetCategory" IS NULL
         GROUP BY a.id, a."accountCode", a."accountName", a."accountType"
         HAVING SUM(COALESCE(tl."debitAmountFunctional", 0)) + SUM(COALESCE(tl."creditAmountFunctional", 0)) > 0
@@ -2098,7 +2233,6 @@ export class DimensionalBSService {
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
         AND a."accountType" IN (${variantsList})
-        AND a."isIntercompany" = false
         AND a."balanceSheetCategory" = '${balanceSheetCategory}'
       GROUP BY a."accountCode", a."accountName"
       HAVING SUM(COALESCE(tl."debitAmountFunctional", 0)) + SUM(COALESCE(tl."creditAmountFunctional", 0)) > 0
@@ -2129,7 +2263,6 @@ export class DimensionalBSService {
           AND ft."isPosted" = true
           AND ft."status" = 'POSTED'
           AND a."accountType" IN (${variantsList})
-          AND a."isIntercompany" = false
           AND a."balanceSheetCategory" = '${balanceSheetCategory}'
         GROUP BY a."accountCode", a."accountName"
       `;
