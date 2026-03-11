@@ -32,6 +32,13 @@ All 7 reporting services had `AND a."isIntercompany" = false` unconditionally ha
   - 6 query locations across 5 methods made conditional via `intercompanyFilter`
   - `isConsolidated` threaded from `generateSOCE` through `generateFiscalYearData`
 
+### Bug fix: SOCE retained earnings incorrect for single entity
+- `packages/backend/src/services/reporting/SOCEService.ts`
+  - `calculateCumulativePL`: expense sign was wrong — `debit - credit` adds expenses to revenue instead of subtracting. Fixed to `-(debit - credit)` to match the correct pattern in `calculateCompanyPL`
+  - `calculateCumulativePL`: missing 'Cost of Revenue' account type — COGS was excluded from cumulative net income. Added to IN clause
+  - `calculateCompanyPL`: same missing 'Cost of Revenue' — added to IN clause
+  - `calculatePLFromTB`: missing 'cost of revenue' case — COGS line items from trial balance were ignored. Added to the condition
+
 - `packages/backend/src/services/reporting/NotesToFinancialsService.ts`
   - 4 query locations across 2 methods made conditional
 

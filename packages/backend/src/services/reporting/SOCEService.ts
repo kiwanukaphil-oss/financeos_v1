@@ -733,7 +733,7 @@ export class SOCEService {
           CASE
             WHEN a."accountType" = 'Revenue' THEN
               COALESCE(tl."creditAmountFunctional", 0) - COALESCE(tl."debitAmountFunctional", 0)
-            WHEN a."accountType" = 'Expense' THEN
+            WHEN a."accountType" IN ('Expense', 'Cost of Revenue') THEN
               -(COALESCE(tl."debitAmountFunctional", 0) - COALESCE(tl."creditAmountFunctional", 0))
             ELSE 0
           END
@@ -746,7 +746,7 @@ export class SOCEService {
         AND ft."transactionDate" <= '${endDate}'
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
-        AND a."accountType" IN ('Revenue', 'Expense')
+        AND a."accountType" IN ('Revenue', 'Expense', 'Cost of Revenue')
         ${intercompanyFilter}
     `);
     return parseFloat(result[0]?.pl || "0");
@@ -767,7 +767,7 @@ export class SOCEService {
       if (accountType === 'revenue' || accountType === 'income') {
         // Revenue has credit normal balance, so netBalance is positive for credit
         totalRevenue += entry.netBalance;
-      } else if (accountType === 'expense' || accountType === 'expenses') {
+      } else if (accountType === 'expense' || accountType === 'expenses' || accountType === 'cost of revenue') {
         // Expenses have debit normal balance, so netBalance is positive for debit
         totalExpenses += entry.netBalance;
       }
@@ -798,8 +798,8 @@ export class SOCEService {
           CASE
             WHEN a."accountType" = 'Revenue' THEN
               COALESCE(tl."creditAmountFunctional", 0) - COALESCE(tl."debitAmountFunctional", 0)
-            WHEN a."accountType" = 'Expense' THEN
-              COALESCE(tl."debitAmountFunctional", 0) - COALESCE(tl."creditAmountFunctional", 0)
+            WHEN a."accountType" IN ('Expense', 'Cost of Revenue') THEN
+              -(COALESCE(tl."debitAmountFunctional", 0) - COALESCE(tl."creditAmountFunctional", 0))
             ELSE 0
           END
         ), 0)::TEXT as pl
@@ -810,12 +810,11 @@ export class SOCEService {
         AND ft."transactionDate" <= '${periodEndDate}'
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
-        AND a."accountType" IN ('Revenue', 'Expense')
+        AND a."accountType" IN ('Revenue', 'Expense', 'Cost of Revenue')
         ${intercompanyFilter}
     `);
 
-    // Revenue - Expense = Net Income (but query already handles signs)
-    // Actually we need: Revenue (credit positive) - Expense (debit positive)
+    // Net Income = Revenue - Expenses (CASE handles signs: revenue positive, expenses negated)
     const plInFunctional = parseFloat(result[0]?.pl || "0");
 
     // Get company for currency translation
