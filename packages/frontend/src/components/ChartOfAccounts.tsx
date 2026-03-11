@@ -145,7 +145,7 @@ const ChartOfAccounts = () => {
 
   // Constants
   const accountTypes = ["Assets", "Liabilities", "Equity", "Revenue", "Expense", "Retained Earnings"];
-  const expenseFunctions = ["R&D", "S&M", "G&A", "COGS", "Other"];
+  const expenseFunctions = ["R&D", "S&M", "G&A", "COGS", "SBC", "Impairment", "Disposal", "Other"];
   const revenueTypes = ["Product Sales", "Service Revenue", "Other Revenue", "Interest Income"];
   const intercompanyTypes = [
     "receivable",

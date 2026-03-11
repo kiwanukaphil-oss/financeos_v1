@@ -591,6 +591,10 @@ export class GLFileProcessor {
                 'COGS': 'COGS',
                 'INT': 'INT',
                 'DEPR': 'DEPR',
+                'SBC': 'SBC',
+                'IMPAIRMENT': 'IMPAIR',
+                'IMPAIR': 'IMPAIR',
+                'DISPOSAL': 'DISPOSAL',
                 'TAX': 'TAX',
                 'OTHER': 'OTHER',
               };

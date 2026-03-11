@@ -382,10 +382,10 @@ export class DimensionalPLService {
     // Separate expenses by category
     const cogsItems = expenseLineItems.filter((item) => item.dimensionValue === "COGS");
     const operatingItems = expenseLineItems.filter((item) =>
-      ["RD", "SM", "GA", "DEPR"].includes(item.dimensionValue)
+      ["RD", "SM", "GA", "DEPR", "SBC", "IMPAIR"].includes(item.dimensionValue)
     );
     const nonOperatingItems = expenseLineItems.filter((item) =>
-      ["INT", "TAX", "OTHER"].includes(item.dimensionValue)
+      ["INT", "TAX", "OTHER", "DISPOSAL"].includes(item.dimensionValue)
     );
     const expenseUnclassified =
       expenseLineItems.find((item) => item.dimensionValue === "Unclassified") ||

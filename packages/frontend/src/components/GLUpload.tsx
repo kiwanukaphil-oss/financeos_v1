@@ -604,7 +604,7 @@ const GLUpload = () => {
 
     // Function options (for Revenue and Expense accounts)
     const revenueFunctions = ['Product Sales', 'Service Revenue', 'Other Revenue'];
-    const expenseFunctions = ['R&D', 'S&M', 'G&A', 'COGS'];
+    const expenseFunctions = ['R&D', 'S&M', 'G&A', 'COGS', 'SBC', 'Impairment', 'Disposal'];
 
     const updateAccountType = (index: number, type: string) => {
       const updated = [...editableAccounts];

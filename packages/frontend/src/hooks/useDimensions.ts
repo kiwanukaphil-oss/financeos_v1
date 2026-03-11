@@ -50,6 +50,9 @@ export const EXPENSE_FUNCTION_OPTIONS = [
   { value: "GA", label: "G&A (General & Administrative)" },
   { value: "INT", label: "Interest / Finance Expenses" },
   { value: "DEPR", label: "Depreciation & Amortization" },
+  { value: "SBC", label: "Stock-Based Compensation" },
+  { value: "IMPAIR", label: "Impairment Charges" },
+  { value: "DISPOSAL", label: "Loss/Gain on Disposal of Assets" },
   { value: "TAX", label: "Income Tax" },
   { value: "OTHER", label: "Other / Miscellaneous" },
 ] as const;

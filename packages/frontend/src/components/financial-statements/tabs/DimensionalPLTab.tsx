@@ -579,6 +579,9 @@ const DimensionalPLTab: React.FC<DimensionalPLTabProps> = ({
     GA: "General & Administrative (G&A)",
     DEPR: "Depreciation & Amortization",
     INT: "Interest Expense",
+    SBC: "Stock-Based Compensation",
+    IMPAIR: "Impairment Charges",
+    DISPOSAL: "Loss/Gain on Disposal of Assets",
     TAX: "Income Tax Expense",
     OTHER: "Other Expenses",
   };
