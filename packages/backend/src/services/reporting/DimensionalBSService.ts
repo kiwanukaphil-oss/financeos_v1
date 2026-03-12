@@ -164,6 +164,7 @@ const CURRENT_ASSET_CATEGORIES = [
   "Cash and Cash Equivalents",
   "Trade Receivables",
   "Other Receivables",
+  "Related Party Receivables",
   "Inventory",
   "Prepaid Expenses",
   "Other Current Assets",
@@ -174,6 +175,7 @@ const NON_CURRENT_ASSET_CATEGORIES = [
   "Intangible Assets",
   "Goodwill",
   "Long-term Investments",
+  "Related Party Receivables - Non-Current",
   "Deferred Tax Assets",
   "Other Non-Current Assets",
 ];
@@ -987,10 +989,15 @@ export class DimensionalBSService {
       "Equity": ["Equity"],
     };
     const variants = typeVariants[accountType] || [accountType];
-    const variantsList = variants.map(v => `'${v}'`).join(", ");
 
-    // Query cumulative balances to period end grouped by balanceSheetCategory
-    const query = `
+    // Query cumulative balances to period end grouped by balanceSheetCategory.
+    // Uses parameterised array for account type variants and boolean intercompany gate.
+    const results: Array<{
+      categoryValue: string | null;
+      fsCategory: string | null;
+      debit: string;
+      credit: string;
+    }> = await prisma.$queryRawUnsafe(`
       SELECT
         a."balanceSheetCategory" as "categoryValue",
         a."financialStatementCategory" as "fsCategory",
@@ -999,22 +1006,15 @@ export class DimensionalBSService {
       FROM transaction_lines tl
       JOIN financial_transactions ft ON tl."transactionId" = ft.id
       JOIN accounts a ON tl."accountId" = a.id
-      WHERE ft."companyId" = '${companyId}'
-        AND ft."transactionDate" <= '${periodEndDate}'
+      WHERE ft."companyId" = $1
+        AND ft."transactionDate" <= $2
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
-        AND a."accountType" IN (${variantsList})
-        ${isConsolidated ? `AND a."isIntercompany" = false` : ''}
+        AND a."accountType" = ANY($3::text[])
+        AND (a."isIntercompany" = false OR $4)
       GROUP BY a."balanceSheetCategory", a."financialStatementCategory"
       ORDER BY a."balanceSheetCategory" NULLS FIRST
-    `;
-
-    const results: Array<{
-      categoryValue: string | null;
-      fsCategory: string | null;
-      debit: string;
-      credit: string;
-    }> = await prisma.$queryRawUnsafe(query);
+    `, companyId, periodEndDate, variants, !isConsolidated);
 
     const categoryMap = new Map<
       string | null,
@@ -1444,52 +1444,47 @@ export class DimensionalBSService {
       const [fyStartYear] = fiscalYearStart.split('-').map(Number);
       const priorYearEndStr = `${fyStartYear - 1}-12-31`;
 
-      // Sum net revenue through prior year-end: credits - debits for revenue/income accounts
-      const revenueQuery = `
-        SELECT COALESCE(SUM(COALESCE(tl."creditAmountFunctional", 0) - COALESCE(tl."debitAmountFunctional", 0)), 0)::TEXT AS "netAmount"
-        FROM "transaction_lines" tl
-        JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
-        JOIN "accounts" a ON tl."accountId" = a.id
-        WHERE ft."companyId" = '${company.id}'
-          AND ft."transactionDate" <= '${priorYearEndStr}'
-          AND ft."isPosted" = true
-          AND ft."status" = 'POSTED'
-          AND a."isActive" = true
-          AND a."accountType" != 'Retained Earnings'
-          AND (
-            LOWER(a."accountType") LIKE '%revenue%'
-            OR LOWER(a."accountType") LIKE '%income%'
-            OR LOWER(a."financialStatementCategory") = 'revenue'
-            OR a."accountCode" LIKE '4%'
-          )
-      `;
-
-      // Sum net expenses through prior year-end: debits - credits for expense/cost accounts
-      const expenseQuery = `
-        SELECT COALESCE(SUM(COALESCE(tl."debitAmountFunctional", 0) - COALESCE(tl."creditAmountFunctional", 0)), 0)::TEXT AS "netAmount"
-        FROM "transaction_lines" tl
-        JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
-        JOIN "accounts" a ON tl."accountId" = a.id
-        WHERE ft."companyId" = '${company.id}'
-          AND ft."transactionDate" <= '${priorYearEndStr}'
-          AND ft."isPosted" = true
-          AND ft."status" = 'POSTED'
-          AND a."isActive" = true
-          AND a."accountType" != 'Retained Earnings'
-          AND (
-            LOWER(a."accountType") LIKE '%expense%'
-            OR LOWER(a."accountType") LIKE '%cost%'
-            OR LOWER(a."accountType") LIKE '%cogs%'
-            OR LOWER(a."financialStatementCategory") = 'expenses'
-            OR a."accountCode" LIKE '5%'
-            OR a."accountCode" LIKE '6%'
-            OR a."accountCode" LIKE '7%'
-          )
-      `;
-
+      // Sum net revenue and expenses through prior year-end using parameterised queries
       const [revenueResult, expenseResult] = await Promise.all([
-        prisma.$queryRawUnsafe<Array<{ netAmount: string }>>(revenueQuery),
-        prisma.$queryRawUnsafe<Array<{ netAmount: string }>>(expenseQuery),
+        prisma.$queryRaw<Array<{ netAmount: string }>>`
+          SELECT COALESCE(SUM(COALESCE(tl."creditAmountFunctional", 0) - COALESCE(tl."debitAmountFunctional", 0)), 0)::TEXT AS "netAmount"
+          FROM "transaction_lines" tl
+          JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
+          JOIN "accounts" a ON tl."accountId" = a.id
+          WHERE ft."companyId" = ${company.id}
+            AND ft."transactionDate" <= ${priorYearEndStr}
+            AND ft."isPosted" = true
+            AND ft."status" = 'POSTED'
+            AND a."isActive" = true
+            AND a."accountType" != 'Retained Earnings'
+            AND (
+              LOWER(a."accountType") LIKE '%revenue%'
+              OR LOWER(a."accountType") LIKE '%income%'
+              OR LOWER(a."financialStatementCategory") = 'revenue'
+              OR a."accountCode" LIKE '4%'
+            )
+        `,
+        prisma.$queryRaw<Array<{ netAmount: string }>>`
+          SELECT COALESCE(SUM(COALESCE(tl."debitAmountFunctional", 0) - COALESCE(tl."creditAmountFunctional", 0)), 0)::TEXT AS "netAmount"
+          FROM "transaction_lines" tl
+          JOIN "financial_transactions" ft ON tl."transactionId" = ft.id
+          JOIN "accounts" a ON tl."accountId" = a.id
+          WHERE ft."companyId" = ${company.id}
+            AND ft."transactionDate" <= ${priorYearEndStr}
+            AND ft."isPosted" = true
+            AND ft."status" = 'POSTED'
+            AND a."isActive" = true
+            AND a."accountType" != 'Retained Earnings'
+            AND (
+              LOWER(a."accountType") LIKE '%expense%'
+              OR LOWER(a."accountType") LIKE '%cost%'
+              OR LOWER(a."accountType") LIKE '%cogs%'
+              OR LOWER(a."financialStatementCategory") = 'expenses'
+              OR a."accountCode" LIKE '5%'
+              OR a."accountCode" LIKE '6%'
+              OR a."accountCode" LIKE '7%'
+            )
+        `,
       ]);
 
       const netRevenue = parseFloat(revenueResult[0]?.netAmount || '0');
@@ -1810,33 +1805,10 @@ export class DimensionalBSService {
 
     const unclassifiedAccounts: UnclassifiedAccount[] = [];
 
-    for (const company of companies) {
-      // Query accounts with NULL balanceSheetCategory
-      const query = `
-        SELECT
-          a.id as "accountId",
-          a."accountCode",
-          a."accountName",
-          a."accountType",
-          SUM(COALESCE(tl."debitAmountFunctional", 0))::TEXT as debit,
-          SUM(COALESCE(tl."creditAmountFunctional", 0))::TEXT as credit,
-          '${company.id}' as "companyId",
-          '${company.name}' as "companyName"
-        FROM accounts a
-        JOIN transaction_lines tl ON tl."accountId" = a.id
-        JOIN financial_transactions ft ON tl."transactionId" = ft.id
-        WHERE ft."companyId" = '${company.id}'
-          AND ft."transactionDate" <= '${periodEndDate}'
-          AND ft."isPosted" = true
-        AND ft."status" = 'POSTED'
-          AND a."accountType" = '${accountType}'
-          ${request.consolidationGroupId ? `AND a."isIntercompany" = false` : ''}
-          AND a."balanceSheetCategory" IS NULL
-        GROUP BY a.id, a."accountCode", a."accountName", a."accountType"
-        HAVING SUM(COALESCE(tl."debitAmountFunctional", 0)) + SUM(COALESCE(tl."creditAmountFunctional", 0)) > 0
-        ORDER BY a."accountCode"
-      `;
+    const isConsolidatedUnclass = !!request.consolidationGroupId;
 
+    for (const company of companies) {
+      // Query accounts with NULL balanceSheetCategory — all data values parameterised
       const results: Array<{
         accountId: string;
         accountCode: string;
@@ -1846,7 +1818,30 @@ export class DimensionalBSService {
         credit: string;
         companyId: string;
         companyName: string;
-      }> = await prisma.$queryRawUnsafe(query);
+      }> = await prisma.$queryRawUnsafe(`
+        SELECT
+          a.id as "accountId",
+          a."accountCode",
+          a."accountName",
+          a."accountType",
+          SUM(COALESCE(tl."debitAmountFunctional", 0))::TEXT as debit,
+          SUM(COALESCE(tl."creditAmountFunctional", 0))::TEXT as credit,
+          $1 as "companyId",
+          $2 as "companyName"
+        FROM accounts a
+        JOIN transaction_lines tl ON tl."accountId" = a.id
+        JOIN financial_transactions ft ON tl."transactionId" = ft.id
+        WHERE ft."companyId" = $1
+          AND ft."transactionDate" <= $3
+          AND ft."isPosted" = true
+          AND ft."status" = 'POSTED'
+          AND a."accountType" = $4
+          AND (a."isIntercompany" = false OR $5)
+          AND a."balanceSheetCategory" IS NULL
+        GROUP BY a.id, a."accountCode", a."accountName", a."accountType"
+        HAVING SUM(COALESCE(tl."debitAmountFunctional", 0)) + SUM(COALESCE(tl."creditAmountFunctional", 0)) > 0
+        ORDER BY a."accountCode"
+      `, company.id, company.name, periodEndDate, accountType, !isConsolidatedUnclass);
 
       for (const row of results) {
         const debit = parseFloat(row.debit);
@@ -1970,12 +1965,16 @@ export class DimensionalBSService {
       "Liabilities": ["Liabilities", "Liability"],
     };
     const variants = typeVariants[accountType] || [accountType];
-    const variantsList = variants.map(v => `'${v}'`).join(", ");
 
     // Query each company and accumulate (with FX translation)
     for (const company of allCompanies) {
-      // Current period query - direct category filter
-      const currentQuery = `
+      // Current period query — uses parameterised array for account type variants
+      const currentResults: Array<{
+        accountCode: string;
+        accountName: string;
+        debit: string;
+        credit: string;
+      }> = await prisma.$queryRawUnsafe(`
         SELECT
           a."accountCode",
           a."accountName",
@@ -1984,22 +1983,15 @@ export class DimensionalBSService {
         FROM accounts a
         JOIN transaction_lines tl ON tl."accountId" = a.id
         JOIN financial_transactions ft ON tl."transactionId" = ft.id
-        WHERE ft."companyId" = '${company.id}'
-          AND ft."transactionDate" <= '${periodEndDate}'
+        WHERE ft."companyId" = $1
+          AND ft."transactionDate" <= $2
           AND ft."isPosted" = true
           AND ft."status" = 'POSTED'
-          AND a."accountType" IN (${variantsList})
+          AND a."accountType" = ANY($3::text[])
           AND a."isIntercompany" = false
-          AND a."balanceSheetCategory" = '${balanceSheetCategory}'
+          AND a."balanceSheetCategory" = $4
         GROUP BY a."accountCode", a."accountName"
-      `;
-
-      const currentResults: Array<{
-        accountCode: string;
-        accountName: string;
-        debit: string;
-        credit: string;
-      }> = await prisma.$queryRawUnsafe(currentQuery);
+      `, company.id, periodEndDate, variants, balanceSheetCategory);
 
       // Apply FX translation and accumulate
       for (const row of currentResults) {
@@ -2033,7 +2025,12 @@ export class DimensionalBSService {
 
       // Comparative period query if requested
       if (comparativePeriodEndDate) {
-        const comparativeQuery = `
+        const comparativeResults: Array<{
+          accountCode: string;
+          accountName: string;
+          debit: string;
+          credit: string;
+        }> = await prisma.$queryRawUnsafe(`
           SELECT
             a."accountCode",
             a."accountName",
@@ -2042,22 +2039,15 @@ export class DimensionalBSService {
           FROM accounts a
           JOIN transaction_lines tl ON tl."accountId" = a.id
           JOIN financial_transactions ft ON tl."transactionId" = ft.id
-          WHERE ft."companyId" = '${company.id}'
-            AND ft."transactionDate" <= '${comparativePeriodEndDate}'
+          WHERE ft."companyId" = $1
+            AND ft."transactionDate" <= $2
             AND ft."isPosted" = true
             AND ft."status" = 'POSTED'
-            AND a."accountType" IN (${variantsList})
+            AND a."accountType" = ANY($3::text[])
             AND a."isIntercompany" = false
-            AND a."balanceSheetCategory" = '${balanceSheetCategory}'
+            AND a."balanceSheetCategory" = $4
           GROUP BY a."accountCode", a."accountName"
-        `;
-
-        const comparativeResults: Array<{
-          accountCode: string;
-          accountName: string;
-          debit: string;
-          credit: string;
-        }> = await prisma.$queryRawUnsafe(comparativeQuery);
+        `, company.id, comparativePeriodEndDate, variants, balanceSheetCategory);
 
         for (const row of comparativeResults) {
           const debit = parseFloat(row.debit) || 0;
@@ -2216,10 +2206,14 @@ export class DimensionalBSService {
       "Liabilities": ["Liabilities", "Liability"],
     };
     const variants = typeVariants[accountType] || [accountType];
-    const variantsList = variants.map(v => `'${v}'`).join(", ");
 
-    // Query current period balances
-    const currentQuery = `
+    // Query current period balances — parameterised with ANY() for account type variants
+    const currentResults: Array<{
+      accountCode: string;
+      accountName: string;
+      debit: string;
+      credit: string;
+    }> = await prisma.$queryRawUnsafe(`
       SELECT
         a."accountCode",
         a."accountName",
@@ -2228,28 +2222,26 @@ export class DimensionalBSService {
       FROM accounts a
       JOIN transaction_lines tl ON tl."accountId" = a.id
       JOIN financial_transactions ft ON tl."transactionId" = ft.id
-      WHERE ft."companyId" = '${companyId}'
-        AND ft."transactionDate" <= '${periodEndDate}'
+      WHERE ft."companyId" = $1
+        AND ft."transactionDate" <= $2
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
-        AND a."accountType" IN (${variantsList})
-        AND a."balanceSheetCategory" = '${balanceSheetCategory}'
+        AND a."accountType" = ANY($3::text[])
+        AND a."balanceSheetCategory" = $4
       GROUP BY a."accountCode", a."accountName"
       HAVING SUM(COALESCE(tl."debitAmountFunctional", 0)) + SUM(COALESCE(tl."creditAmountFunctional", 0)) > 0
       ORDER BY a."accountCode"
-    `;
-
-    const currentResults: Array<{
-      accountCode: string;
-      accountName: string;
-      debit: string;
-      credit: string;
-    }> = await prisma.$queryRawUnsafe(currentQuery);
+    `, companyId, periodEndDate, variants, balanceSheetCategory);
 
     // Query comparative period balances if requested
     let comparativeMap = new Map<string, { debit: number; credit: number }>();
     if (comparativePeriodEndDate) {
-      const comparativeQuery = `
+      const comparativeResults: Array<{
+        accountCode: string;
+        accountName: string;
+        debit: string;
+        credit: string;
+      }> = await prisma.$queryRawUnsafe(`
         SELECT
           a."accountCode",
           a."accountName",
@@ -2258,21 +2250,14 @@ export class DimensionalBSService {
         FROM accounts a
         JOIN transaction_lines tl ON tl."accountId" = a.id
         JOIN financial_transactions ft ON tl."transactionId" = ft.id
-        WHERE ft."companyId" = '${companyId}'
-          AND ft."transactionDate" <= '${comparativePeriodEndDate}'
+        WHERE ft."companyId" = $1
+          AND ft."transactionDate" <= $2
           AND ft."isPosted" = true
           AND ft."status" = 'POSTED'
-          AND a."accountType" IN (${variantsList})
-          AND a."balanceSheetCategory" = '${balanceSheetCategory}'
+          AND a."accountType" = ANY($3::text[])
+          AND a."balanceSheetCategory" = $4
         GROUP BY a."accountCode", a."accountName"
-      `;
-
-      const comparativeResults: Array<{
-        accountCode: string;
-        accountName: string;
-        debit: string;
-        credit: string;
-      }> = await prisma.$queryRawUnsafe(comparativeQuery);
+      `, companyId, comparativePeriodEndDate, variants, balanceSheetCategory);
 
       for (const row of comparativeResults) {
         comparativeMap.set(row.accountCode, {

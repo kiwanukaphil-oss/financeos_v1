@@ -69,7 +69,7 @@ router.get('/re/:companyId/balance', asyncHandler(async (req: Request, res: Resp
 router.post('/re/:companyId/opening-balance', asyncHandler(async (req: Request, res: Response) => {
   const { companyId } = req.params;
   const { period, amount, notes } = req.body;
-  const createdBy = req.body.createdBy || 'USER';
+  const createdBy = (req as any).user?.email || (req as any).user?.id || 'UNKNOWN';
 
   if (!period || amount === undefined) {
     return res.status(400).json({
@@ -96,7 +96,7 @@ router.post('/re/:companyId/opening-balance', asyncHandler(async (req: Request, 
 router.post('/re/:companyId/manual-entry', asyncHandler(async (req: Request, res: Response) => {
   const { companyId } = req.params;
   const { period, amount, description, postingType, notes } = req.body;
-  const createdBy = req.body.createdBy || 'USER';
+  const createdBy = (req as any).user?.email || (req as any).user?.id || 'UNKNOWN';
 
   if (!period || amount === undefined || !description || !postingType) {
     return res.status(400).json({
@@ -125,7 +125,7 @@ router.post('/re/:companyId/manual-entry', asyncHandler(async (req: Request, res
 router.put('/re/entry/:entryId', asyncHandler(async (req: Request, res: Response) => {
   const { entryId } = req.params;
   const { amount, description, notes } = req.body;
-  const updatedBy = req.body.updatedBy || 'USER';
+  const updatedBy = (req as any).user?.email || (req as any).user?.id || 'UNKNOWN';
 
   if (!amount && !description && !notes) {
     return res.status(400).json({
@@ -163,7 +163,7 @@ router.delete('/re/entry/:entryId', asyncHandler(async (req: Request, res: Respo
 router.post('/re/:companyId/year-end-close', asyncHandler(async (req: Request, res: Response) => {
   const { companyId } = req.params;
   const { fiscalYearEndPeriod, netIncome } = req.body;
-  const closedBy = req.body.closedBy || 'USER';
+  const closedBy = (req as any).user?.email || (req as any).user?.id || 'UNKNOWN';
 
   if (!fiscalYearEndPeriod || netIncome === undefined) {
     return res.status(400).json({

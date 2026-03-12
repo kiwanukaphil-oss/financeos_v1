@@ -1,11 +1,15 @@
 // router.tsx
 /**
  * Application Router Configuration
- * Defines all routes for the FinanceOS application
+ * Defines all routes for the FinanceOS application.
+ * All authenticated routes are wrapped in ProtectedLayout which
+ * redirects to /login if the user is not authenticated. (ADR-006)
  */
 
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import AppLayout from './layouts/AppLayout';
+import ProtectedLayout from './layouts/ProtectedLayout';
+import LoginPage from './pages/LoginPage';
 
 // Main modules
 import Dashboard from './components/Dashboard';
@@ -36,9 +40,15 @@ import BankConfigurationManager from './components/admin/BankConfigurationManage
 import DimensionManagement from './pages/admin/DimensionManagement';
 
 export const router = createBrowserRouter([
+  // Public route — login page (outside ProtectedLayout)
+  {
+    path: '/login',
+    element: <LoginPage />,
+  },
+  // All authenticated routes wrapped in ProtectedLayout (ADR-006)
   {
     path: '/',
-    element: <AppLayout />,
+    element: <ProtectedLayout />,
     children: [
       {
         index: true,

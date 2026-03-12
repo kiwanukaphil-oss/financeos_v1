@@ -2,9 +2,9 @@
 // React hooks for dimension value management
 
 import { useState, useEffect, useCallback } from "react";
-import axios from "axios";
+import { apiFetch, API_URL } from "../services/api";
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
+const API_BASE_URL = `${API_URL}/api`;
 
 // ==============================================================================
 // TYPES
@@ -95,20 +95,14 @@ export function useDimensionValues(companyId: string, dimensionType: DimensionTy
     setError(null);
 
     try {
-      const response = await axios.get(
-        `${API_BASE_URL}/dimensions/${companyId}/${dimensionType}/values`,
-        {
-          headers: {
-            "X-Dev-Bypass-Auth": "true",
-            "X-Dev-Company-Id": companyId,
-          },
-        }
+      const response = await apiFetch(
+        `${API_BASE_URL}/dimensions/${companyId}/${dimensionType}/values`
       );
+      const data = await response.json();
 
-      setValues(response.data.values || []);
+      setValues(data.values || []);
     } catch (err: any) {
-      console.error("Error fetching dimension values:", err);
-      setError(err.response?.data?.error || "Failed to fetch dimension values");
+      setError(err.message || "Failed to fetch dimension values");
       setValues([]);
     } finally {
       setLoading(false);
@@ -142,21 +136,15 @@ export function useCreateDimensionValue() {
     setError(null);
 
     try {
-      const response = await axios.post(
+      const response = await apiFetch(
         `${API_BASE_URL}/dimensions/${companyId}/${dimensionType}/values`,
-        { value },
-        {
-          headers: {
-            "X-Dev-Bypass-Auth": "true",
-            "X-Dev-Company-Id": companyId,
-          },
-        }
+        { method: "POST", body: JSON.stringify({ value }) }
       );
+      const data = await response.json();
 
-      return response.data.dimensionValue;
+      return data.dimensionValue;
     } catch (err: any) {
-      console.error("Error creating dimension value:", err);
-      setError(err.response?.data?.error || "Failed to create dimension value");
+      setError(err.message || "Failed to create dimension value");
       return null;
     } finally {
       setCreating(false);
@@ -187,21 +175,15 @@ export function useUpdateDimensionValue() {
     setError(null);
 
     try {
-      const response = await axios.put(
+      const response = await apiFetch(
         `${API_BASE_URL}/dimensions/${companyId}/${dimensionType}/values/${valueId}`,
-        { value: newValue },
-        {
-          headers: {
-            "X-Dev-Bypass-Auth": "true",
-            "X-Dev-Company-Id": companyId,
-          },
-        }
+        { method: "PUT", body: JSON.stringify({ value: newValue }) }
       );
+      const data = await response.json();
 
-      return response.data.dimensionValue;
+      return data.dimensionValue;
     } catch (err: any) {
-      console.error("Error updating dimension value:", err);
-      setError(err.response?.data?.error || "Failed to update dimension value");
+      setError(err.message || "Failed to update dimension value");
       return null;
     } finally {
       setUpdating(false);
@@ -231,20 +213,14 @@ export function useDeactivateDimensionValue() {
     setError(null);
 
     try {
-      await axios.delete(
+      await apiFetch(
         `${API_BASE_URL}/dimensions/${companyId}/${dimensionType}/values/${valueId}`,
-        {
-          headers: {
-            "X-Dev-Bypass-Auth": "true",
-            "X-Dev-Company-Id": companyId,
-          },
-        }
+        { method: "DELETE" }
       );
 
       return true;
     } catch (err: any) {
-      console.error("Error deactivating dimension value:", err);
-      setError(err.response?.data?.error || "Failed to deactivate dimension value");
+      setError(err.message || "Failed to deactivate dimension value");
       return false;
     } finally {
       setDeactivating(false);
@@ -270,21 +246,14 @@ export function useReactivateDimensionValue() {
     setError(null);
 
     try {
-      await axios.post(
+      await apiFetch(
         `${API_BASE_URL}/dimensions/${companyId}/${dimensionType}/values/${valueId}/activate`,
-        {},
-        {
-          headers: {
-            "X-Dev-Bypass-Auth": "true",
-            "X-Dev-Company-Id": companyId,
-          },
-        }
+        { method: "POST", body: JSON.stringify({}) }
       );
 
       return true;
     } catch (err: any) {
-      console.error("Error reactivating dimension value:", err);
-      setError(err.response?.data?.error || "Failed to reactivate dimension value");
+      setError(err.message || "Failed to reactivate dimension value");
       return false;
     } finally {
       setReactivating(false);
@@ -315,21 +284,14 @@ export function useMergeDimensionValues() {
     setError(null);
 
     try {
-      await axios.post(
+      await apiFetch(
         `${API_BASE_URL}/dimensions/${companyId}/${dimensionType}/merge`,
-        { targetValueId, sourceValueIds },
-        {
-          headers: {
-            "X-Dev-Bypass-Auth": "true",
-            "X-Dev-Company-Id": companyId,
-          },
-        }
+        { method: "POST", body: JSON.stringify({ targetValueId, sourceValueIds }) }
       );
 
       return true;
     } catch (err: any) {
-      console.error("Error merging dimension values:", err);
-      setError(err.response?.data?.error || "Failed to merge dimension values");
+      setError(err.message || "Failed to merge dimension values");
       return false;
     } finally {
       setMerging(false);
@@ -364,21 +326,15 @@ export function useCopyDimensionValues() {
     setError(null);
 
     try {
-      const response = await axios.post(
+      const response = await apiFetch(
         `${API_BASE_URL}/dimensions/${targetCompanyId}/${dimensionType}/copy-from`,
-        { sourceCompanyId },
-        {
-          headers: {
-            "X-Dev-Bypass-Auth": "true",
-            "X-Dev-Company-Id": targetCompanyId,
-          },
-        }
+        { method: "POST", body: JSON.stringify({ sourceCompanyId }) }
       );
+      const data = await response.json();
 
-      return response.data.results;
+      return data.results;
     } catch (err: any) {
-      console.error("Error copying dimension values:", err);
-      setError(err.response?.data?.error || "Failed to copy dimension values");
+      setError(err.message || "Failed to copy dimension values");
       return null;
     } finally {
       setCopying(false);
@@ -407,17 +363,12 @@ export function useDimensionStats(companyId: string) {
     setError(null);
 
     try {
-      const response = await axios.get(`${API_BASE_URL}/dimensions/${companyId}/stats`, {
-        headers: {
-          "X-Dev-Bypass-Auth": "true",
-          "X-Dev-Company-Id": companyId,
-        },
-      });
+      const response = await apiFetch(`${API_BASE_URL}/dimensions/${companyId}/stats`);
+      const data = await response.json();
 
-      setStats(response.data);
+      setStats(data);
     } catch (err: any) {
-      console.error("Error fetching dimension stats:", err);
-      setError(err.response?.data?.error || "Failed to fetch dimension statistics");
+      setError(err.message || "Failed to fetch dimension statistics");
       setStats(null);
     } finally {
       setLoading(false);

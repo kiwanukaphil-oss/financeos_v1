@@ -4,24 +4,19 @@ import { useToast } from "../components/ui/toast";
 export const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 
 /**
- * Get headers for API requests
- * In development mode, adds bypass header so you don't need to log in
- * In production, includes the JWT token from localStorage
+ * Get headers for API requests.
+ * Always uses JWT token from localStorage — no dev bypass on the frontend.
+ * The backend dev bypass (ENABLE_DEV_AUTH_BYPASS) is a separate mechanism
+ * that can be used with tools like Postman/curl if needed. (ADR-006)
  */
 export const getAuthHeaders = (): HeadersInit => {
   const headers: HeadersInit = {
     "Content-Type": "application/json",
   };
 
-  // In development, use bypass header
-  if (import.meta.env.DEV) {
-    headers["X-Dev-Bypass-Auth"] = "true";
-  } else {
-    // In production, use JWT token
-    const token = localStorage.getItem("authToken");
-    if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
-    }
+  const token = localStorage.getItem("authToken");
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
   }
 
   return headers;
@@ -61,22 +56,22 @@ const handleResponse = async (response: Response) => {
 };
 
 export const fetchCompanyDetails = async (companyId: string) => {
-  const response = await fetch(`${API_URL}/api/companies/${companyId}`);
+  const response = await apiFetch(`${API_URL}/api/companies/${companyId}`);
   return handleResponse(response);
 };
 
 export const fetchProcessedPeriods = async (companyId: string) => {
-  const response = await fetch(`${API_URL}/api/payroll/periods/processed/${companyId}`);
+  const response = await apiFetch(`${API_URL}/api/payroll/periods/processed/${companyId}`);
   return handleResponse(response);
 };
 
 export const fetchEmployees = async (companyId: string, params: URLSearchParams) => {
-  const response = await fetch(`${API_URL}/api/payroll/employees?${params}`);
+  const response = await apiFetch(`${API_URL}/api/payroll/employees?${params}`);
   return handleResponse(response);
 };
 
 export const fetchEmployeeStats = async (companyId: string) => {
-  const response = await fetch(`${API_URL}/api/payroll/employees/stats/${companyId}`);
+  const response = await apiFetch(`${API_URL}/api/payroll/employees/stats/${companyId}`);
   return handleResponse(response);
 };
 
@@ -87,9 +82,8 @@ export const processIndividualPayroll = async (payload: {
   payDate: string;
   grossSalary: number;
 }) => {
-  const response = await fetch(`${API_URL}/api/payroll/records`, {
+  const response = await apiFetch(`${API_URL}/api/payroll/records`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
   return handleResponse(response);
@@ -102,32 +96,30 @@ export const processBulkPayroll = async (payload: {
   payDate: string;
   grossSalary: number | undefined;
 }) => {
-  const response = await fetch(`${API_URL}/api/payroll/records`, {
+  const response = await apiFetch(`${API_URL}/api/payroll/records`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
   return handleResponse(response);
 };
 
 export const terminateEmployee = async (employeeId: string, payload: { status: string; contractEndDate: string }) => {
-  const response = await fetch(`${API_URL}/api/payroll/employees/${employeeId}`, {
+  const response = await apiFetch(`${API_URL}/api/payroll/employees/${employeeId}`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
   return handleResponse(response);
 };
 
 export const deleteEmployee = async (employeeId: string) => {
-  const response = await fetch(`${API_URL}/api/payroll/employees/${employeeId}`, {
+  const response = await apiFetch(`${API_URL}/api/payroll/employees/${employeeId}`, {
     method: "DELETE",
   });
   return handleResponse(response);
 };
 
 export const downloadEmployeeTemplate = async (companyId: string) => {
-  const response = await fetch(`${API_URL}/api/payroll/employees/template/${companyId}`);
+  const response = await apiFetch(`${API_URL}/api/payroll/employees/template/${companyId}`);
   if (!response.ok) {
     throw new Error("Failed to download template");
   }
@@ -135,7 +127,7 @@ export const downloadEmployeeTemplate = async (companyId: string) => {
 };
 
 export const uploadEmployees = async (formData: FormData) => {
-  const response = await fetch(`${API_URL}/api/payroll/employees/bulk-upload`, {
+  const response = await apiFetch(`${API_URL}/api/payroll/employees/bulk-upload`, {
     method: "POST",
     body: formData,
   });
@@ -148,9 +140,8 @@ export const saveEmployee = async (employeeData: any, employeeId?: string) => {
     : `${API_URL}/api/payroll/employees`;
   const method = employeeId ? "PUT" : "POST";
 
-  const response = await fetch(url, {
+  const response = await apiFetch(url, {
     method,
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(employeeData),
   });
   return handleResponse(response);

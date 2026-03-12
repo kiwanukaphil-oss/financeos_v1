@@ -33,6 +33,31 @@ interface ErrorResponse {
 }
 
 /**
+ * Keys whose values must never appear in logs. Matched case-insensitively
+ * against top-level keys of request bodies, params, and query strings.
+ */
+const SENSITIVE_KEYS = [
+  'password', 'token', 'secret', 'jwt', 'authorization',
+  'bankAccountNumber', 'accountNumber', 'sortCode',
+  'nssf', 'tin', 'nationalId', 'creditCard', 'ssn',
+];
+
+/**
+ * Returns a shallow copy of obj with sensitive fields replaced by '[REDACTED]'.
+ * Only checks top-level keys to avoid performance overhead on deeply nested bodies.
+ */
+function redactSensitiveFields(obj: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  if (!obj || typeof obj !== 'object') return obj;
+  const redacted = { ...obj };
+  for (const key of Object.keys(redacted)) {
+    if (SENSITIVE_KEYS.some(s => key.toLowerCase().includes(s.toLowerCase()))) {
+      redacted[key] = '[REDACTED]';
+    }
+  }
+  return redacted;
+}
+
+/**
  * Application error codes
  */
 export const ErrorCodes = {
@@ -175,9 +200,9 @@ export const errorHandler = (
     request: {
       method: req.method,
       url: req.originalUrl,
-      body: req.body,
+      body: redactSensitiveFields(req.body),
       params: req.params,
-      query: req.query,
+      query: redactSensitiveFields(req.query),
     },
   }, "Request error");
 

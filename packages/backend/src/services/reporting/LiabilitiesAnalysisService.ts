@@ -520,15 +520,12 @@ export class LiabilitiesAnalysisService {
   ): Promise<Array<{ accountId: string; accountCode: string; accountName: string; balance: number }>> {
     if (accountIds.length === 0) return [];
 
-    // Exclude intercompany accounts only for consolidated reports to avoid double-counting
-    const intercompanyFilter = isConsolidated ? `AND a."isIntercompany" = false` : '';
-
     const result: Array<{
       accountId: string;
       accountCode: string;
       accountName: string;
       balance: string;
-    }> = await prisma.$queryRawUnsafe(`
+    }> = await prisma.$queryRaw`
       SELECT
         a.id as "accountId",
         a."accountCode",
@@ -539,14 +536,14 @@ export class LiabilitiesAnalysisService {
       FROM accounts a
       JOIN transaction_lines tl ON tl."accountId" = a.id
       JOIN financial_transactions ft ON tl."transactionId" = ft.id
-      WHERE a.id = ANY($1::text[])
-        AND a."companyId" = $2
-        ${intercompanyFilter}
+      WHERE a.id = ANY(${accountIds})
+        AND a."companyId" = ${companyId}
+        AND (a."isIntercompany" = false OR ${!isConsolidated})
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
-        AND ft."transactionDate" <= $3
+        AND ft."transactionDate" <= ${asOfDate}
       GROUP BY a.id, a."accountCode", a."accountName"
-    `, accountIds, companyId, asOfDate);
+    `;
 
     return result.map((r) => ({
       accountId: r.accountId,

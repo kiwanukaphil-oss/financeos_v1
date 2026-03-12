@@ -20,7 +20,7 @@ import authRoutes from "./routes/authRoutes";
 import companyRoutes from "./routes/companyRoutes";
 import glUploadRoutes from "./routes/glUploadRoutes";
 import journalEntryRoutes from "./routes/journalEntryRoutes";
-import payrollRoutes from "./routes/payrollRoutes";
+import payrollRoutes from "./routes/payroll";
 import deductionRoutes from "./routes/deductionRoutes";
 import taxConfigRoutes from "./routes/admin/taxConfigRoutes";
 import jurisdictionRoutes from "./routes/admin/jurisdictionRoutes";
@@ -30,7 +30,7 @@ import fsTemplateRoutes from "./routes/fsTemplateRoutes";
 import dimensionRoutes from "./routes/dimensionRoutes";
 import groupLedgerRoutes from "./routes/groupLedgerRoutes";
 import companyLedgerRoutes from "./routes/companyLedgerRoutes";
-import { authenticateToken } from "./middleware/auth";
+import { authenticateToken, requireRole } from "./middleware/auth";
 import logger, { requestLogger } from "./utils/logger";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
 
@@ -87,14 +87,18 @@ app.use("/api/auth", authRoutes);
 // ============================================================================
 // PROTECTED ROUTES (Authentication required)
 // ============================================================================
-// Note: In development mode (NODE_ENV=development), you can bypass auth
-// by passing header: X-Dev-Bypass-Auth: true
-// This allows testing without logging in during development.
+// Dev bypass is only active when BOTH NODE_ENV=development AND
+// ENABLE_DEV_AUTH_BYPASS=true are set. This prevents accidental bypass
+// in any deployed environment. (ADR-006)
 
-// Development auth bypass middleware
+const isDevBypassEnabled =
+  process.env.NODE_ENV === "development" &&
+  process.env.ENABLE_DEV_AUTH_BYPASS === "true";
+
+// Development auth bypass middleware — gated behind explicit env var (ADR-006)
 const devAuthBypass = (req: any, res: any, next: any) => {
   if (
-    process.env.NODE_ENV === "development" &&
+    isDevBypassEnabled &&
     req.headers["x-dev-bypass-auth"] === "true"
   ) {
     // Set a mock user for development
@@ -125,18 +129,18 @@ app.use("/api/payroll", devAuthBypass, payrollRoutes);
 // Deduction management routes
 app.use("/api/deductions", devAuthBypass, deductionRoutes);
 
-// Jurisdiction management routes
+// Jurisdiction management routes — admin only (ADR-006)
 // IMPORTANT: Must come BEFORE /api/admin to avoid route conflicts
-app.use("/api/admin/jurisdictions", devAuthBypass, jurisdictionRoutes);
+app.use("/api/admin/jurisdictions", devAuthBypass, requireRole("admin"), jurisdictionRoutes);
 
-// Tax configuration admin routes
-app.use("/api/admin", devAuthBypass, taxConfigRoutes);
+// Tax configuration admin routes — admin only (ADR-006)
+app.use("/api/admin", devAuthBypass, requireRole("admin"), taxConfigRoutes);
 
 // Entity management routes
 app.use("/api/entities", devAuthBypass, entityRoutes);
 
-// Bulk Data Editor routes
-app.use("/api/admin/bulk-editor", devAuthBypass, bulkEditorRoutes);
+// Bulk Data Editor routes — admin or manager (ADR-006)
+app.use("/api/admin/bulk-editor", devAuthBypass, requireRole("admin", "manager"), bulkEditorRoutes);
 
 // Dimension Value Management routes
 app.use("/api/dimensions", devAuthBypass, dimensionRoutes);

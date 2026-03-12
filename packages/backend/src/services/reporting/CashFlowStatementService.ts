@@ -935,8 +935,7 @@ export class CashFlowStatementService {
     // Calculate cumulative balance up to and including the period
     const periodEndDate = this.getLastDayOfMonth(periodEnd);
 
-    const intercompanyFilter = isConsolidated ? `AND a."isIntercompany" = false` : '';
-    const result: Array<{ balance: string }> = await prisma.$queryRawUnsafe(`
+    const result: Array<{ balance: string }> = await prisma.$queryRaw`
       SELECT
         COALESCE(SUM(
           CASE
@@ -949,13 +948,13 @@ export class CashFlowStatementService {
       FROM transaction_lines tl
       JOIN financial_transactions ft ON tl."transactionId" = ft.id
       JOIN accounts a ON tl."accountId" = a.id
-      WHERE ft."companyId" = '${companyId}'
-        AND ft."transactionDate" <= '${periodEndDate}'
+      WHERE ft."companyId" = ${companyId}
+        AND ft."transactionDate" <= ${periodEndDate}
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
-        AND a."balanceSheetCategory" = '${balanceSheetCategory}'
-        ${intercompanyFilter}
-    `);
+        AND a."balanceSheetCategory" = ${balanceSheetCategory}
+        AND (a."isIntercompany" = false OR ${!isConsolidated})
+    `;
 
     return parseFloat(result[0]?.balance || "0");
   }
@@ -978,8 +977,7 @@ export class CashFlowStatementService {
     const { periodStart, periodEnd } = this.parsePeriodToDates(period);
 
     for (const company of companies) {
-      const intercompanyFilter = isConsolidated ? `AND a."isIntercompany" = false` : '';
-      const result: Array<{ amount: string }> = await prisma.$queryRawUnsafe(`
+      const result: Array<{ amount: string }> = await prisma.$queryRaw`
         SELECT
           COALESCE(SUM(
             COALESCE(tl."debitAmountFunctional", 0) - COALESCE(tl."creditAmountFunctional", 0)
@@ -987,14 +985,14 @@ export class CashFlowStatementService {
         FROM transaction_lines tl
         JOIN financial_transactions ft ON tl."transactionId" = ft.id
         JOIN accounts a ON tl."accountId" = a.id
-        WHERE ft."companyId" = '${company.id}'
-          AND ft."transactionDate" >= '${periodStart}'
-          AND ft."transactionDate" <= '${periodEnd}'
+        WHERE ft."companyId" = ${company.id}
+          AND ft."transactionDate" >= ${periodStart}
+          AND ft."transactionDate" <= ${periodEnd}
           AND ft."isPosted" = true
           AND ft."status" = 'POSTED'
-          AND tl."expenseFunction"::TEXT = '${expenseFunction}'
-          ${intercompanyFilter}
-      `);
+          AND tl."expenseFunction"::TEXT = ${expenseFunction}
+          AND (a."isIntercompany" = false OR ${!isConsolidated})
+      `;
 
       const amountInFunctional = parseFloat(result[0]?.amount || "0");
       const translated = this.translateAmount(
@@ -1026,11 +1024,10 @@ export class CashFlowStatementService {
     const result: Partial<Record<CashFlowTag, number>> = {};
 
     for (const company of companies) {
-      const intercompanyFilter = isConsolidated ? `AND a."isIntercompany" = false` : '';
       const queryResult: Array<{
         cashFlowTag: string;
         amount: string;
-      }> = await prisma.$queryRawUnsafe(`
+      }> = await prisma.$queryRaw`
         SELECT
           tl."cashFlowTag"::TEXT as "cashFlowTag",
           COALESCE(SUM(
@@ -1039,15 +1036,15 @@ export class CashFlowStatementService {
         FROM transaction_lines tl
         JOIN financial_transactions ft ON tl."transactionId" = ft.id
         JOIN accounts a ON tl."accountId" = a.id
-        WHERE ft."companyId" = '${company.id}'
-          AND ft."transactionDate" >= '${periodStart}'
-          AND ft."transactionDate" <= '${periodEnd}'
+        WHERE ft."companyId" = ${company.id}
+          AND ft."transactionDate" >= ${periodStart}
+          AND ft."transactionDate" <= ${periodEnd}
           AND ft."isPosted" = true
           AND ft."status" = 'POSTED'
           AND tl."cashFlowTag" IS NOT NULL
-          ${intercompanyFilter}
+          AND (a."isIntercompany" = false OR ${!isConsolidated})
         GROUP BY tl."cashFlowTag"
-      `);
+      `;
 
       for (const row of queryResult) {
         const tag = row.cashFlowTag as CashFlowTag;

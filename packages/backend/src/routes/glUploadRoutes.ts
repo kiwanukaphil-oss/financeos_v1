@@ -13,10 +13,10 @@
  *
  * Dependencies: services/gl-processor/database/UploadBatchManager, services/reporting/FinancialReportingService, services/TemplateService, services/gl-processor/utils/DateUtils, services/queue, config/database, middleware/errorHandler, utils/logger
  *
- * Notes: File processing is queued via glProcessingQueue for async handling. Multer is configured with a 50MB limit. Auth middleware is a placeholder that extracts companyId from URL params.
+ * Notes: File processing is queued via glProcessingQueue for async handling. Multer is configured with a 50MB limit. Auth is handled at app.ts level via devAuthBypass (ADR-006).
  */
 
-import express, { Request, Response, NextFunction } from "express";
+import express, { Request, Response } from "express";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
@@ -99,48 +99,9 @@ const upload = multer({
   },
 });
 
-// Placeholder for authentication middleware
-// Remove or modify the hardcoded authentication middleware
-const authenticateUser = (req: Request, res: Response, next: NextFunction) => {
-  // For now, we'll use a simple approach that doesn't hardcode data
-  // but still allows development to continue
-
-  // Extract company ID from the URL parameters
-  const companyId = req.params.companyId;
-
-  // If there's no company ID in the URL, but we need one, we'll handle this per endpoint
-  // For now, set a basic user context
-  (req as any).user = {
-    id: "temp_user", // This will be replaced with real user ID later
-    // Only set companyId if it exists in the request
-    ...(companyId && { companyId }),
-  };
-
-  next();
-};
-
-// For endpoints that specifically need a company ID from the URL
-const requireCompanyFromUrl = (
-  req: Request,
-  res: Response,
-  next: NextFunction
-) => {
-  const { companyId } = req.params;
-
-  if (!companyId) {
-    return res.status(400).json({
-      success: false,
-      message: "Company ID is required in the URL path",
-    });
-  }
-
-  // Update the user context with the company ID
-  if (req.user) {
-    (req as any).user.companyId = companyId;
-  }
-
-  next();
-};
+// Authentication is handled at the app.ts level via devAuthBypass middleware.
+// All routes in this file receive an authenticated req.user from the JWT
+// or dev bypass. No per-route auth override is needed. (ADR-006)
 
 /**
  * Helper function to update batch with detailed error information
@@ -195,7 +156,7 @@ const updateBatchWithError = async (
  */
 router.post(
   "/upload",
-  authenticateUser,
+
   upload.single("glFile"),
   asyncHandler(async (req: Request, res: Response) => {
     if (!req.file) {
@@ -500,8 +461,7 @@ router.get("/upload/history", asyncHandler(async (req: Request, res: Response) =
  */
 router.get(
   "/companies/:companyId/transactions",
-  authenticateUser,
-  requireCompanyFromUrl,
+
   asyncHandler(async (req: Request, res: Response) => {
       const { companyId } = req.params;
       const { period, search, accountId } = req.query;
@@ -598,8 +558,7 @@ router.get(
  */
 router.get(
   "/companies/:companyId",
-  authenticateUser,
-  requireCompanyFromUrl,
+
   asyncHandler(async (req: Request, res: Response) => {
       const { companyId } = req.params;
 
@@ -634,8 +593,7 @@ router.get(
  */
 router.get(
   "/companies/:companyId/accounts",
-  authenticateUser,
-  requireCompanyFromUrl,
+
   asyncHandler(async (req: Request, res: Response) => {
       const { companyId } = req.params;
 
@@ -683,7 +641,7 @@ router.get(
  */
 router.get(
   "/batches/:batchId/status",
-  authenticateUser,
+
   asyncHandler(async (req: Request, res: Response) => {
     const { batchId } = req.params;
 
@@ -705,7 +663,7 @@ router.get(
  */
 router.get(
   "/batches/:batchId/new-accounts",
-  authenticateUser,
+
   asyncHandler(async (req: Request, res: Response) => {
     const { batchId } = req.params;
 
@@ -739,7 +697,7 @@ router.get(
  */
 router.get(
   "/queue/status",
-  authenticateUser,
+
   asyncHandler(async (req: Request, res: Response) => {
     try {
       // Counts across common states
@@ -800,7 +758,7 @@ router.get(
  */
 router.post(
   "/batches/:batchId/cancel",
-  authenticateUser,
+
   asyncHandler(async (req: Request, res: Response) => {
     const { batchId } = req.params;
 
@@ -859,7 +817,7 @@ router.post(
  */
 router.post(
   "/batches/:batchId/approve-accounts",
-  authenticateUser,
+
   asyncHandler(async (req: Request, res: Response) => {
     const { batchId } = req.params;
     const { approvalStatus } = req.body; // 'approved' or 'rejected'
@@ -976,7 +934,7 @@ router.post(
  */
 router.get(
   "/reports/trial-balance",
-  authenticateUser,
+
   asyncHandler(async (req: Request, res: Response) => {
       const { companyId, period, includeZero } = req.query;
 
@@ -1061,7 +1019,7 @@ router.get(
  */
 router.get(
   "/reports/expense-by-function",
-  authenticateUser,
+
   asyncHandler(async (req: Request, res: Response) => {
       const { companyId, period } = req.query;
 
@@ -1137,7 +1095,7 @@ router.get(
  */
 router.get(
   "/batches/:batchId/download",
-  authenticateUser,
+
   asyncHandler(async (req: Request, res: Response) => {
     const { batchId } = req.params;
 
@@ -1455,7 +1413,7 @@ router.delete(
  */
 router.get(
   "/admin/overview",
-  authenticateUser,
+
   asyncHandler(async (req: Request, res: Response) => {
       const activeStatuses = [
         "queued",
@@ -1496,7 +1454,7 @@ router.get(
  */
 router.post(
   "/admin/companies/:companyId/cancel-in-progress",
-  authenticateUser,
+
   asyncHandler(async (req: Request, res: Response) => {
     const { companyId } = req.params;
 
@@ -1609,7 +1567,7 @@ load();
  */
 router.get(
   "/accounts/:accountId/ledger",
-  authenticateUser,
+
   asyncHandler(async (req: Request, res: Response) => {
       const { accountId } = req.params;
       const { startDate, endDate, companyId, filter } = req.query;
@@ -1843,7 +1801,7 @@ router.get(
  */
 router.put(
   "/transactions/:id",
-  authenticateUser,
+
   asyncHandler(async (req: Request, res: Response) => {
       const { id } = req.params;
       const {
@@ -1963,7 +1921,7 @@ router.put(
  */
 router.post(
   "/transactions/:id/archive",
-  authenticateUser,
+
   asyncHandler(async (req: Request, res: Response) => {
       const { id } = req.params;
       const { reason } = req.body;
@@ -2014,7 +1972,7 @@ router.post(
  */
 router.post(
   "/transactions/:id/unarchive",
-  authenticateUser,
+
   asyncHandler(async (req: Request, res: Response) => {
       const { id } = req.params;
 
@@ -2063,7 +2021,7 @@ router.post(
  */
 router.delete(
   "/transactions/:id",
-  authenticateUser,
+
   asyncHandler(async (req: Request, res: Response) => {
       const { id } = req.params;
       const { confirmPermanentDelete } = req.body;
@@ -2113,7 +2071,7 @@ router.delete(
  */
 router.get(
   "/companies/:companyId/archived-transactions",
-  authenticateUser,
+
   asyncHandler(async (req: Request, res: Response) => {
       const { companyId } = req.params;
       const { startDate, endDate } = req.query;

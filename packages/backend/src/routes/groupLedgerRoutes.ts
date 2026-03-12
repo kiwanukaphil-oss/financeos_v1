@@ -74,7 +74,7 @@ router.get('/re/:groupId/balance', asyncHandler(async (req: Request, res: Respon
 router.post('/re/:groupId/opening-balance', asyncHandler(async (req: Request, res: Response) => {
   const { groupId } = req.params;
   const { period, amount, notes } = req.body;
-  const createdBy = req.body.createdBy || 'USER'; // TODO: Get from auth context
+  const createdBy = (req as any).user?.email || (req as any).user?.id || 'UNKNOWN';
 
   if (!period || amount === undefined) {
     return res.status(400).json({
@@ -101,7 +101,7 @@ router.post('/re/:groupId/opening-balance', asyncHandler(async (req: Request, re
 router.post('/re/:groupId/manual-entry', asyncHandler(async (req: Request, res: Response) => {
   const { groupId } = req.params;
   const { period, amount, description, postingType, notes } = req.body;
-  const createdBy = req.body.createdBy || 'USER';
+  const createdBy = (req as any).user?.email || (req as any).user?.id || 'UNKNOWN';
 
   if (!period || amount === undefined || !description || !postingType) {
     return res.status(400).json({
@@ -130,7 +130,7 @@ router.post('/re/:groupId/manual-entry', asyncHandler(async (req: Request, res: 
 router.put('/re/entry/:entryId', asyncHandler(async (req: Request, res: Response) => {
   const { entryId } = req.params;
   const { amount, description, notes } = req.body;
-  const updatedBy = req.body.updatedBy || 'USER';
+  const updatedBy = (req as any).user?.email || (req as any).user?.id || 'UNKNOWN';
 
   if (!amount && !description && !notes) {
     return res.status(400).json({
@@ -206,7 +206,7 @@ router.get('/cta/:groupId/balance', asyncHandler(async (req: Request, res: Respo
 router.post('/cta/:groupId/opening-balance', asyncHandler(async (req: Request, res: Response) => {
   const { groupId } = req.params;
   const { period, amount, notes } = req.body;
-  const createdBy = req.body.createdBy || 'USER';
+  const createdBy = (req as any).user?.email || (req as any).user?.id || 'UNKNOWN';
 
   if (!period || amount === undefined) {
     return res.status(400).json({
@@ -233,7 +233,7 @@ router.post('/cta/:groupId/opening-balance', asyncHandler(async (req: Request, r
 router.post('/cta/:groupId/manual-entry', asyncHandler(async (req: Request, res: Response) => {
   const { groupId } = req.params;
   const { period, amount, description, notes } = req.body;
-  const createdBy = req.body.createdBy || 'USER';
+  const createdBy = (req as any).user?.email || (req as any).user?.id || 'UNKNOWN';
 
   if (!period || amount === undefined || !description) {
     return res.status(400).json({
@@ -261,7 +261,7 @@ router.post('/cta/:groupId/manual-entry', asyncHandler(async (req: Request, res:
 router.put('/cta/entry/:entryId', asyncHandler(async (req: Request, res: Response) => {
   const { entryId } = req.params;
   const { amount, description, notes } = req.body;
-  const updatedBy = req.body.updatedBy || 'USER';
+  const updatedBy = (req as any).user?.email || (req as any).user?.id || 'UNKNOWN';
 
   if (!amount && !description && !notes) {
     return res.status(400).json({
@@ -302,7 +302,7 @@ router.delete('/cta/entry/:entryId', asyncHandler(async (req: Request, res: Resp
  */
 router.post('/period-close', asyncHandler(async (req: Request, res: Response) => {
   const { consolidationGroupId, period } = req.body;
-  const closedBy = req.body.closedBy || 'USER';
+  const closedBy = (req as any).user?.email || (req as any).user?.id || 'UNKNOWN';
 
   if (!consolidationGroupId || !period) {
     return res.status(400).json({
@@ -370,7 +370,7 @@ router.get('/period-status', asyncHandler(async (req: Request, res: Response) =>
  */
 router.post('/year-end-close', asyncHandler(async (req: Request, res: Response) => {
   const { consolidationGroupId, fiscalYearEndPeriod } = req.body;
-  const closedBy = req.body.closedBy || 'USER';
+  const closedBy = (req as any).user?.email || (req as any).user?.id || 'UNKNOWN';
 
   if (!consolidationGroupId || !fiscalYearEndPeriod) {
     return res.status(400).json({
@@ -398,7 +398,7 @@ router.post('/year-end-close', asyncHandler(async (req: Request, res: Response) 
  */
 router.post('/cta-year-end-close', asyncHandler(async (req: Request, res: Response) => {
   const { consolidationGroupId, fiscalYearEndPeriod } = req.body;
-  const closedBy = req.body.closedBy || 'USER';
+  const closedBy = (req as any).user?.email || (req as any).user?.id || 'UNKNOWN';
 
   if (!consolidationGroupId || !fiscalYearEndPeriod) {
     return res.status(400).json({

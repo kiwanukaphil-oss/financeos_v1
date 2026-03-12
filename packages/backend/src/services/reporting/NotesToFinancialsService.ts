@@ -670,7 +670,6 @@ export class NotesToFinancialsService {
     // Intercompany accounts should only be excluded for consolidated reports,
     // not for single-entity reports where they represent real external balances
     const isConsolidated = !!request.consolidationGroupId;
-    const intercompanyFilter = isConsolidated ? `AND a."isIntercompany" = false` : '';
 
     // Helper to get period end date
       const getPeriodEndDate = (period: string): string => {
@@ -798,8 +797,14 @@ export class NotesToFinancialsService {
 
       // Query each company and translate to consolidation currency
       for (const company of companies) {
-        // Current period
-        const currentQuery = `
+        // Current period — parameterised query with boolean intercompany gate
+        const currentResults: Array<{
+          accountCode: string;
+          accountName: string;
+          normalBalance: string;
+          total_debit: string;
+          total_credit: string;
+        }> = await prisma.$queryRaw`
           SELECT
             a."accountCode",
             a."accountName",
@@ -809,23 +814,15 @@ export class NotesToFinancialsService {
           FROM accounts a
           JOIN transaction_lines tl ON tl."accountId" = a.id
           JOIN financial_transactions ft ON tl."transactionId" = ft.id
-          WHERE ft."companyId" = '${company.id}'
-            AND ft."transactionDate" <= '${periodEndDate}'
+          WHERE ft."companyId" = ${company.id}
+            AND ft."transactionDate" <= ${periodEndDate}
             AND ft."isPosted" = true
             AND ft."status" = 'POSTED'
             AND a."accountType" IN ('Assets', 'Asset')
-            ${intercompanyFilter}
+            AND (a."isIntercompany" = false OR ${!isConsolidated})
             AND a."balanceSheetCategory" IN ('Property, Plant and Equipment', 'Property Plant and Equipment')
           GROUP BY a."accountCode", a."accountName", a."normalBalance"
         `;
-
-        const currentResults: Array<{
-          accountCode: string;
-          accountName: string;
-          normalBalance: string;
-          total_debit: string;
-          total_credit: string;
-        }> = await prisma.$queryRawUnsafe(currentQuery);
 
         for (const row of currentResults) {
           const rawDebit = parseFloat(row.total_debit) || 0;
@@ -851,7 +848,13 @@ export class NotesToFinancialsService {
 
         // Comparative period
         if (comparativePeriodEndDate) {
-          const comparativeQuery = `
+          const comparativeResults: Array<{
+            accountCode: string;
+            accountName: string;
+            normalBalance: string;
+            total_debit: string;
+            total_credit: string;
+          }> = await prisma.$queryRaw`
             SELECT
               a."accountCode",
               a."accountName",
@@ -861,23 +864,15 @@ export class NotesToFinancialsService {
             FROM accounts a
             JOIN transaction_lines tl ON tl."accountId" = a.id
             JOIN financial_transactions ft ON tl."transactionId" = ft.id
-            WHERE ft."companyId" = '${company.id}'
-              AND ft."transactionDate" <= '${comparativePeriodEndDate}'
+            WHERE ft."companyId" = ${company.id}
+              AND ft."transactionDate" <= ${comparativePeriodEndDate}
               AND ft."isPosted" = true
               AND ft."status" = 'POSTED'
               AND a."accountType" IN ('Assets', 'Asset')
-              ${intercompanyFilter}
+              AND (a."isIntercompany" = false OR ${!isConsolidated})
               AND a."balanceSheetCategory" IN ('Property, Plant and Equipment', 'Property Plant and Equipment')
             GROUP BY a."accountCode", a."accountName", a."normalBalance"
           `;
-
-          const comparativeResults: Array<{
-            accountCode: string;
-            accountName: string;
-            normalBalance: string;
-            total_debit: string;
-            total_credit: string;
-          }> = await prisma.$queryRawUnsafe(comparativeQuery);
 
           for (const row of comparativeResults) {
             const rawDebit = parseFloat(row.total_debit) || 0;
@@ -1153,12 +1148,13 @@ export class NotesToFinancialsService {
       // Intercompany accounts should only be excluded for consolidated reports,
       // not for single-entity reports where they represent real external balances
       const isConsolidated = !!request.consolidationGroupId;
-      const intercompanyFilter = isConsolidated ? `AND a."isIntercompany" = false` : '';
 
-      // Query equity accounts with the specified category
-      const companyIdsStr = companyIds.map((id) => `'${id}'`).join(",");
-
-      const currentQuery = `
+      // Query equity accounts with the specified category — uses parameterised array
+      const currentResults: Array<{
+        accountCode: string;
+        accountName: string;
+        balance: string;
+      }> = await prisma.$queryRaw`
         SELECT
           a."accountCode",
           a."accountName",
@@ -1166,22 +1162,16 @@ export class NotesToFinancialsService {
         FROM accounts a
         JOIN transaction_lines tl ON tl."accountId" = a.id
         JOIN financial_transactions ft ON tl."transactionId" = ft.id
-        WHERE ft."companyId" IN (${companyIdsStr})
-          AND ft."transactionDate" <= '${periodEndDate}'
+        WHERE ft."companyId" = ANY(${companyIds})
+          AND ft."transactionDate" <= ${periodEndDate}
           AND ft."isPosted" = true
           AND ft."status" = 'POSTED'
           AND a."accountType" = 'Equity'
-          ${intercompanyFilter}
-          AND a."balanceSheetCategory" = '${balanceSheetCategory}'
+          AND (a."isIntercompany" = false OR ${!isConsolidated})
+          AND a."balanceSheetCategory" = ${balanceSheetCategory}
         GROUP BY a."accountCode", a."accountName"
         ORDER BY a."accountCode"
       `;
-
-      const currentResults: Array<{
-        accountCode: string;
-        accountName: string;
-        balance: string;
-      }> = await prisma.$queryRawUnsafe(currentQuery);
 
       // Build account map
       const accountMap = new Map<
@@ -1204,7 +1194,11 @@ export class NotesToFinancialsService {
 
       // Query comparative if requested
       if (comparativePeriodEndDate) {
-        const comparativeQuery = `
+        const comparativeResults: Array<{
+          accountCode: string;
+          accountName: string;
+          balance: string;
+        }> = await prisma.$queryRaw`
           SELECT
             a."accountCode",
             a."accountName",
@@ -1212,21 +1206,15 @@ export class NotesToFinancialsService {
           FROM accounts a
           JOIN transaction_lines tl ON tl."accountId" = a.id
           JOIN financial_transactions ft ON tl."transactionId" = ft.id
-          WHERE ft."companyId" IN (${companyIdsStr})
-            AND ft."transactionDate" <= '${comparativePeriodEndDate}'
+          WHERE ft."companyId" = ANY(${companyIds})
+            AND ft."transactionDate" <= ${comparativePeriodEndDate}
             AND ft."isPosted" = true
             AND ft."status" = 'POSTED'
             AND a."accountType" = 'Equity'
-            ${intercompanyFilter}
-            AND a."balanceSheetCategory" = '${balanceSheetCategory}'
+            AND (a."isIntercompany" = false OR ${!isConsolidated})
+            AND a."balanceSheetCategory" = ${balanceSheetCategory}
           GROUP BY a."accountCode", a."accountName"
         `;
-
-        const comparativeResults: Array<{
-          accountCode: string;
-          accountName: string;
-          balance: string;
-        }> = await prisma.$queryRawUnsafe(comparativeQuery);
 
         for (const row of comparativeResults) {
           const existing = accountMap.get(row.accountCode);

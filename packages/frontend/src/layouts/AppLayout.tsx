@@ -6,6 +6,7 @@
 
 import React, { useState } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
 import {
   Building2,
   Upload,
@@ -48,6 +49,7 @@ interface Module {
 export default function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { user, logout } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [payrollManagementOpen, setPayrollManagementOpen] = useState(false);
   const [masterDataOpen, setMasterDataOpen] = useState(false);
@@ -397,17 +399,23 @@ export default function AppLayout() {
               </div>
             </div>
 
-            {/* User Info */}
+            {/* User Info — derived from auth context (ADR-006) */}
             <div className="flex items-center space-x-4">
               <div className="text-right hidden sm:block">
                 <div className="text-sm font-medium text-gray-900">
-                  System Admin
+                  {user?.name || 'User'}
                 </div>
-                <div className="text-xs text-gray-500">admin@financeos.com</div>
+                <div className="text-xs text-gray-500">{user?.email || ''}</div>
               </div>
-              <div className="h-8 w-8 bg-blue-600 rounded-full flex items-center justify-center">
-                <span className="text-white text-sm font-medium">SA</span>
-              </div>
+              <button
+                onClick={() => logout().then(() => navigate('/login'))}
+                className="h-8 w-8 bg-blue-600 rounded-full flex items-center justify-center hover:bg-blue-700"
+                title="Sign out"
+              >
+                <span className="text-white text-sm font-medium">
+                  {user?.name ? user.name.charAt(0).toUpperCase() : 'U'}
+                </span>
+              </button>
             </div>
           </div>
         </header>

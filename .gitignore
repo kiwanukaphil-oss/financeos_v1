@@ -2,10 +2,10 @@
 node_modules/
 npm-debug.log*
 
-# Environment files
-.env
-.env.local
-.env.production
+# Environment files — catch all naming patterns
+*.env
+.env.*
+!.env.example
 
 # Build outputs
 dist/
@@ -51,7 +51,9 @@ Reference docs/Screenshot 2025-11-15 144725.png
 Reference docs/Screenshot 2025-11-15 155521.png
 Reference docs/Transactions Report.xlsx
 
-# Database backups and temp scripts
+# Database backups, temp scripts, and ad-hoc SQL at project root
 *.dump
 *.ps1
 check_accounts.*
+/backfill-*.sql
+/check-*.sql

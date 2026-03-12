@@ -562,23 +562,37 @@ export class NotesToPLService {
     const periodEndDate = formatDateForQuery(endDate);
 
     const companyIds = companies.map((c) => c.id);
-    const companyIdsStr = companyIds.map((id) => `'${id}'`).join(",");
+
+    // Validate dimension column via allowlist (ADR-011: dynamic identifiers must be validated)
     const dimensionField = dimensionTag === "expenseFunction"
       ? 'tl."expenseFunction"::TEXT'
-      : `tl."revenueType"`;
+      : 'tl."revenueType"';
 
-    // Build dimension filter - handle NULL case
-    const dimensionFilter = dimensionValue === null
+    // Build dimension filter — NULL case is structural, value case uses positional param
+    const dimensionFilterClause = dimensionValue === null
       ? `${dimensionField} IS NULL`
-      : `${dimensionField} = '${dimensionValue}'`;
+      : `${dimensionField} = $5`;
 
-    // Determine account type filter based on dimension tag
+    // Account type filter — hardcoded from dimensionTag, safe structural element
     const accountTypeFilter = dimensionTag === "revenueType"
       ? `a."accountType" = 'Revenue'`
       : `(a."accountType" = 'Expense' OR a."accountType" = 'Cost of Revenue')`;
 
-    // Query by account AND company to enable FX translation per company
-    const currentQuery = `
+    // Query by account AND company to enable FX translation per company.
+    // Uses positional params for all data values; structural elements are
+    // allowlist-validated dimension columns and hardcoded account type filters.
+    const currentParams: unknown[] = [companyIds, periodStart, periodEndDate, !isConsolidated];
+    if (dimensionValue !== null) currentParams.push(dimensionValue);
+
+    const currentResults: Array<{
+      accountCode: string;
+      accountName: string;
+      accountType: string;
+      companyId: string;
+      month: string;
+      debit: string;
+      credit: string;
+    }> = await prisma.$queryRawUnsafe(`
       SELECT
         a."accountCode",
         a."accountName",
@@ -590,27 +604,17 @@ export class NotesToPLService {
       FROM transaction_lines tl
       JOIN financial_transactions ft ON tl."transactionId" = ft.id
       JOIN accounts a ON tl."accountId" = a.id
-      WHERE ft."companyId" IN (${companyIdsStr})
-        AND ft."transactionDate" >= '${periodStart}'
-        AND ft."transactionDate" <= '${periodEndDate}'
+      WHERE ft."companyId" = ANY($1::text[])
+        AND ft."transactionDate" >= $2
+        AND ft."transactionDate" <= $3
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
-        AND ${dimensionFilter}
+        AND ${dimensionFilterClause}
         AND ${accountTypeFilter}
-        ${isConsolidated ? 'AND a."isIntercompany" = false' : ''}
+        AND (a."isIntercompany" = false OR $4)
       GROUP BY a."accountCode", a."accountName", a."accountType", ft."companyId", TO_CHAR(ft."transactionDate"::DATE, 'YYYY-MM')
       ORDER BY a."accountCode"
-    `;
-
-    const currentResults: Array<{
-      accountCode: string;
-      accountName: string;
-      accountType: string;
-      companyId: string;
-      month: string;
-      debit: string;
-      credit: string;
-    }> = await prisma.$queryRawUnsafe(currentQuery);
+    `, ...currentParams);
 
     // Build account map with translated amounts
     const accountMap = new Map<
@@ -686,7 +690,18 @@ export class NotesToPLService {
       const compPeriodStart = formatDateForQuery(compStartDate);
       const compPeriodEndDate = formatDateForQuery(compEndDate);
 
-      const comparativeQuery = `
+      const compParams: unknown[] = [companyIds, compPeriodStart, compPeriodEndDate, !isConsolidated];
+      if (dimensionValue !== null) compParams.push(dimensionValue);
+
+      const comparativeResults: Array<{
+        accountCode: string;
+        accountName: string;
+        accountType: string;
+        companyId: string;
+        month: string;
+        debit: string;
+        credit: string;
+      }> = await prisma.$queryRawUnsafe(`
         SELECT
           a."accountCode",
           a."accountName",
@@ -698,26 +713,16 @@ export class NotesToPLService {
         FROM transaction_lines tl
         JOIN financial_transactions ft ON tl."transactionId" = ft.id
         JOIN accounts a ON tl."accountId" = a.id
-        WHERE ft."companyId" IN (${companyIdsStr})
-          AND ft."transactionDate" >= '${compPeriodStart}'
-          AND ft."transactionDate" <= '${compPeriodEndDate}'
+        WHERE ft."companyId" = ANY($1::text[])
+          AND ft."transactionDate" >= $2
+          AND ft."transactionDate" <= $3
           AND ft."isPosted" = true
           AND ft."status" = 'POSTED'
-          AND ${dimensionFilter}
+          AND ${dimensionFilterClause}
           AND ${accountTypeFilter}
-          ${isConsolidated ? 'AND a."isIntercompany" = false' : ''}
+          AND (a."isIntercompany" = false OR $4)
         GROUP BY a."accountCode", a."accountName", a."accountType", ft."companyId", TO_CHAR(ft."transactionDate"::DATE, 'YYYY-MM')
-      `;
-
-      const comparativeResults: Array<{
-        accountCode: string;
-        accountName: string;
-        accountType: string;
-        companyId: string;
-        month: string;
-        debit: string;
-        credit: string;
-      }> = await prisma.$queryRawUnsafe(comparativeQuery);
+      `, ...compParams);
 
       // Group comparative results
       const compAccountCompanyData = new Map<string, Map<string, MonthlyBalance[]>>();
@@ -1186,10 +1191,18 @@ export class NotesToPLService {
     const periodEndDate = formatDateForQuery(endDate);
 
     const companyIds = companies.map((c) => c.id);
-    const companyIdsStr = companyIds.map((id) => `'${id}'`).join(",");
 
-    // Query with expense sub-category grouping
-    const currentQuery = `
+    // Query with expense sub-category grouping — all data values parameterised
+    const currentResults: Array<{
+      expenseSubCategory: string;
+      accountCode: string;
+      accountName: string;
+      accountType: string;
+      companyId: string;
+      month: string;
+      debit: string;
+      credit: string;
+    }> = await prisma.$queryRawUnsafe(`
       SELECT
         COALESCE(a."expenseSubCategory"::TEXT, 'OTHER') as "expenseSubCategory",
         a."accountCode",
@@ -1202,28 +1215,17 @@ export class NotesToPLService {
       FROM transaction_lines tl
       JOIN financial_transactions ft ON tl."transactionId" = ft.id
       JOIN accounts a ON tl."accountId" = a.id
-      WHERE ft."companyId" IN (${companyIdsStr})
-        AND ft."transactionDate" >= '${periodStart}'
-        AND ft."transactionDate" <= '${periodEndDate}'
+      WHERE ft."companyId" = ANY($1::text[])
+        AND ft."transactionDate" >= $2
+        AND ft."transactionDate" <= $3
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
-        AND tl."expenseFunction"::TEXT = '${expenseFunction}'
+        AND tl."expenseFunction"::TEXT = $4
         AND (a."accountType" = 'Expense' OR a."accountType" = 'Cost of Revenue')
-        ${isConsolidated ? 'AND a."isIntercompany" = false' : ''}
+        AND (a."isIntercompany" = false OR $5)
       GROUP BY a."expenseSubCategory", a."accountCode", a."accountName", a."accountType", ft."companyId", TO_CHAR(ft."transactionDate"::DATE, 'YYYY-MM')
       ORDER BY COALESCE(a."expenseSubCategory"::TEXT, 'OTHER'), a."accountCode"
-    `;
-
-    const currentResults: Array<{
-      expenseSubCategory: string;
-      accountCode: string;
-      accountName: string;
-      accountType: string;
-      companyId: string;
-      month: string;
-      debit: string;
-      credit: string;
-    }> = await prisma.$queryRawUnsafe(currentQuery);
+    `, companyIds, periodStart, periodEndDate, expenseFunction, !isConsolidated);
 
     // Build sub-category structure
     const subCategoryMap = new Map<
@@ -1278,7 +1280,8 @@ export class NotesToPLService {
       const compPeriodStart = formatDateForQuery(compStartDate);
       const compPeriodEndDate = formatDateForQuery(compEndDate);
 
-      const comparativeQuery = `
+      const comparativeResults: typeof currentResults =
+        await prisma.$queryRawUnsafe(`
         SELECT
           COALESCE(a."expenseSubCategory"::TEXT, 'OTHER') as "expenseSubCategory",
           a."accountCode",
@@ -1291,20 +1294,17 @@ export class NotesToPLService {
         FROM transaction_lines tl
         JOIN financial_transactions ft ON tl."transactionId" = ft.id
         JOIN accounts a ON tl."accountId" = a.id
-        WHERE ft."companyId" IN (${companyIdsStr})
-          AND ft."transactionDate" >= '${compPeriodStart}'
-          AND ft."transactionDate" <= '${compPeriodEndDate}'
+        WHERE ft."companyId" = ANY($1::text[])
+          AND ft."transactionDate" >= $2
+          AND ft."transactionDate" <= $3
           AND ft."isPosted" = true
           AND ft."status" = 'POSTED'
-          AND tl."expenseFunction"::TEXT = '${expenseFunction}'
+          AND tl."expenseFunction"::TEXT = $4
           AND (a."accountType" = 'Expense' OR a."accountType" = 'Cost of Revenue')
-          ${isConsolidated ? 'AND a."isIntercompany" = false' : ''}
+          AND (a."isIntercompany" = false OR $5)
         GROUP BY a."expenseSubCategory", a."accountCode", a."accountName", a."accountType", ft."companyId", TO_CHAR(ft."transactionDate"::DATE, 'YYYY-MM')
         ORDER BY COALESCE(a."expenseSubCategory"::TEXT, 'OTHER'), a."accountCode"
-      `;
-
-      const comparativeResults: typeof currentResults =
-        await prisma.$queryRawUnsafe(comparativeQuery);
+      `, companyIds, compPeriodStart, compPeriodEndDate, expenseFunction, !isConsolidated);
 
       comparativeSubCategoryMap = new Map();
       for (const row of comparativeResults) {

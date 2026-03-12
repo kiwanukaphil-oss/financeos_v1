@@ -877,19 +877,28 @@ export class DimensionalPLService {
 
     log.debug({ dimensionType, accountCategory }, 'Querying dimensional balances');
 
-    // Use raw SQL for performance - group by dimension AND month
+    // Dynamic column name for dimension grouping — validated via hardcoded mapping.
+    // These are the only two dimension columns that exist on transaction_lines.
     const dimensionField =
       dimensionType === "expenseFunction"
         ? 'tl."expenseFunction"::TEXT'
         : 'tl."revenueType"';
 
+    // Account type filter — hardcoded structural element, not from user input
     const accountTypeFilter =
       accountCategory === "Revenue"
         ? "a.\"accountType\" = 'Revenue'"
         : "(a.\"accountType\" = 'Expense' OR a.\"accountType\" = 'Cost of Revenue')";
 
-    // Use $queryRawUnsafe for the entire query to properly handle dynamic SQL parts
-    const query = `
+    // JUSTIFIED: $queryRawUnsafe required because dimensionField is a dynamic column
+    // name that cannot be parameterised. All data values use positional params ($1-$4).
+    // The dimensionField is derived from a hardcoded two-value mapping above.
+    const results: Array<{
+      dimensionValue: string | null;
+      month: string;
+      debit: string;
+      credit: string;
+    }> = await prisma.$queryRawUnsafe(`
       SELECT
         ${dimensionField} as "dimensionValue",
         TO_CHAR(TO_DATE(ft."transactionDate", 'YYYY-MM-DD'), 'YYYY-MM') as month,
@@ -898,23 +907,16 @@ export class DimensionalPLService {
       FROM transaction_lines tl
       JOIN financial_transactions ft ON tl."transactionId" = ft.id
       JOIN accounts a ON tl."accountId" = a.id
-      WHERE ft."companyId" = '${companyId}'
-        AND ft."transactionDate" >= '${periodStart}'
-        AND ft."transactionDate" <= '${periodEndDate}'
+      WHERE ft."companyId" = $1
+        AND ft."transactionDate" >= $2
+        AND ft."transactionDate" <= $3
         AND ft."isPosted" = true
         AND ft."status" = 'POSTED'
         AND ${accountTypeFilter}
-        ${isConsolidated ? `AND a."isIntercompany" = false` : ''}
+        AND (a."isIntercompany" = false OR $4)
       GROUP BY "dimensionValue", month
       ORDER BY month, "dimensionValue"
-    `;
-
-    const results: Array<{
-      dimensionValue: string | null;
-      month: string;
-      debit: string;
-      credit: string;
-    }> = await prisma.$queryRawUnsafe(query);
+    `, companyId, periodStart, periodEndDate, !isConsolidated);
 
     // Group results by dimension value
     const dimensionMap = new Map<string | null, MonthlyBalance[]>();
@@ -982,24 +984,22 @@ export class DimensionalPLService {
       // Get exchange rates for translation
       const exchangeRates = await this.getExchangeRates(period, group.consolidationCurrency);
 
-      // Query revenue for all companies in the period
+      // Query revenue for all companies in the period — parameterised
       for (const company of companies) {
-        const revenueQuery = `
+        const revenueResult: Array<{ sum: string }> = await prisma.$queryRaw`
           SELECT
             SUM(COALESCE(tl."creditAmountFunctional", 0) - COALESCE(tl."debitAmountFunctional", 0))::TEXT as sum
           FROM transaction_lines tl
           JOIN financial_transactions ft ON tl."transactionId" = ft.id
           JOIN accounts a ON tl."accountId" = a.id
-          WHERE ft."companyId" = '${company.id}'
-            AND ft."transactionDate" >= '${periodStart}'
-            AND ft."transactionDate" <= '${periodEndDate}'
+          WHERE ft."companyId" = ${company.id}
+            AND ft."transactionDate" >= ${periodStart}
+            AND ft."transactionDate" <= ${periodEndDate}
             AND ft."isPosted" = true
-        AND ft."status" = 'POSTED'
+            AND ft."status" = 'POSTED'
             AND a."accountType" = 'Revenue'
             AND a."isIntercompany" = false
         `;
-
-        const revenueResult: Array<{ sum: string }> = await prisma.$queryRawUnsafe(revenueQuery);
         const revenueInFunctional = parseFloat(revenueResult[0]?.sum || "0");
 
         // Translate to consolidation currency
@@ -1013,23 +1013,21 @@ export class DimensionalPLService {
         );
         trialBalanceRevenue += (translated.credit - translated.debit);
 
-        // Query expenses
-        const expenseQuery = `
+        // Query expenses — parameterised
+        const expenseResult: Array<{ sum: string }> = await prisma.$queryRaw`
           SELECT
             SUM(COALESCE(tl."debitAmountFunctional", 0) - COALESCE(tl."creditAmountFunctional", 0))::TEXT as sum
           FROM transaction_lines tl
           JOIN financial_transactions ft ON tl."transactionId" = ft.id
           JOIN accounts a ON tl."accountId" = a.id
-          WHERE ft."companyId" = '${company.id}'
-            AND ft."transactionDate" >= '${periodStart}'
-            AND ft."transactionDate" <= '${periodEndDate}'
+          WHERE ft."companyId" = ${company.id}
+            AND ft."transactionDate" >= ${periodStart}
+            AND ft."transactionDate" <= ${periodEndDate}
             AND ft."isPosted" = true
-        AND ft."status" = 'POSTED'
+            AND ft."status" = 'POSTED'
             AND (a."accountType" = 'Expense' OR a."accountType" = 'Cost of Revenue')
             AND a."isIntercompany" = false
         `;
-
-        const expenseResult: Array<{ sum: string }> = await prisma.$queryRawUnsafe(expenseQuery);
         const expenseInFunctional = parseFloat(expenseResult[0]?.sum || "0");
 
         // Translate to consolidation currency
@@ -1145,16 +1143,27 @@ export class DimensionalPLService {
 
     const unclassifiedTransactions: UnclassifiedTransaction[] = [];
 
+    const isConsolidatedUnclass = !!request.consolidationGroupId;
+
     for (const company of companies) {
+      // Dynamic column name for dimension — validated via hardcoded two-value mapping
       const dimensionField =
         category === "Expense" ? 'tl."expenseFunction"' : 'tl."revenueType"';
+      // Account type filter — hardcoded structural element
       const accountTypeFilter =
         category === "Revenue"
           ? "a.\"accountType\" = 'Revenue'"
           : "(a.\"accountType\" = 'Expense' OR a.\"accountType\" = 'Cost of Revenue')";
 
-      // Debug: Check all dimension values and their counts
-      const debugQuery = `
+      // JUSTIFIED: $queryRawUnsafe required because dimensionField is a dynamic column
+      // name and accountTypeFilter is a structural SQL fragment. Both are derived from
+      // hardcoded mappings (not user input). All data values use positional params.
+      const debugResults: Array<{
+        dimension: string | null;
+        count: string;
+        totalDebit: string;
+        totalCredit: string;
+      }> = await prisma.$queryRawUnsafe(`
         SELECT
           ${dimensionField}::TEXT as "dimension",
           COUNT(*) as "count",
@@ -1163,54 +1172,20 @@ export class DimensionalPLService {
         FROM transaction_lines tl
         JOIN financial_transactions ft ON tl."transactionId" = ft.id
         JOIN accounts a ON tl."accountId" = a.id
-        WHERE ft."companyId" = '${company.id}'
-          AND ft."transactionDate" >= '${periodStart}'
-          AND ft."transactionDate" <= '${periodEndDate}'
+        WHERE ft."companyId" = $1
+          AND ft."transactionDate" >= $2
+          AND ft."transactionDate" <= $3
           AND ft."isPosted" = true
-        AND ft."status" = 'POSTED'
+          AND ft."status" = 'POSTED'
           AND ${accountTypeFilter}
-          ${request.consolidationGroupId ? `AND a."isIntercompany" = false` : ''}
+          AND (a."isIntercompany" = false OR $4)
         GROUP BY ${dimensionField}::TEXT
         ORDER BY "dimension" NULLS FIRST
-      `;
-
-      const debugResults: Array<{
-        dimension: string | null;
-        count: string;
-        totalDebit: string;
-        totalCredit: string;
-      }> = await prisma.$queryRawUnsafe(debugQuery);
+      `, company.id, periodStart, periodEndDate, !isConsolidatedUnclass);
 
       log.debug({ companyName: company.name, category, dimensionValues: debugResults.map(row => ({ dimension: row.dimension || 'NULL', count: row.count, net: (category === "Expense" ? parseFloat(row.totalDebit) - parseFloat(row.totalCredit) : parseFloat(row.totalCredit) - parseFloat(row.totalDebit)) })) }, 'Dimension values debug');
 
-      const query = `
-        SELECT
-          ft.id as "transactionId",
-          ft."transactionDate",
-          a."accountCode",
-          a."accountName",
-          ft.description,
-          COALESCE(tl."debitAmountFunctional", 0)::TEXT as debit,
-          COALESCE(tl."creditAmountFunctional", 0)::TEXT as credit,
-          '${company.id}' as "companyId",
-          '${company.name}' as "companyName",
-          ${dimensionField}::TEXT as "dimensionCheck"
-        FROM transaction_lines tl
-        JOIN financial_transactions ft ON tl."transactionId" = ft.id
-        JOIN accounts a ON tl."accountId" = a.id
-        WHERE ft."companyId" = '${company.id}'
-          AND ft."transactionDate" >= '${periodStart}'
-          AND ft."transactionDate" <= '${periodEndDate}'
-          AND ft."isPosted" = true
-        AND ft."status" = 'POSTED'
-          AND ${accountTypeFilter}
-          ${request.consolidationGroupId ? `AND a."isIntercompany" = false` : ''}
-          AND ${dimensionField} IS NULL
-        ORDER BY ft."transactionDate", ft.id
-      `;
-
-      log.debug({ companyName: company.name, query }, 'Unclassified transactions query');
-
+      // JUSTIFIED: same reason as above — dimensionField is a dynamic column name
       const results: Array<{
         transactionId: string;
         transactionDate: string;
@@ -1222,7 +1197,33 @@ export class DimensionalPLService {
         companyId: string;
         companyName: string;
         dimensionCheck: string | null;
-      }> = await prisma.$queryRawUnsafe(query);
+      }> = await prisma.$queryRawUnsafe(`
+        SELECT
+          ft.id as "transactionId",
+          ft."transactionDate",
+          a."accountCode",
+          a."accountName",
+          ft.description,
+          COALESCE(tl."debitAmountFunctional", 0)::TEXT as debit,
+          COALESCE(tl."creditAmountFunctional", 0)::TEXT as credit,
+          $1 as "companyId",
+          $5 as "companyName",
+          ${dimensionField}::TEXT as "dimensionCheck"
+        FROM transaction_lines tl
+        JOIN financial_transactions ft ON tl."transactionId" = ft.id
+        JOIN accounts a ON tl."accountId" = a.id
+        WHERE ft."companyId" = $1
+          AND ft."transactionDate" >= $2
+          AND ft."transactionDate" <= $3
+          AND ft."isPosted" = true
+          AND ft."status" = 'POSTED'
+          AND ${accountTypeFilter}
+          AND (a."isIntercompany" = false OR $4)
+          AND ${dimensionField} IS NULL
+        ORDER BY ft."transactionDate", ft.id
+      `, company.id, periodStart, periodEndDate, !isConsolidatedUnclass, company.name);
+
+      log.debug({ rowCount: results.length, companyName: company.name }, 'Unclassified transaction rows found');
 
       log.debug({ rowCount: results.length, companyName: company.name }, 'Unclassified transaction rows found');
 

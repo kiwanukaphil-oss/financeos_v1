@@ -16,7 +16,7 @@ import {
   ArrowUpDown,
   Copy,
 } from "lucide-react";
-import axios from "axios";
+import { apiFetch, API_URL } from "../../services/api";
 import {
   useDimensionValues,
   useCreateDimensionValue,
@@ -29,7 +29,7 @@ import {
   DimensionType,
 } from "../../hooks/useDimensions";
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
+const API_BASE_URL = `${API_URL}/api`;
 
 interface Company {
   id: string;
@@ -112,12 +112,9 @@ export const DimensionManagement: React.FC = () => {
   useEffect(() => {
     const fetchCompanies = async () => {
       try {
-        const response = await axios.get(`${API_BASE_URL}/companies`, {
-          headers: {
-            "X-Dev-Bypass-Auth": "true",
-          },
-        });
-        const companiesList = response.data.companies || [];
+        const response = await apiFetch(`${API_BASE_URL}/companies`);
+        const data = await response.json();
+        const companiesList = data.companies || [];
         setCompanies(companiesList);
 
         // Set default to first company if available
